@@ -1,0 +1,311 @@
+diff --git src/keys.zig src/keys.zig
+--- src/keys.zig
++++ src/keys.zig
+@@ -3,7 +3,6 @@
+ const std = @import("std");
+ const builtin = @import("builtin");
+ 
+ /// A key the game understands.
+ pub const Key = union(enum) { char: u8, up, down, left, right, escape };
+ 
+@@ -60,9 +59,7 @@ pub const KeyDecoder = struct {
+         return keys[0..1];
+     }
+ };
+ 
+ /// The terminal in raw mode: each key as it's pressed (not a line at a time, after Enter), and not echoed.
+ /// `leave` puts it back as it was; call it on every way out, or the terminal stays raw after the game ends.
+ pub const RawMode = struct {
+@@ -118,9 +115,7 @@ const windows = struct {
+     extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: u32) callconv(.winapi) u32;
+     extern "kernel32" fn ReadFile(file: HANDLE, buf: [*]u8, len: u32, read: *u32, overlapped: ?*anyopaque) callconv(.winapi) c_int;
+ };
+ 
+ test "plain keys come out as they are" {
+     var decoder: KeyDecoder = .{};
+     var keys: [8]Key = undefined;
+@@ -152,4 +147,3 @@ test "escape on its own is the escape key" {
+     const got = decoder.flush(&keys); // nothing followed: it was the escape key
+     try std.testing.expectEqualSlices(Key, &.{.escape}, got);
+ }
+diff --git src/loop.zig src/loop.zig
+new file mode 100644
+--- /dev/null
++++ src/loop.zig
+@@ -0,0 +1,83 @@
++//! The game loop's clock: real time in, a fixed number of race steps out.
++
++const std = @import("std");
++
++const Race = @import("race.zig").Race;
++const Rider = @import("race.zig").Rider;
++
++/// Turns real time into race steps. The race always moves in steps of the same size (one race second), however
++/// often frames are drawn: so it plays out the same on a fast machine and a slow one.
++pub const RaceClock = struct {
++    speed: f64 = 20, // race seconds per real second
++    paused: bool = false,
++    max_steps: u32 = 120, // per frame, so a long stall can't make the race rush to catch up
++    owed_s: f64 = 0, // race time not yet stepped (less than one step)
++
++    /// `real_s` seconds of real time have passed: how many race steps to run now.
++    pub fn advance(self: *RaceClock, real_s: f64) u32 {
++        if (self.paused) return 0;
++        self.owed_s += real_s * self.speed;
++        var steps: u32 = 0;
++        while (self.owed_s >= 1 and steps < self.max_steps) : (steps += 1) self.owed_s -= 1;
++        if (steps == self.max_steps) self.owed_s = 0; // drop the backlog rather than chase it
++        return steps;
++    }
++
++    /// The speeds `+` and `-` move between.
++    const speeds = [_]f64{ 1, 5, 20, 60 };
++
++    pub fn faster(self: *RaceClock) void {
++        for (speeds) |s| if (s > self.speed) {
++            self.speed = s;
++            return;
++        };
++    }
++
++    pub fn slower(self: *RaceClock) void {
++        var i = speeds.len;
++        while (i > 0) : (i -= 1) if (speeds[i - 1] < self.speed) {
++            self.speed = speeds[i - 1];
++            return;
++        };
++    }
++};
++
++test "real time becomes whole race steps, and the rest carries over" {
++    var clock: RaceClock = .{ .speed = 10 }; // 10 race seconds each real second
++    try std.testing.expectEqual(@as(u32, 1), clock.advance(0.15)); // 1.5 race seconds: one step, half left
++    try std.testing.expectEqual(@as(u32, 2), clock.advance(0.15)); // 0.5 + 1.5: two steps
++}
++
++test "a paused clock gives no steps" {
++    var clock: RaceClock = .{ .speed = 10, .paused = true };
++    try std.testing.expectEqual(@as(u32, 0), clock.advance(5));
++}
++
++test "a long stall doesn't make the race rush to catch up" {
++    var clock: RaceClock = .{ .speed = 10 };
++    try std.testing.expectEqual(clock.max_steps, clock.advance(60)); // a minute frozen: only so many steps
++    try std.testing.expectEqual(@as(u32, 0), clock.advance(0)); // and the backlog is dropped
++}
++
++test "the race ends the same however fast frames are drawn" {
++    var results: [3]struct { winner: ?u8, clock_s: u32 } = undefined;
++    for ([_]f64{ 1, 7, 60 }, &results) |frames_per_s, *result| {
++        var field: [8]Rider = undefined;
++        var race = Race.init(&field, .{ .name = "Test", .distance_m = 2000 }, &.{ 10, 11, 9 }, &.{});
++        var clock: RaceClock = .{ .speed = 20 };
++        var events: [16]@import("race.zig").Event = undefined;
++        while (!race.done()) {
++            for (0..clock.advance(1 / frames_per_s)) |_| {
++                if (race.done()) break;
++                _ = race.step(&events);
++            }
++        }
++        result.* = .{ .winner = race.winner, .clock_s = race.clock_s };
++    }
++    try std.testing.expectEqual(results[0], results[1]);
++    try std.testing.expectEqual(results[0], results[2]);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -38,6 +38,7 @@ const drawFrame = @import("road.zig").drawFrame;
+ const Screen = @import("screen.zig").Screen;
+ const terminal = @import("terminal.zig");
+ const keyboard = @import("keys.zig");
++const RaceClock = @import("loop.zig").RaceClock;
+ const loadField = @import("field.zig").loadField;
+ const roster_text = @import("field.zig").roster_text;
+ const parseUnlocks = @import("season.zig").parseUnlocks;
+@@ -57,6 +58,7 @@ test {
+     _ = @import("screen.zig");
+     _ = @import("terminal.zig");
+     _ = @import("keys.zig");
++    _ = @import("loop.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -205,38 +207,37 @@ fn raceCard(w: *std.Io.Writer) !void {
+ }
+ 
+ /// The courses, raced in turn.
+-/// Waits `ms` milliseconds of race time, reading keys meanwhile: space pauses (the wait stops counting until
+-/// space again), q quits.
+-fn waitWithKeys(io: std.Io, stdin: std.Io.File, decoder: *keyboard.KeyDecoder, ms: u32) !enum { go, quit } {
+-    var paused = false;
+-    var waited: u32 = 0;
+-    while (paused or waited < ms) {
+-        var bytes: [16]u8 = undefined;
+-        var got: [16]keyboard.Key = undefined;
+-        for (decoder.feed(try keyboard.readAvailable(stdin, &bytes), &got)) |key| switch (key) {
+-            .char => |c| switch (c) {
+-                'q' => return .quit,
+-                ' ' => paused = !paused,
+-                else => {},
+-            },
++/// What the player asked for since the last frame: the keys waiting, read without waiting for more.
++const Action = enum { none, quit, pause, faster, slower };
++
++fn readAction(stdin: std.Io.File, decoder: *keyboard.KeyDecoder) !Action {
++    var bytes: [16]u8 = undefined;
++    var got: [16]keyboard.Key = undefined;
++    var action: Action = .none;
++    for (decoder.feed(try keyboard.readAvailable(stdin, &bytes), &got)) |key| switch (key) {
++        .char => |c| switch (c) {
++            'q' => return .quit,
++            ' ' => action = .pause,
++            '+', '=' => action = .faster,
++            '-' => action = .slower,
+             else => {},
+-        };
+-        try io.sleep(.fromMilliseconds(20), .awake);
+-        if (!paused) waited += 20;
+-    }
+-    return .go;
++        },
++        else => {},
++    };
++    return action;
+ }
+ 
+ /// One live frame: the course, time and leader; the road, ruler and you (drawn into a view of rows 2 to 4); and
+ /// the feed's last moments under it.
+-fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *const Feed, label: []const u8, you: usize) !void {
++fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *const Feed, label: []const u8, you: usize, clock: RaceClock) !void {
+     screen.clear();
+     var header_buf: [50]u8 = undefined;
+     var header: std.Io.Writer = .fixed(&header_buf);
+     header.print("{s}  {s}  ", .{ race.course.name, label }) catch {};
+     printTime(&header, race.clock_s) catch {};
++    header.print("  {d}x{s}", .{ clock.speed, if (clock.paused) "  paused" else "" }) catch {};
+     screen.write(0, 0, header.buffered());
+     var road = screen.view(2, 3);
+     drawFrame(&road, race.riders, race.course.distance_m, you);
+@@ -301,63 +302,80 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     var live_screen: Screen = try .init(race_gpa, 50, 6 + feed_size);
+     if (live != null) try out.writeAll(terminal.clear_screen ++ terminal.hide_cursor);
+     defer if (live != null) out.writeAll(terminal.show_cursor) catch {}; // whatever happens, the cursor comes back
+     // Keys as they're pressed, only while the race is live: the questions before it read whole lines.
+     const stdin = std.Io.File.stdin();
+     const raw: ?keyboard.RawMode = if (live != null) try keyboard.RawMode.enter(stdin) else null;
+     defer if (raw) |r| r.leave(stdin); // on every way out of the race, the terminal goes back to normal
+     var decoder: keyboard.KeyDecoder = .{};
++    // Live, the race runs in real time: each frame draws the race, reads keys, sleeps, then runs however many race
++    // steps the real time that passed is worth. Not live, it steps as fast as it can, one step per round.
++    var clock: RaceClock = .{};
++    var last_frame: std.Io.Timestamp = if (live) |io| .now(io, .awake) else undefined;
++    var label_buf: [24]u8 = undefined;
++    var label: []const u8 = "start";
+     while (!race.done()) {
+-        for (race.step(&events)) |event| switch (event) {
+-            .mark => |mark| {
+-                var label_buf: [24]u8 = undefined;
+-                const label = mark.label(&label_buf);
+-                feed.push(race.clock_s, "{s}: {s} leads", .{ label, race.riders[race.leader()].full_name });
+-                try log.writer.print("{s}: {s} leads.\n", .{ label, race.riders[race.leader()].full_name });
+-                if (live) |io| { // live: the frame shows it all, so no lines of text
+-                    if (mark.kind != .km) continue;
+-                    try drawLive(out, &live_screen, &race, &feed, label, you_index);
+-                    if (try waitWithKeys(io, stdin, &decoder, 300) == .quit) {
+-                        try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
+-                        return; // no result: the race wasn't finished
++        var steps: u32 = 1;
++        if (live) |io| {
++            try drawLive(out, &live_screen, &race, &feed, label, you_index, clock);
++            switch (try readAction(stdin, &decoder)) {
++                .quit => {
++                    try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
++                    return; // no result: the race wasn't finished
++                },
++                .pause => clock.paused = !clock.paused,
++                .faster => clock.faster(),
++                .slower => clock.slower(),
++                .none => {},
++            }
++            try io.sleep(.fromMilliseconds(33), .awake); // about 30 frames a second
++            const now: std.Io.Timestamp = .now(io, .awake);
++            const real_ns: f64 = @floatFromInt(last_frame.durationTo(now).nanoseconds);
++            last_frame = now;
++            steps = clock.advance(real_ns / std.time.ns_per_s);
++        }
++        for (0..steps) |_| {
++            if (race.done()) break;
++            for (race.step(&events)) |event| switch (event) {
++                .mark => |mark| {
++                    label = mark.label(&label_buf);
++                    feed.push(race.clock_s, "{s}: {s} leads", .{ label, race.riders[race.leader()].full_name });
++                    try log.writer.print("{s}: {s} leads.\n", .{ label, race.riders[race.leader()].full_name });
++                    if (live != null) continue; // live: the frame shows it all, so no lines of text
++                    if (mark.kind != .km) { // the climb and the finale get a line of their own, no road
++                        try out.print("  {s} at ", .{label});
++                        try printTime(out, race.clock_s);
++                        try out.print("\n", .{});
++                        continue;
+                     }
+-                    continue;
+-                }
+-                if (mark.kind != .km) { // the climb and the finale get a line of their own, no road
+-                    try out.print("  {s} at ", .{label});
+-                    try printTime(out, race.clock_s);
+-                    try out.print("\n", .{});
+-                    continue;
+-                }
+-                try out.print("{s} at ", .{label});
+-                try printTime(out, race.clock_s);
+-                try out.print(": leader is {c}", .{race.riders[race.leader()].name});
+-                if (race.order.len >= 3) {
+-                    try out.print(", then {c}, {c}", .{ race.riders[race.order[1]].name, race.riders[race.order[2]].name });
+-                }
+-                try out.print("\n", .{});
+-                drawFrame(&screen, race.riders, race.course.distance_m, you_index);
+-                for (0..screen.height) |y| try out.print("  {s}\n", .{screen.row(y)});
+-            },
+-            .new_leader => |name| {
+-                if (live == null) try out.print("  {c} takes the lead\n", .{name});
+-                feed.push(race.clock_s, "{s} takes the lead", .{race.riderNamed(name).?.full_name});
+-                try log.writer.print("{s} takes the lead.\n", .{race.riderNamed(name).?.full_name});
+-            },
+-            .finished => |name| {
+-                feed.push(race.clock_s, "{s} crosses the line", .{race.riderNamed(name).?.full_name});
+-                try log.writer.print("{s} crosses the line.\n", .{race.riderNamed(name).?.full_name});
+-                if (live == null) {
+-                    try out.print("{c} crosses the line in ", .{name});
++                    try out.print("{s} at ", .{label});
+                     try printTime(out, race.clock_s);
++                    try out.print(": leader is {c}", .{race.riders[race.leader()].name});
++                    if (race.order.len >= 3) {
++                        try out.print(", then {c}, {c}", .{ race.riders[race.order[1]].name, race.riders[race.order[2]].name });
++                    }
+                     try out.print("\n", .{});
+-                }
+-            },
+-        };
++                    drawFrame(&screen, race.riders, race.course.distance_m, you_index);
++                    for (0..screen.height) |y| try out.print("  {s}\n", .{screen.row(y)});
++                },
++                .new_leader => |name| {
++                    if (live == null) try out.print("  {c} takes the lead\n", .{name});
++                    feed.push(race.clock_s, "{s} takes the lead", .{race.riderNamed(name).?.full_name});
++                    try log.writer.print("{s} takes the lead.\n", .{race.riderNamed(name).?.full_name});
++                },
++                .finished => |name| {
++                    feed.push(race.clock_s, "{s} crosses the line", .{race.riderNamed(name).?.full_name});
++                    try log.writer.print("{s} crosses the line.\n", .{race.riderNamed(name).?.full_name});
++                    if (live == null) {
++                        try out.print("{c} crosses the line in ", .{name});
++                        try printTime(out, race.clock_s);
++                        try out.print("\n", .{});
++                    }
++                },
++            };
++        }
+     }
+ 
+     // The last moments, oldest first: everything older has been pushed out of the ring.
+     try out.print("the finale:\n", .{});
