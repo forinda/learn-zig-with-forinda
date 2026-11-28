@@ -68,8 +68,10 @@ export const parts: Part[] = [
   {
     slug: 'terminal-game',
     title: 'A terminal game',
-    summary: 'Read keys, draw frames with escape codes and run a fixed-timestep loop: the race becomes playable.',
+    summary: 'Files and pointers, escape codes, keys as they are pressed and a fixed-timestep loop: the race becomes playable.',
+    art: '/art/agama-game.svg',
     competencies: [
+      'I can split a program into files and pass pointers between them',
       'I can read keys from the terminal as they are pressed',
       'I can draw a frame of text and redraw it smoothly',
       'I can run a game loop at a fixed timestep',
