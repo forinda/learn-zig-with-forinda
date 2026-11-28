@@ -1,0 +1,148 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -34,7 +34,8 @@ const askLineAlloc = @import("input.zig").askLineAlloc;
+ const pickRider = @import("input.zig").pickRider;
+ const pickRiderByName = @import("input.zig").pickRiderByName;
+ const riderNames = @import("input.zig").riderNames;
+-const drawRoad = @import("road.zig").drawRoad;
++const drawFrame = @import("road.zig").drawFrame;
++const Screen = @import("screen.zig").Screen;
+ const loadField = @import("field.zig").loadField;
+ const roster_text = @import("field.zig").roster_text;
+ const parseUnlocks = @import("season.zig").parseUnlocks;
+@@ -51,6 +52,7 @@ test {
+     _ = @import("input.zig");
+     _ = @import("map.zig");
+     _ = @import("season.zig");
++    _ = @import("screen.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -234,7 +236,10 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     var kinds = course.terrainKinds().iterator();
+     while (kinds.next()) |kind| try out.print(" {s}", .{@tagName(kind)});
+     try out.print("\n", .{});
+-    var road: [50]u8 = undefined; // the road as a line of text, 50 characters wide
++    // A frame of three rows, 50 characters wide, in the race's arena.
++    var screen: Screen = try .init(race_gpa, 50, 3);
+     var events: [16]Event = undefined;
+     // The feed remembers the race's last few moments: a ring buffer of `feed_size` lines, no allocation.
+     var feed_lines: [feed_size]FeedLine = undefined;
+@@ -261,7 +266,10 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                     try out.print(", then {c}, {c}", .{ race.riders[race.order[1]].name, race.riders[race.order[2]].name });
+                 }
+                 try out.print("\n", .{});
+-                try out.print("  {s}\n", .{drawRoad(&road, race.riders, race.course.distance_m, you_index)});
++                drawFrame(&screen, race.riders, race.course.distance_m, you_index);
++                for (0..screen.height) |y| try out.print("  {s}\n", .{screen.row(y)});
+             },
+             .new_leader => |name| {
+                 try out.print("  {c} takes the lead\n", .{name});
+diff --git src/road.zig src/road.zig
+--- src/road.zig
++++ src/road.zig
+@@ -5,6 +5,7 @@ const std = @import("std");
+ const Rider = @import("race.zig").Rider;
+ const leaderOf = @import("race.zig").leaderOf;
+ const ridersAt = @import("race.zig").ridersAt;
++const Screen = @import("screen.zig").Screen;
+ 
+ /// Draws the road into `buf`: dashes, with each rider's letter where it is along the course. Returns the line.
+ pub fn drawRoad(buf: []u8, field: []const Rider, distance_m: f64, you: usize) []const u8 {
+@@ -22,6 +23,23 @@ pub fn drawRoad(buf: []u8, field: []const Rider, distance_m: f64, you: usize) []
+     return buf;
+ }
+ 
++/// The race as a three-row frame: the road (drawn straight into row 0), a ruler with a mark every km, and an
++/// arrow under you. `screen` is a pointer: the frame is drawn into the caller's screen, not a copy of it.
++pub fn drawFrame(screen: *Screen, field: []const Rider, distance_m: f64, you: usize) void {
++    screen.clear();
++    _ = drawRoad(screen.row(0), field, distance_m, you); // a row is a slice of the screen: no copying
++    const last: f64 = @floatFromInt(screen.width - 1);
++    const ruler = screen.row(1);
++    @memset(ruler, '.');
++    var km_m: f64 = 0;
++    while (km_m <= distance_m) : (km_m += 1000) ruler[columnOf(km_m, distance_m, last)] = '|';
++    const column = columnOf(field[you].position_m, distance_m, last);
++    screen.at(column, 2).* = '^'; // one cell, through a pointer to it
++    screen.write(column + 2, 2, "you");
++}
++
+ /// The column (0 to `last`) for a rider at `position_m` of `distance_m`.
+ fn columnOf(position_m: f64, distance_m: f64, last: f64) usize {
+     const along = @min(position_m / distance_m, 1.0); // 0 at the start, 1 at the line
+diff --git src/screen.zig src/screen.zig
+new file mode 100644
+--- /dev/null
++++ src/screen.zig
+@@ -0,0 +1,73 @@
++//! A frame of text in memory: rows of characters, drawn into before anything goes to the terminal.
++
++const std = @import("std");
++
++/// A frame: `height` rows of `width` characters, all in one slice of memory, row after row.
++pub const Screen = struct {
++    cells: []u8,
++    width: usize,
++    height: usize,
++
++    pub fn init(gpa: std.mem.Allocator, width: usize, height: usize) !Screen {
++        return .{ .cells = try gpa.alloc(u8, width * height), .width = width, .height = height };
++    }
++
++    pub fn deinit(self: *Screen, gpa: std.mem.Allocator) void {
++        gpa.free(self.cells);
++    }
++
++    /// Fills the frame with spaces.
++    pub fn clear(self: *Screen) void {
++        @memset(self.cells, ' ');
++    }
++
++    /// Row `y`: a slice of the cells (a pointer and a length), so writing to it writes to the frame.
++    pub fn row(self: *const Screen, y: usize) []u8 {
++        return self.cells[y * self.width ..][0..self.width];
++    }
++
++    /// The cell at column `x` of row `y`: a pointer to one byte of the frame.
++    pub fn at(self: *const Screen, x: usize, y: usize) *u8 {
++        return &self.cells[y * self.width + x];
++    }
++
++    /// Writes `text` from column `x` of row `y`, cut off at the right edge.
++    pub fn write(self: *const Screen, x: usize, y: usize, text: []const u8) void {
++        const line = self.row(y);
++        if (x >= line.len) return;
++        const n = @min(text.len, line.len - x);
++        @memcpy(line[x..][0..n], text[0..n]);
++    }
++};
++
++test "a cell written through at() shows in its row" {
++    var screen: Screen = try .init(std.testing.allocator, 6, 2);
++    defer screen.deinit(std.testing.allocator);
++    screen.clear();
++    const cell = screen.at(4, 1); // a pointer to one cell
++    cell.* = 'H';
++    try std.testing.expectEqualStrings("    H ", screen.row(1));
++    try std.testing.expectEqualStrings("      ", screen.row(0));
++}
++
++test "text is clipped at the edge, not written past it" {
++    var screen: Screen = try .init(std.testing.allocator, 5, 1);
++    defer screen.deinit(std.testing.allocator);
++    screen.clear();
++    screen.write(2, 0, "Heap leads");
++    try std.testing.expectEqualStrings("  Hea", screen.row(0));
++}
++
++test "rows are views of the same cells, not copies" {
++    var screen: Screen = try .init(std.testing.allocator, 3, 2);
++    defer screen.deinit(std.testing.allocator);
++    screen.clear();
++    const second = screen.row(1);
++    second[0] = 'B';
++    try std.testing.expectEqual(@as(u8, 'B'), screen.cells[3]);
++    try std.testing.expectEqual(@as(u8, 'B'), screen.at(0, 1).*);
++}
