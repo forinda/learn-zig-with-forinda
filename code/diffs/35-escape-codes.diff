@@ -1,0 +1,263 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -36,6 +36,7 @@ const pickRiderByName = @import("input.zig").pickRiderByName;
+ const riderNames = @import("input.zig").riderNames;
+ const drawFrame = @import("road.zig").drawFrame;
+ const Screen = @import("screen.zig").Screen;
++const terminal = @import("terminal.zig");
+ const loadField = @import("field.zig").loadField;
+ const roster_text = @import("field.zig").roster_text;
+ const parseUnlocks = @import("season.zig").parseUnlocks;
+@@ -53,6 +54,7 @@ test {
+     _ = @import("map.zig");
+     _ = @import("season.zig");
+     _ = @import("screen.zig");
++    _ = @import("terminal.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -104,6 +106,15 @@ pub fn main(init: std.process.Init) !void {
+     // Positional arguments: {0s} is the first value, used twice; {1c} the second.
+     try out.print("Good luck, {0s}! {0s} rides as {1c} today.\n", .{ player, you });
+ 
++    // Watch the race live only on a real terminal (not when the output goes to a file or a pipe, or in CI).
++    // On Windows, escape codes may need switching on; if they can't be, fall back to plain lines.
++    const live: ?std.Io = if (try std.Io.File.stdout().isTty(init.io)) blk: {
++        std.Io.File.stdout().enableAnsiEscapeCodes(init.io) catch break :blk null;
++        break :blk init.io;
++    } else null;
++
+     // The road decides how fast you go.
+     try out.print("flat road:  {d:.0} m/s\n", .{speedFor(Terrain.of(0))});
+     try out.print("5% climb:   {d:.0} m/s\n", .{speedFor(Terrain.of(5))});
+@@ -164,7 +175,7 @@ pub fn main(init: std.process.Init) !void {
+         const start_at = std.mem.indexOfScalar(usize, season, first_course).?; // the season, from the course picked
+         const plan = all_courses[season[(start_at + race_no) % season.len]];
+         try out.print("\nrace {d}: {s}\n", .{ race_no + 1, plan.name });
+-        try playRace(gpa, out, &standings, plan, you_index);
++        try playRace(gpa, out, &standings, plan, you_index, live);
+         try printStandings(gpa, out, &standings);
+         const again = askLine(in, out, "Race again? (y/n) ") catch |e| switch (e) {
+             error.StreamTooLong => null, // an answer that long isn't "y"
+@@ -194,6 +205,26 @@ fn raceCard(w: *std.Io.Writer) !void {
+ }
+ 
+ /// The courses, raced in turn.
++/// One live frame: the course, time and leader; the road, ruler and you (drawn into a view of rows 2 to 4); and
++/// the feed's last moments under it.
++fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *const Feed, label: []const u8, you: usize) !void {
++    screen.clear();
++    var header_buf: [50]u8 = undefined;
++    var header: std.Io.Writer = .fixed(&header_buf);
++    header.print("{s}  {s}  ", .{ race.course.name, label }) catch {};
++    printTime(&header, race.clock_s) catch {};
++    screen.write(0, 0, header.buffered());
++    var road = screen.view(2, 3);
++    drawFrame(&road, race.riders, race.course.distance_m, you);
++    var lines = feed.lines.iterator();
++    var y: usize = 6;
++    while (lines.next()) |line| : (y += 1) screen.write(2, y, line.text());
++    try terminal.writeFrame(out, screen, .{ .you = race.riders[you].name, .leader = race.riders[race.leader()].name });
++    try out.flush();
++}
++
+ /// A course to race: its name and its road as text.
+ const CoursePlan = struct { name: []const u8, text: []const u8 };
+ 
+@@ -217,7 +248,7 @@ fn closestCourse(gpa: std.mem.Allocator, list: []const CoursePlan, typed: []cons
+ }
+ 
+ /// One race on `plan`'s course, printed to `out`, its winner added to `standings`.
+-fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, plan: CoursePlan, you_index: usize) !void {
++fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, plan: CoursePlan, you_index: usize, live: ?std.Io) !void {
+     // Everything this race allocates comes from an arena: no frees one by one, one `deinit` for the lot
+     // when the race is over. What must outlive the race (the standings) uses `gpa` itself.
+     var arena: std.heap.ArenaAllocator = .init(gpa);
+@@ -236,16 +267,20 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     var kinds = course.terrainKinds().iterator();
+     while (kinds.next()) |kind| try out.print(" {s}", .{@tagName(kind)});
+     try out.print("\n", .{});
+     // A frame of three rows, 50 characters wide, in the race's arena.
+     var screen: Screen = try .init(race_gpa, 50, 3);
+     var events: [16]Event = undefined;
+     // The feed remembers the race's last few moments: a ring buffer of `feed_size` lines, no allocation.
+     var feed_lines: [feed_size]FeedLine = undefined;
+     var feed: Feed = .init(&feed_lines);
+     // ...and the whole commentary, as one growing text (in the race's arena).
+     var log: std.Io.Writer.Allocating = .init(race_gpa);
++    // Live: a taller frame (a header, the road, the feed), drawn over itself; the cursor hidden meanwhile.
++    var live_screen: Screen = try .init(race_gpa, 50, 6 + feed_size);
++    if (live != null) try out.writeAll(terminal.clear_screen ++ terminal.hide_cursor);
++    defer if (live != null) out.writeAll(terminal.show_cursor) catch {}; // whatever happens, the cursor comes back
+     while (!race.done()) {
+         for (race.step(&events)) |event| switch (event) {
+             .mark => |mark| {
+@@ -253,6 +288,12 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                 const label = mark.label(&label_buf);
+                 feed.push(race.clock_s, "{s}: {s} leads", .{ label, race.riders[race.leader()].full_name });
+                 try log.writer.print("{s}: {s} leads.\n", .{ label, race.riders[race.leader()].full_name });
++                if (live) |io| { // live: the frame shows it all, so no lines of text
++                    if (mark.kind != .km) continue;
++                    try drawLive(out, &live_screen, &race, &feed, label, you_index);
++                    try io.sleep(.fromMilliseconds(300), .awake); // long enough to watch (Part 6's game loop does better)
++                    continue;
++                }
+                 if (mark.kind != .km) { // the climb and the finale get a line of their own, no road
+                     try out.print("  {s} at ", .{label});
+                     try printTime(out, race.clock_s);
+@@ -266,22 +307,22 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                     try out.print(", then {c}, {c}", .{ race.riders[race.order[1]].name, race.riders[race.order[2]].name });
+                 }
+                 try out.print("\n", .{});
+                 drawFrame(&screen, race.riders, race.course.distance_m, you_index);
+                 for (0..screen.height) |y| try out.print("  {s}\n", .{screen.row(y)});
+             },
+             .new_leader => |name| {
+-                try out.print("  {c} takes the lead\n", .{name});
++                if (live == null) try out.print("  {c} takes the lead\n", .{name});
+                 feed.push(race.clock_s, "{s} takes the lead", .{race.riderNamed(name).?.full_name});
+                 try log.writer.print("{s} takes the lead.\n", .{race.riderNamed(name).?.full_name});
+             },
+             .finished => |name| {
+                 feed.push(race.clock_s, "{s} crosses the line", .{race.riderNamed(name).?.full_name});
+                 try log.writer.print("{s} crosses the line.\n", .{race.riderNamed(name).?.full_name});
+-                try out.print("{c} crosses the line in ", .{name});
+-                try printTime(out, race.clock_s);
+-                try out.print("\n", .{});
++                if (live == null) {
++                    try out.print("{c} crosses the line in ", .{name});
++                    try printTime(out, race.clock_s);
++                    try out.print("\n", .{});
++                }
+             },
+         };
+     }
+@@ -457,8 +498,8 @@ test "a whole race leaks nothing, and its winner is in the standings" {
+     defer freeStandings(gpa, &standings);
+     var buf: [8192]u8 = undefined;
+     var out: std.Io.Writer = .fixed(&buf);
+-    try playRace(gpa, &out, &standings, courses[0], 7);
+-    try playRace(gpa, &out, &standings, courses[1], 7);
++    try playRace(gpa, &out, &standings, courses[0], 7, null);
++    try playRace(gpa, &out, &standings, courses[1], 7, null);
+     try std.testing.expectEqual(@as(?u32, 1), standings.get("Heap"));
+     try std.testing.expectEqual(@as(?u32, 1), standings.get("Buffer"));
+ }
+diff --git src/road.zig src/road.zig
+--- src/road.zig
++++ src/road.zig
+@@ -23,7 +23,6 @@ pub fn drawRoad(buf: []u8, field: []const Rider, distance_m: f64, you: usize) []
+     return buf;
+ }
+ 
+ /// The race as a three-row frame: the road (drawn straight into row 0), a ruler with a mark every km, and an
+ /// arrow under you. `screen` is a pointer: the frame is drawn into the caller's screen, not a copy of it.
+ pub fn drawFrame(screen: *Screen, field: []const Rider, distance_m: f64, you: usize) void {
+@@ -38,7 +37,6 @@ pub fn drawFrame(screen: *Screen, field: []const Rider, distance_m: f64, you: us
+     screen.at(column, 2).* = '^'; // one cell, through a pointer to it
+     screen.write(column + 2, 2, "you");
+ }
+ 
+ /// The column (0 to `last`) for a rider at `position_m` of `distance_m`.
+ fn columnOf(position_m: f64, distance_m: f64, last: f64) usize {
+diff --git src/screen.zig src/screen.zig
+--- src/screen.zig
++++ src/screen.zig
+@@ -2,7 +2,6 @@
+ 
+ const std = @import("std");
+ 
+ /// A frame: `height` rows of `width` characters, all in one slice of memory, row after row.
+ pub const Screen = struct {
+     cells: []u8,
+@@ -32,6 +31,11 @@ pub const Screen = struct {
+         return &self.cells[y * self.width + x];
+     }
+ 
++    /// Rows `y` to `y + h` as a screen of their own: a view, sharing these cells, so drawing into it draws here.
++    pub fn view(self: *const Screen, y: usize, h: usize) Screen {
++        return .{ .cells = self.cells[y * self.width ..][0 .. h * self.width], .width = self.width, .height = h };
++    }
++
+     /// Writes `text` from column `x` of row `y`, cut off at the right edge.
+     pub fn write(self: *const Screen, x: usize, y: usize, text: []const u8) void {
+         const line = self.row(y);
+@@ -40,9 +44,7 @@ pub const Screen = struct {
+         @memcpy(line[x..][0..n], text[0..n]);
+     }
+ };
+ 
+ test "a cell written through at() shows in its row" {
+     var screen: Screen = try .init(std.testing.allocator, 6, 2);
+     defer screen.deinit(std.testing.allocator);
+@@ -70,4 +72,3 @@ test "rows are views of the same cells, not copies" {
+     try std.testing.expectEqual(@as(u8, 'B'), screen.cells[3]);
+     try std.testing.expectEqual(@as(u8, 'B'), screen.at(0, 1).*);
+ }
+diff --git src/terminal.zig src/terminal.zig
+new file mode 100644
+--- /dev/null
++++ src/terminal.zig
+@@ -0,0 +1,67 @@
++//! Talking to a terminal: escape codes that move the cursor, clear, colour and hide things.
++
++const std = @import("std");
++
++const Screen = @import("screen.zig").Screen;
++
++// Every code starts with ESC (byte 27, "\x1b") and `[`: the terminal reads what follows as an instruction, not text.
++pub const home = "\x1b[H"; // cursor to the top-left
++pub const clear_screen = "\x1b[2J"; // blank the whole screen
++pub const clear_line = "\x1b[K"; // blank from the cursor to the end of its line
++pub const hide_cursor = "\x1b[?25l";
++pub const show_cursor = "\x1b[?25h";
++pub const yellow = "\x1b[33m";
++pub const bold_green = "\x1b[1;32m";
++pub const reset = "\x1b[0m"; // back to plain text
++
++/// Which letters to colour.
++pub const Colours = struct { you: u8, leader: u8 };
++
++/// Writes `screen` over what's on the terminal: from the top-left, each row then "clear the rest of this line"
++/// (so a shorter row leaves nothing of the last frame behind), you in yellow and the leader in bold green.
++/// One frame, written in one go: no flicker of a half-drawn screen.
++pub fn writeFrame(w: *std.Io.Writer, screen: *const Screen, colours: Colours) !void {
++    try w.writeAll(home);
++    for (0..screen.height) |y| {
++        for (screen.row(y)) |cell| {
++            if (cell == colours.you) {
++                try w.print(yellow ++ "{c}" ++ reset, .{cell});
++            } else if (cell == colours.leader) {
++                try w.print(bold_green ++ "{c}" ++ reset, .{cell});
++            } else try w.writeByte(cell);
++        }
++        try w.writeAll(clear_line ++ "\n");
++    }
++}
++
++test "a frame starts at the top-left and clears each line it writes" {
++    var screen: Screen = try .init(std.testing.allocator, 4, 2);
++    defer screen.deinit(std.testing.allocator);
++    screen.clear();
++    screen.write(0, 0, "AH");
++    var buf: [256]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try writeFrame(&w, &screen, .{ .you = 'A', .leader = 'H' });
++    try std.testing.expect(std.mem.startsWith(u8, w.buffered(), home));
++    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, w.buffered(), clear_line));
++}
++
++test "you and the leader get their colours, everyone else none" {
++    var screen: Screen = try .init(std.testing.allocator, 3, 1);
++    defer screen.deinit(std.testing.allocator);
++    screen.clear();
++    screen.write(0, 0, "ABH");
++    var buf: [256]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try writeFrame(&w, &screen, .{ .you = 'A', .leader = 'H' });
++    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), yellow ++ "A" ++ reset) != null);
++    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), bold_green ++ "H" ++ reset) != null);
++    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "B") != null);
++    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), yellow ++ "B") == null);
++}
