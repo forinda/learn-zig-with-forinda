@@ -65,11 +65,16 @@ The named test, the nameless block (it's a test too), and the test in `b.zig`, w
 // a.zig
 const std = @import("std");
 const b = @import("b.zig");
+pub const name = "Compile Pass";
 pub fn main() void {
-    std.debug.print("{d}\n", .{b.hidden()});
+    std.debug.print("{d} {d}\n", .{ b.lengthOf(), b.hidden() });
 }
 
 // b.zig
+const a = @import("a.zig");
+pub fn lengthOf() usize {
+    return a.name.len;
+}
 fn hidden() u32 {
     return 7;
 }
