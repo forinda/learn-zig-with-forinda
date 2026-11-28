@@ -104,6 +104,12 @@ pub fn readAvailable(stdin: std.Io.File, buf: []u8) ![]u8 {
     return buf[0..n];
 }
 
+/// The keys pressed since the last call, decoded into `keys`, without waiting for more.
+pub fn readKeys(stdin: std.Io.File, decoder: *KeyDecoder, keys: []Key) ![]Key {
+    var bytes: [16]u8 = undefined;
+    return decoder.feed(try readAvailable(stdin, &bytes), keys);
+}
+
 /// Zig 0.17's standard library has no console functions for Windows, so these are declared here: they live in
 /// kernel32.dll, which every Windows program can call. (Part 11 is all about calling code written in C.)
 const windows = struct {

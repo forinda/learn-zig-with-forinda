@@ -16,7 +16,20 @@ diff --git src/keys.zig src/keys.zig
  /// The terminal in raw mode: each key as it's pressed (not a line at a time, after Enter), and not echoed.
  /// `leave` puts it back as it was; call it on every way out, or the terminal stays raw after the game ends.
  pub const RawMode = struct {
-@@ -118,9 +115,7 @@ const windows = struct {
+@@ -107,6 +104,12 @@ pub fn readAvailable(stdin: std.Io.File, buf: []u8) ![]u8 {
+     return buf[0..n];
+ }
+ 
++/// The keys pressed since the last call, decoded into `keys`, without waiting for more.
++pub fn readKeys(stdin: std.Io.File, decoder: *KeyDecoder, keys: []Key) ![]Key {
++    var bytes: [16]u8 = undefined;
++    return decoder.feed(try readAvailable(stdin, &bytes), keys);
++}
++
+ /// Zig 0.17's standard library has no console functions for Windows, so these are declared here: they live in
+ /// kernel32.dll, which every Windows program can call. (Part 11 is all about calling code written in C.)
+ const windows = struct {
+@@ -118,9 +121,7 @@ const windows = struct {
      extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: u32) callconv(.winapi) u32;
      extern "kernel32" fn ReadFile(file: HANDLE, buf: [*]u8, len: u32, read: *u32, overlapped: ?*anyopaque) callconv(.winapi) c_int;
  };
@@ -24,7 +37,7 @@ diff --git src/keys.zig src/keys.zig
  test "plain keys come out as they are" {
      var decoder: KeyDecoder = .{};
      var keys: [8]Key = undefined;
-@@ -152,4 +147,3 @@ test "escape on its own is the escape key" {
+@@ -152,4 +153,3 @@ test "escape on its own is the escape key" {
      const got = decoder.flush(&keys); // nothing followed: it was the escape key
      try std.testing.expectEqualSlices(Key, &.{.escape}, got);
  }
@@ -131,7 +144,7 @@ diff --git src/main.zig src/main.zig
  }
  
  pub fn main(init: std.process.Init) !void {
-@@ -205,38 +207,37 @@ fn raceCard(w: *std.Io.Writer) !void {
+@@ -205,38 +207,15 @@ fn raceCard(w: *std.Io.Writer) !void {
  }
  
  /// The courses, raced in turn.
@@ -149,31 +162,14 @@ diff --git src/main.zig src/main.zig
 -                ' ' => paused = !paused,
 -                else => {},
 -            },
-+/// What the player asked for since the last frame: the keys waiting, read without waiting for more.
-+const Action = enum { none, quit, pause, faster, slower };
-+
-+fn readAction(stdin: std.Io.File, decoder: *keyboard.KeyDecoder) !Action {
-+    var bytes: [16]u8 = undefined;
-+    var got: [16]keyboard.Key = undefined;
-+    var action: Action = .none;
-+    for (decoder.feed(try keyboard.readAvailable(stdin, &bytes), &got)) |key| switch (key) {
-+        .char => |c| switch (c) {
-+            'q' => return .quit,
-+            ' ' => action = .pause,
-+            '+', '=' => action = .faster,
-+            '-' => action = .slower,
-             else => {},
+-            else => {},
 -        };
 -        try io.sleep(.fromMilliseconds(20), .awake);
 -        if (!paused) waited += 20;
 -    }
 -    return .go;
-+        },
-+        else => {},
-+    };
-+    return action;
- }
- 
+-}
+-
  /// One live frame: the course, time and leader; the road, ruler and you (drawn into a view of rows 2 to 4); and
  /// the feed's last moments under it.
 -fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *const Feed, label: []const u8, you: usize) !void {
@@ -187,7 +183,7 @@ diff --git src/main.zig src/main.zig
      screen.write(0, 0, header.buffered());
      var road = screen.view(2, 3);
      drawFrame(&road, race.riders, race.course.distance_m, you);
-@@ -301,63 +302,80 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+@@ -301,63 +280,85 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
      var live_screen: Screen = try .init(race_gpa, 50, 6 + feed_size);
      if (live != null) try out.writeAll(terminal.clear_screen ++ terminal.hide_cursor);
      defer if (live != null) out.writeAll(terminal.show_cursor) catch {}; // whatever happens, the cursor comes back
@@ -213,21 +209,24 @@ diff --git src/main.zig src/main.zig
 -                    if (mark.kind != .km) continue;
 -                    try drawLive(out, &live_screen, &race, &feed, label, you_index);
 -                    if (try waitWithKeys(io, stdin, &decoder, 300) == .quit) {
--                        try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
--                        return; // no result: the race wasn't finished
 +        var steps: u32 = 1;
 +        if (live) |io| {
 +            try drawLive(out, &live_screen, &race, &feed, label, you_index, clock);
-+            switch (try readAction(stdin, &decoder)) {
-+                .quit => {
-+                    try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
-+                    return; // no result: the race wasn't finished
++            // Every key pressed since the last frame, in order (two presses of + are two speed-ups).
++            var keys_buf: [16]keyboard.Key = undefined;
++            for (try keyboard.readKeys(stdin, &decoder, &keys_buf)) |key| switch (key) {
++                .char => |c| switch (c) {
++                    'q' => {
+                         try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
+                         return; // no result: the race wasn't finished
++                    },
++                    ' ' => clock.paused = !clock.paused,
++                    '+', '=' => clock.faster(),
++                    '-' => clock.slower(),
++                    else => {},
 +                },
-+                .pause => clock.paused = !clock.paused,
-+                .faster => clock.faster(),
-+                .slower => clock.slower(),
-+                .none => {},
-+            }
++                else => {},
++            };
 +            try io.sleep(.fromMilliseconds(33), .awake); // about 30 frames a second
 +            const now: std.Io.Timestamp = .now(io, .awake);
 +            const real_ns: f64 = @floatFromInt(last_frame.durationTo(now).nanoseconds);

@@ -207,28 +207,6 @@ fn raceCard(w: *std.Io.Writer) !void {
 }
 
 /// The courses, raced in turn.
-// #region read-action
-/// What the player asked for since the last frame: the keys waiting, read without waiting for more.
-const Action = enum { none, quit, pause, faster, slower };
-
-fn readAction(stdin: std.Io.File, decoder: *keyboard.KeyDecoder) !Action {
-    var bytes: [16]u8 = undefined;
-    var got: [16]keyboard.Key = undefined;
-    var action: Action = .none;
-    for (decoder.feed(try keyboard.readAvailable(stdin, &bytes), &got)) |key| switch (key) {
-        .char => |c| switch (c) {
-            'q' => return .quit,
-            ' ' => action = .pause,
-            '+', '=' => action = .faster,
-            '-' => action = .slower,
-            else => {},
-        },
-        else => {},
-    };
-    return action;
-}
-// #endregion read-action
-
 /// One live frame: the course, time and leader; the road, ruler and you (drawn into a view of rows 2 to 4); and
 /// the feed's last moments under it.
 fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *const Feed, label: []const u8, you: usize, clock: RaceClock) !void {
@@ -318,16 +296,21 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, 
         var steps: u32 = 1;
         if (live) |io| {
             try drawLive(out, &live_screen, &race, &feed, label, you_index, clock);
-            switch (try readAction(stdin, &decoder)) {
-                .quit => {
-                    try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
-                    return; // no result: the race wasn't finished
+            // Every key pressed since the last frame, in order (two presses of + are two speed-ups).
+            var keys_buf: [16]keyboard.Key = undefined;
+            for (try keyboard.readKeys(stdin, &decoder, &keys_buf)) |key| switch (key) {
+                .char => |c| switch (c) {
+                    'q' => {
+                        try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
+                        return; // no result: the race wasn't finished
+                    },
+                    ' ' => clock.paused = !clock.paused,
+                    '+', '=' => clock.faster(),
+                    '-' => clock.slower(),
+                    else => {},
                 },
-                .pause => clock.paused = !clock.paused,
-                .faster => clock.faster(),
-                .slower => clock.slower(),
-                .none => {},
-            }
+                else => {},
+            };
             try io.sleep(.fromMilliseconds(33), .awake); // about 30 frames a second
             const now: std.Io.Timestamp = .now(io, .awake);
             const real_ns: f64 = @floatFromInt(last_frame.durationTo(now).nanoseconds);
