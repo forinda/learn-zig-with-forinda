@@ -1,0 +1,167 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -298,6 +298,9 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     if (seed != null) {
+         race.applyForm(prng.random());
+         race.chance = prng.random(); // and chance events, from the same seed
++        for (race.riders, 0..) |*rider, i| rider.computer = i != you_index; // everyone else rides themselves
+     }
+     race.marks = try planMarks(race_gpa, course); // in the race's arena, gone with it
+     try race.trackOrder(race_gpa);
+@@ -387,13 +390,11 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                     feed.push(race.clock_s, "{s} takes the lead", .{race.riderNamed(name).?.full_name});
+                     try log.writer.print("{s} takes the lead.\n", .{race.riderNamed(name).?.full_name});
+                 },
+                 .puncture => |name| {
+                     if (live == null) try out.print("  {c} punctures\n", .{name});
+                     feed.push(race.clock_s, "{s} punctures", .{race.riderNamed(name).?.full_name});
+                     try log.writer.print("{s} punctures.\n", .{race.riderNamed(name).?.full_name});
+                 },
+                 .finished => |name| {
+                     feed.push(race.clock_s, "{s} crosses the line", .{race.riderNamed(name).?.full_name});
+                     try log.writer.print("{s} crosses the line.\n", .{race.riderNamed(name).?.full_name});
+diff --git src/race.zig src/race.zig
+--- src/race.zig
++++ src/race.zig
+@@ -34,6 +34,11 @@ pub const Rider = struct {
+     effort: u8 = 3, // 1 (easy) to 5 (flat out); 3 is a steady effort that costs nothing
+     energy: f64 = 100, // 0 to 100: efforts above steady spend it, below steady win it back
+     stopped_s: u32 = 0, // seconds left standing still (after a puncture)
++    computer: bool = false, // ridden by the game, not the player
++    plan: Plan = .steady, // what it's doing (computer riders)
++    keen: bool = false, // attacks on climbs (some riders are, each race)
+ 
+     /// Moves this rider on by `dt` seconds. It changes the rider, so it takes `*Rider`.
+     pub fn advance(self: *Rider, dt: f64) void {
+@@ -197,7 +202,6 @@ pub fn planMarks(gpa: std.mem.Allocator, course: Course) !MarkQueue {
+ 
+ /// Something that happened in the race. One value, one of several kinds, each with its own data:
+ /// a tagged union. A `switch` on it says what to do with each kind.
+ /// How long a puncture costs, in seconds.
+ const puncture_s = 20;
+ 
+@@ -205,7 +209,33 @@ const puncture_s = 20;
+ pub fn happens(r: std.Random, chance: f64) bool {
+     return r.float(f64) < chance;
+ }
++
++/// What a computer rider is doing. Each plan is an effort; the rules choose the plan.
++pub const Plan = enum {
++    steady,
++    attack,
++    recover,
++
++    pub fn effort(self: Plan) u8 {
++        return switch (self) {
++            .steady => 3,
++            .attack => 5,
++            .recover => 2,
++        };
++    }
++};
++
++/// A computer rider's next plan, from how it feels and where it is. A few rules, in order: the first that
++/// applies wins.
++pub fn choosePlan(rider: Rider, terrain: Terrain, to_go_m: f64) Plan {
++    if (rider.energy < 20) return .recover; // empty: ease off
++    if (rider.plan == .recover and rider.energy < 60) return .recover; // and stay easy until properly back
++    if (to_go_m < 1000) return .attack; // the last kilometre: everyone goes
++    if (terrain == .climb and rider.keen and rider.energy > 50) return .attack; // keen riders go uphill
++    return .steady;
++}
+ 
+ pub const Event = union(enum) {
+     mark: Mark, // the leader passed a mark on the course
+@@ -225,10 +255,8 @@ pub const Race = struct {
+     led: std.DynamicBitSetUnmanaged = .{}, // one bit per rider: has it led? (once `trackLeaders` has made room)
+     last_leader: usize = 0, // who led after the last step
+     winner: ?u8 = null, // nobody yet: an optional is a value or null
+     chance: ?std.Random = null, // where chance events come from; none, none happen
+     puncture_chance: f64 = 1.0 / 20_000.0, // each rider, each second: about one puncture every two races
+ 
+     /// A race on `course` with these riders: any number, as long as there's one. The race changes them
+     /// (they move), and the caller keeps owning them.
+@@ -254,7 +282,6 @@ pub const Race = struct {
+         var n: usize = 0;
+         for (self.riders) |*rider| {
+             rider.last_m = rider.position_m;
+             if (rider.stopped_s > 0) { // fixing a puncture: standing still
+                 rider.stopped_s -= 1;
+                 continue;
+@@ -265,7 +292,12 @@ pub const Race = struct {
+                 n += 1;
+                 continue;
+             };
++            if (rider.computer) {
++                rider.plan = choosePlan(rider.*, self.course.terrainAt(rider.position_m), self.course.distance_m - rider.position_m);
++                rider.effort = rider.plan.effort();
++            }
+             const speed_mps = rider.speedOn(self.course.terrainAt(rider.position_m));
+             rider.position_m = advance_m(rider.position_m, speed_mps, dt_s);
+             rider.spend(dt_s);
+@@ -310,6 +342,7 @@ pub const Race = struct {
+             const form = 0.96 + r.float(f64) * 0.08; // float: from 0 up to (not including) 1
+             rider.speed_mps *= form;
+             rider.climb_mps *= form;
++            rider.keen = happens(r, 0.4); // and its mood: about 4 riders in 10 attack on climbs today
+         }
+     }
+ 
+@@ -706,7 +739,6 @@ test "form stays within 4% of a rider's own speed" {
+     }
+ }
+ 
+ test "a puncture stops a rider for 20 seconds, and is reported once" {
+     var field: [1]Rider = undefined;
+     var race = Race.init(&field, .{ .name = "Long", .distance_m = 10_000 }, &.{10}, &.{});
+@@ -739,4 +771,51 @@ test "no random source, no punctures" {
+     var events: [16]Event = undefined;
+     try std.testing.expect(!hasEvent(race.step(&events), .{ .puncture = 'A' }));
+ }
++
++test "tired riders recover, and keep recovering until they're back to 60" {
++    var rider: Rider = .{ .name = 'B', .speed_mps = 10, .energy = 15 };
++    try std.testing.expectEqual(Plan.recover, choosePlan(rider, .flat, 5000));
++    rider.plan = .recover;
++    rider.energy = 45;
++    try std.testing.expectEqual(Plan.recover, choosePlan(rider, .flat, 5000)); // not yet
++    rider.energy = 65;
++    try std.testing.expectEqual(Plan.steady, choosePlan(rider, .flat, 5000));
++}
++
++test "everyone with energy attacks in the last kilometre" {
++    const rider: Rider = .{ .name = 'B', .speed_mps = 10, .energy = 40 };
++    try std.testing.expectEqual(Plan.attack, choosePlan(rider, .flat, 800));
++}
++
++test "only keen riders attack on a climb, and only with the energy for it" {
++    var rider: Rider = .{ .name = 'B', .speed_mps = 10, .energy = 80 };
++    try std.testing.expectEqual(Plan.steady, choosePlan(rider, .climb, 5000));
++    rider.keen = true;
++    try std.testing.expectEqual(Plan.attack, choosePlan(rider, .climb, 5000));
++    rider.energy = 45;
++    try std.testing.expectEqual(Plan.steady, choosePlan(rider, .climb, 5000));
++}
++
++test "a seeded race with computer riders: same seed, same race; effort and energy stay in range" {
++    var ends: [2][8]f64 = undefined;
++    for (&ends) |*end| {
++        var field: [8]Rider = undefined;
++        var race = Race.init(&field, .{ .name = "Test", .distance_m = 5000, .segments = &.{ .{ .start_m = 0, .gradient_pct = 0 }, .{ .start_m = 2000, .gradient_pct = 6 } } }, &field_speeds_mps, &field_climb_mps);
++        var prng: std.Random.DefaultPrng = .init(99);
++        race.applyForm(prng.random());
++        race.chance = prng.random();
++        for (race.riders) |*rider| rider.computer = true;
++        var events: [16]Event = undefined;
++        while (!race.done()) {
++            _ = race.step(&events);
++            for (race.riders) |rider| {
++                try std.testing.expect(rider.effort >= 1 and rider.effort <= 5);
++                try std.testing.expect(rider.energy >= 0 and rider.energy <= 100);
++            }
++        }
++        for (end, race.riders) |*e, rider| e.* = rider.position_m;
++    }
++    try std.testing.expectEqualSlices(f64, &ends[0], &ends[1]);
++}
