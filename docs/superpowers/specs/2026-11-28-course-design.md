@@ -252,3 +252,21 @@ targets std.Io and `@backingInt`) found these missing or thin; each goes where i
   a generic encoder/decoder with comptime, `inline for` and `inline else` (pulled forward from Hero); round-trip
   tests and seeded fuzzing. The part ends with the protocol: a written spec and its implementation.
 - **Hero:** profiling, data-oriented design, SIMD (`@Vector`) as optional, shipping.
+
+## Decided (Felix, 2026-12-01): the ending is Socket.IO and a web server
+
+The course ends by building Socket.IO in Zig and a web server that uses it: the race, live in a browser, through the
+official Socket.IO browser client. Each layer is built by hand to learn it, then compared with the standard library
+where it has one. The parts after Part 7:
+
+- **8 File I/O, 9 The build system, 10 C libraries** as planned.
+- **11 Networking:** TCP with `std.Io.net` (listen, accept, streams), many clients at once (`std.Io` tasks, Group,
+  Select for timeouts, cancellation), HTTP/1.1 parsed by hand then served with `std.http.Server`, WebSocket by hand:
+  the handshake (SHA-1, base64) and frames (bitwise operators, masks, byte order, `packed struct`).
+- **12 Socket.IO and a web server (capstone):** Engine.IO v4 packets and transports, Socket.IO v5 packets (events,
+  acknowledgements, namespaces, rooms), JSON with `std.json`, a generic encoder with comptime (`inline for`,
+  `inline else`, `@typeInfo`), a web server serving a page that watches the race live, and protocol tests (round
+  trips, seeded fuzzing). Hero's comptime and generics live here.
+- **13 Shipping:** profiling, data-oriented design where it pays, release builds for every system, handing it over.
+
+The lockstep multiplayer race of the original plan is dropped (the game stays light); the browser watches the race.
