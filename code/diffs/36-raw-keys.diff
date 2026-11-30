@@ -237,7 +237,10 @@ diff --git src/main.zig src/main.zig
      while (!race.done()) {
          for (race.step(&events)) |event| switch (event) {
              .mark => |mark| {
-@@ -291,7 +318,12 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+@@ -288,14 +315,17 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                 const label = mark.label(&label_buf);
+                 feed.push(race.clock_s, "{s}: {s} leads", .{ label, race.riders[race.leader()].full_name });
+                 try log.writer.print("{s}: {s} leads.\n", .{ label, race.riders[race.leader()].full_name });
                  if (live) |io| { // live: the frame shows it all, so no lines of text
                      if (mark.kind != .km) continue;
                      try drawLive(out, &live_screen, &race, &feed, label, you_index);
@@ -249,6 +252,22 @@ diff --git src/main.zig src/main.zig
                      continue;
                  }
                  if (mark.kind != .km) { // the climb and the finale get a line of their own, no road
+                     try out.print("  {s} at ", .{label});
+                     try printTime(out, race.clock_s);
+diff --git src/screen.zig src/screen.zig
+--- src/screen.zig
++++ src/screen.zig
+@@ -31,12 +31,10 @@ pub const Screen = struct {
+         return &self.cells[y * self.width + x];
+     }
+ 
+     /// Rows `y` to `y + h` as a screen of their own: a view, sharing these cells, so drawing into it draws here.
+     pub fn view(self: *const Screen, y: usize, h: usize) Screen {
+         return .{ .cells = self.cells[y * self.width ..][0 .. h * self.width], .width = self.width, .height = h };
+     }
+ 
+     /// Writes `text` from column `x` of row `y`, cut off at the right edge.
+     pub fn write(self: *const Screen, x: usize, y: usize, text: []const u8) void {
 diff --git src/terminal.zig src/terminal.zig
 --- src/terminal.zig
 +++ src/terminal.zig

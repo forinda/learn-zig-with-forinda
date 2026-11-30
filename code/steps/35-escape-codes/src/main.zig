@@ -288,12 +288,14 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, 
                 const label = mark.label(&label_buf);
                 feed.push(race.clock_s, "{s}: {s} leads", .{ label, race.riders[race.leader()].full_name });
                 try log.writer.print("{s}: {s} leads.\n", .{ label, race.riders[race.leader()].full_name });
+                // #region live-mark
                 if (live) |io| { // live: the frame shows it all, so no lines of text
                     if (mark.kind != .km) continue;
                     try drawLive(out, &live_screen, &race, &feed, label, you_index);
                     try io.sleep(.fromMilliseconds(300), .awake); // long enough to watch (Part 6's game loop does better)
                     continue;
                 }
+                // #endregion live-mark
                 if (mark.kind != .km) { // the climb and the finale get a line of their own, no road
                     try out.print("  {s} at ", .{label});
                     try printTime(out, race.clock_s);

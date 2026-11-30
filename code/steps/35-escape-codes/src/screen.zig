@@ -31,10 +31,12 @@ pub const Screen = struct {
         return &self.cells[y * self.width + x];
     }
 
+    // #region view
     /// Rows `y` to `y + h` as a screen of their own: a view, sharing these cells, so drawing into it draws here.
     pub fn view(self: *const Screen, y: usize, h: usize) Screen {
         return .{ .cells = self.cells[y * self.width ..][0 .. h * self.width], .width = self.width, .height = h };
     }
+    // #endregion view
 
     /// Writes `text` from column `x` of row `y`, cut off at the right edge.
     pub fn write(self: *const Screen, x: usize, y: usize, text: []const u8) void {

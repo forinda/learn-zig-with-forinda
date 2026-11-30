@@ -93,7 +93,7 @@ diff --git src/main.zig src/main.zig
      while (!race.done()) {
          for (race.step(&events)) |event| switch (event) {
              .mark => |mark| {
-@@ -253,6 +288,12 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+@@ -253,6 +288,14 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
                  const label = mark.label(&label_buf);
                  feed.push(race.clock_s, "{s}: {s} leads", .{ label, race.riders[race.leader()].full_name });
                  try log.writer.print("{s}: {s} leads.\n", .{ label, race.riders[race.leader()].full_name });
@@ -106,7 +106,7 @@ diff --git src/main.zig src/main.zig
                  if (mark.kind != .km) { // the climb and the finale get a line of their own, no road
                      try out.print("  {s} at ", .{label});
                      try printTime(out, race.clock_s);
-@@ -266,22 +307,22 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+@@ -266,22 +309,22 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
                      try out.print(", then {c}, {c}", .{ race.riders[race.order[1]].name, race.riders[race.order[2]].name });
                  }
                  try out.print("\n", .{});
@@ -133,7 +133,7 @@ diff --git src/main.zig src/main.zig
              },
          };
      }
-@@ -457,8 +498,8 @@ test "a whole race leaks nothing, and its winner is in the standings" {
+@@ -457,8 +500,8 @@ test "a whole race leaks nothing, and its winner is in the standings" {
      defer freeStandings(gpa, &standings);
      var buf: [8192]u8 = undefined;
      var out: std.Io.Writer = .fixed(&buf);
@@ -171,7 +171,7 @@ diff --git src/screen.zig src/screen.zig
  /// A frame: `height` rows of `width` characters, all in one slice of memory, row after row.
  pub const Screen = struct {
      cells: []u8,
-@@ -32,6 +31,11 @@ pub const Screen = struct {
+@@ -32,6 +31,13 @@ pub const Screen = struct {
          return &self.cells[y * self.width + x];
      }
  
@@ -183,7 +183,7 @@ diff --git src/screen.zig src/screen.zig
      /// Writes `text` from column `x` of row `y`, cut off at the right edge.
      pub fn write(self: *const Screen, x: usize, y: usize, text: []const u8) void {
          const line = self.row(y);
-@@ -40,9 +44,7 @@ pub const Screen = struct {
+@@ -40,9 +46,7 @@ pub const Screen = struct {
          @memcpy(line[x..][0..n], text[0..n]);
      }
  };
@@ -191,7 +191,7 @@ diff --git src/screen.zig src/screen.zig
  test "a cell written through at() shows in its row" {
      var screen: Screen = try .init(std.testing.allocator, 6, 2);
      defer screen.deinit(std.testing.allocator);
-@@ -70,4 +72,3 @@ test "rows are views of the same cells, not copies" {
+@@ -70,4 +74,3 @@ test "rows are views of the same cells, not copies" {
      try std.testing.expectEqual(@as(u8, 'B'), screen.cells[3]);
      try std.testing.expectEqual(@as(u8, 'B'), screen.at(0, 1).*);
  }
