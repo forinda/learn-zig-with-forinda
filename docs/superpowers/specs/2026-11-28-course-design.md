@@ -270,3 +270,9 @@ where it has one. The parts after Part 7:
 - **13 Shipping:** profiling, data-oriented design where it pays, release builds for every system, handing it over.
 
 The lockstep multiplayer race of the original plan is dropped (the game stays light); the browser watches the race.
+
+## Decided (Felix, 2026-12-01): more projects after the course
+
+Shipping isn't the end. The course is meant to become a place to explore how real projects are built, so more
+projects can follow the 13 parts, each built the same way (concept pages, step code, lessons): Socket.IO and the
+web server are the first of them. New projects reuse the parts' foundations and teach what's new to them.
