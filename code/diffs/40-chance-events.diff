@@ -28,7 +28,7 @@ diff --git src/main.zig src/main.zig
  
  /// A course to race: its name and its road as text.
  const CoursePlan = struct { name: []const u8, text: []const u8 };
-@@ -296,13 +292,13 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+@@ -296,13 +292,15 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
      const field = try loadField(race_gpa, roster_text); // fresh riders, all at the start
      // The race is one value: the loop steps it and prints what it says happened.
      var race = try Race.fromField(course, field);
@@ -44,7 +44,7 @@ diff --git src/main.zig src/main.zig
      race.marks = try planMarks(race_gpa, course); // in the race's arena, gone with it
      try race.trackOrder(race_gpa);
      try race.trackSplits(race_gpa);
-@@ -391,6 +387,13 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+@@ -391,6 +389,13 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
                      feed.push(race.clock_s, "{s} takes the lead", .{race.riderNamed(name).?.full_name});
                      try log.writer.print("{s} takes the lead.\n", .{race.riderNamed(name).?.full_name});
                  },

@@ -293,12 +293,14 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, 
     // The race is one value: the loop steps it and prints what it says happened.
     var race = try Race.fromField(course, field);
     // With a seed, the riders' form of the day; without one (the tests), everyone at their usual speed.
+    // #region rng
     // The generator lives as long as the race: `race.chance` points into it.
     var prng: std.Random.DefaultPrng = .init(seed orelse 0);
     if (seed != null) {
         race.applyForm(prng.random());
         race.chance = prng.random(); // and chance events, from the same seed
     }
+    // #endregion rng
     race.marks = try planMarks(race_gpa, course); // in the race's arena, gone with it
     try race.trackOrder(race_gpa);
     try race.trackSplits(race_gpa);
