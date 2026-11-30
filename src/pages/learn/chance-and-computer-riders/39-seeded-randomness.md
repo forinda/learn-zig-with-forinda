@@ -30,7 +30,7 @@ The same seed gives the same race. A printed seed turns "something odd happened 
 - [x] A PRNG with a fixed seed
 - [ ] A fresh seed from io.random
 - [ ] The clock
-- [ ] std.crypto's generator
+- [ ] std.Random.DefaultCsprng seeded from io.random
 
 A fixed seed gives the same numbers every run, so the test gives the same result every run.
 :::

@@ -68,7 +68,8 @@ a fresh seed: 6572747699326929821
 Why not use those bytes for everything? They're slower, and they can't be repeated. A fresh seed once, then a
 fast, repeatable generator from it, gives both: a new race every time, and any race replayable from its seed.
 (`DefaultPrng` is for games and simulations, not secrets: its numbers can be predicted by anyone who sees enough of
-them. For keys and passwords, `std.crypto` has generators made for that.)
+them. For keys and passwords, use `io.random` directly, or a cryptographic generator, `std.Random.DefaultCsprng`,
+seeded from it.)
 
 ### Print the seed
 
@@ -87,7 +88,7 @@ shuffle is always the same, and another that every letter is still there after a
 | a game or simulation that can be replayed | a PRNG with a seed you keep | same seed, same run |
 | a different run each time | a fresh seed (`io.random`), printed | new, and still replayable |
 | tests | a fixed seed | the same result every time the test runs |
-| secrets (keys, tokens) | `std.crypto`'s generators | unpredictable, even to someone watching |
+| secrets (keys, tokens) | `io.random`, or `std.Random.DefaultCsprng` seeded from it | unpredictable, even to someone watching |
 
 What goes wrong with the wrong one: a seed taken from the clock and never printed makes every bug report
 unrepeatable; a PRNG used for secrets can be predicted; tests with fresh seeds pass and fail at random.
