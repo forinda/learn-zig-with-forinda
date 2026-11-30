@@ -137,6 +137,29 @@ Write `fn kph(speed_mps: f64) f64` that turns metres per second into km/h (× 3.
 `36`. Then try calling it without using the result.
 :::
 
+## Returning several values: tuples
+
+A function returns one value, but that value can hold several. A **tuple** is a struct whose fields have no names,
+only positions:
+
+```zig
+fn split(seconds: u32) struct { u32, u32 } {
+    return .{ seconds / 60, seconds % 60 };
+}
+
+const minutes, const rest = split(1250); // destructuring: one name per field
+```
+
+```text
+20:50
+```
+
+You've been writing tuples since Part 1: the `.{ name, 8 }` after a `print` format is a tuple, which is how `print`
+takes any number of values of any types. Index one like an array, `pair[0]`, and `pair.len` is how many fields it has.
+
+When the values have meanings worth naming, return a struct with named fields instead
+(`struct { minutes: u32, seconds: u32 }`): a tuple is for short, obvious pairs.
+
 ## In the game
 
 `printTime` writes a number of seconds as `m:ss`. It takes the writer to print through as a parameter, so the game

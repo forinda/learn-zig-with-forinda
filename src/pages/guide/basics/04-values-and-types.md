@@ -84,6 +84,25 @@ var seats: u8 = 250;
 seats +|= 10; // 255
 ```
 
+### Checking instead of crashing
+
+When a number comes from outside (a file, the network), overflow isn't a bug in your code, it's bad input, and
+the program should say so rather than stop. Ask for the overflow instead:
+
+```zig
+const result = @addWithOverflow(@as(u8, 250), @as(u8, 10));
+// result[0] is the wrapped sum (4), result[1] is 1 if it overflowed
+const sum = try std.math.add(u8, 250, 10); // or an error: error.Overflow
+```
+
+```text
+4 1
+Overflow
+```
+
+`std.math.add`, `sub` and `mul` return `error.Overflow` instead of a wrong number, so `try` passes it on like any
+other error.
+
 ## Numbers with fractions
 
 `f64` and `f32` are **floating-point** numbers: fractions, with 64 or 32 bits of precision. The game uses `f64` for
@@ -139,6 +158,28 @@ When a conversion could lose something, you write it, and Zig checks it (in safe
 
 The result type comes from where the value goes: `const whole: u32 = @intFromFloat(km);`. When there's nowhere to
 take it from, wrap it in `@as`: `@as(f64, @floatFromInt(riders))`.
+
+### Keeping some bits, or reading them differently
+
+Two more conversions don't check anything, because they don't need to:
+
+| Builtin | Does | Example |
+|---|---|---|
+| `@truncate(x)` | keeps the low bits that fit, drops the rest | `0x1234` as a `u8`: `0x34` |
+| `@bitCast(x)` | the same bits, read as another type of the same size | `-1` as a `u8`: `255`; `1.0` as a `u32`: `0x3f800000` |
+
+```zig
+const low: u8 = @truncate(big);        // big: u16 = 0x1234
+const bits: u32 = @bitCast(@as(f32, 1.0));
+```
+
+```text
+34 3f800000 255
+```
+
+`@intCast` says "this fits, check it"; `@truncate` says "I only want the low part". `@bitCast` is for when the bits
+themselves are what matter: bytes from a file or the network that are really a float, or a signed number. You'll use
+both in the Networking part.
 
 ## Division
 

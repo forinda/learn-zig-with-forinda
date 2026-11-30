@@ -36,6 +36,16 @@ An empty line is `""`, not `null`. A line too long is `error.StreamTooLong`. `nu
 Ctrl+D, the end of a file, or no input at all.
 :::
 
+::: quiz The bytes 0x00 0x05 read with takeInt(u16, .little). What number is it?
+- [ ] 5
+- [x] 1280
+- [ ] 0
+- [ ] error.EndOfStream
+
+Little-endian puts the smallest byte first: 0x00 + 0x05 × 256 = 1280. Read `.big`, the same bytes are 5. Writer and
+reader must agree on the order.
+:::
+
 ## Predict
 
 ```zig

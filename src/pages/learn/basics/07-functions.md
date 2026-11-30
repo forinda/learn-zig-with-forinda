@@ -34,6 +34,15 @@ competency: "I can write functions that take and return values"
 `/` gives the whole minutes, `%` what's left over: 20 minutes 50 seconds.
 :::
 
+::: quiz fn split(seconds: u32) struct { u32, u32 } returns .{ seconds / 60, seconds % 60 }. What does const m, const s = split(125); give?
+- [x] m is 2, s is 5
+- [ ] m is 125, s is 0
+- [ ] A compile error: functions return one value
+- [ ] m is the tuple, s is undefined
+
+The function returns one value, a tuple of two; `const m, const s =` takes it apart, one name per field.
+:::
+
 ## Predict
 
 ```zig

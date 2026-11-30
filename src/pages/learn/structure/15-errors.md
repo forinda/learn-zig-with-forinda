@@ -36,6 +36,15 @@ No rider Z is a normal answer to a question (`?*Rider`); broken text is somethin
 to know what (`ParseError!Course`).
 :::
 
+::: quiz const RosterError = ParseError || error{MissingName}; What can a RosterError be?
+- [ ] Only MissingName
+- [x] Any error in ParseError, or MissingName
+- [ ] Both at once
+- [ ] A compile error: error sets can't be combined
+
+`||` merges two error sets into one with every error of both.
+:::
+
 ## Predict
 
 ```zig

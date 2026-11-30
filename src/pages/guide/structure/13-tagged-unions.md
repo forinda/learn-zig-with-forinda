@@ -56,6 +56,22 @@ switch (event) {
 Like an enum switch, it must cover every kind: add a kind and the compiler finds every `switch` that needs to know.
 Prongs with the same data type can share: `.new_leader, .finished => |name| ...`.
 
+### inline else: the same code for every kind
+
+Sometimes every kind is handled the same way, with only the data's type differing. `inline else` writes the prong
+once, and Zig repeats it for each kind, with the capture's type right in each copy:
+
+```zig
+fn payloadSize(event: Event) usize {
+    return switch (event) {
+        inline else => |data| @sizeOf(@TypeOf(data)),
+    };
+}
+```
+
+`payloadSize(.{ .km = 5 })` is 4 (a `u32`), `payloadSize(.{ .finished = 'H' })` is 1 (a `u8`). It's how one function
+can encode or print any kind of message without a prong per kind: the Networking part uses it for exactly that.
+
 ### Reading the wrong field
 
 You *can* write `e.km` directly, when you know which kind it is. Get it wrong and Zig catches it: while compiling
