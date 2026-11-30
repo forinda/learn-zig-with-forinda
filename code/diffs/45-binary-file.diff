@@ -1,0 +1,290 @@
+diff --git src/best.zig src/best.zig
+new file mode 100644
+--- /dev/null
++++ src/best.zig
+@@ -0,0 +1,135 @@
++//! Best times, in a binary file of the game's own: a header that says what the file is, then the records.
++
++const std = @import("std");
++
++/// The file: `TTBT` (what it is), a version byte, a big-endian count, then that many records.
++pub const best_file = "best.bin";
++pub const magic = "TTBT";
++pub const version: u8 = 1;
++
++/// The fastest time on a course, and who rode it.
++pub const Best = struct { course: []const u8, rider: []const u8, time_s: u32 };
++
++/// Writes any struct of whole numbers and text, field by field: numbers big-endian, text as a length byte and its
++/// bytes. `inline for` repeats the loop body for each field while compiling, so each copy knows its field's type.
++fn writeRecord(w: *std.Io.Writer, value: anytype) !void {
++    const info = @typeInfo(@TypeOf(value)).@"struct";
++    inline for (info.field_names, info.field_types) |name, T| {
++        const field = @field(value, name); // the field called `name`, a name known while compiling
++        if (T == []const u8) {
++            try w.writeInt(u8, @intCast(field.len), .big);
++            try w.writeAll(field);
++        } else try w.writeInt(T, field, .big);
++    }
++}
++
++/// Reads what `writeRecord` wrote, into a `T`; text is copied into `arena`.
++fn readRecord(comptime T: type, r: *std.Io.Reader, arena: std.mem.Allocator) !T {
++    var value: T = undefined;
++    const info = @typeInfo(T).@"struct";
++    inline for (info.field_names, info.field_types) |name, F| {
++        if (F == []const u8) {
++            const len = try r.takeInt(u8, .big);
++            @field(value, name) = try arena.dupe(u8, try r.take(len));
++        } else @field(value, name) = try r.takeInt(F, .big);
++    }
++    return value;
++}
++
++/// Writes the best times, safely (a temporary file, then a rename).
++pub fn saveBests(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, bests: []const Best) !void {
++    var bytes: std.Io.Writer.Allocating = .init(gpa);
++    defer bytes.deinit();
++    const w = &bytes.writer;
++    try w.writeAll(magic);
++    try w.writeInt(u8, version, .big);
++    try w.writeInt(u16, @intCast(bests.len), .big);
++    for (bests) |best| try writeRecord(w, best);
++    try dir.writeFile(io, .{ .sub_path = best_file ++ ".tmp", .data = bytes.written() });
++    try dir.rename(best_file ++ ".tmp", dir, best_file, io);
++}
++
++/// The best times on disk (none if there's no file yet), allocated from `arena`.
++pub fn loadBests(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ![]Best {
++    const data = dir.readFileAlloc(io, best_file, arena, .limited(1 << 20)) catch |e| switch (e) {
++        error.FileNotFound => return &.{},
++        else => return e,
++    };
++    var r: std.Io.Reader = .fixed(data);
++    const start = r.take(magic.len) catch return error.NotABestFile;
++    if (!std.mem.eql(u8, start, magic)) return error.NotABestFile; // some other file: don't read it as ours
++    if (try r.takeInt(u8, .big) > version) return error.NewerBestFile;
++    const bests = try arena.alloc(Best, try r.takeInt(u16, .big));
++    for (bests) |*best| best.* = try readRecord(Best, &r, arena); // cut short: error.EndOfStream
++    return bests;
++}
++
++/// `best`, if it's the fastest on its course so far: true if it went in.
++pub fn offer(arena: std.mem.Allocator, bests: *std.ArrayList(Best), best: Best) !bool {
++    for (bests.items) |*known| {
++        if (!std.mem.eql(u8, known.course, best.course)) continue;
++        if (best.time_s >= known.time_s) return false;
++        known.* = best;
++        return true;
++    }
++    try bests.append(arena, best);
++    return true;
++}
++
++test "best times saved load back the same" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const bests = [_]Best{
++        .{ .course = "Compile Pass", .rider = "Flush", .time_s = 1270 },
++        .{ .course = "Linker Loop", .rider = "Buffer", .time_s = 1237 },
++    };
++    try saveBests(std.testing.allocator, io, tmp.dir, &bests);
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const loaded = try loadBests(arena.allocator(), io, tmp.dir);
++    try std.testing.expectEqualDeep(@as([]const Best, &bests), loaded);
++}
++
++test "a file that isn't a best-times file is refused" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    try tmp.dir.writeFile(io, .{ .sub_path = best_file, .data = "PNG\x00\x01" });
++    try std.testing.expectError(error.NotABestFile, loadBests(arena.allocator(), io, tmp.dir));
++    try tmp.dir.writeFile(io, .{ .sub_path = best_file, .data = magic ++ "\x09\x00\x01" });
++    try std.testing.expectError(error.NewerBestFile, loadBests(arena.allocator(), io, tmp.dir));
++}
++
++test "a file cut short is an error, not garbage" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    try tmp.dir.writeFile(io, .{ .sub_path = best_file, .data = magic ++ "\x01\x00\x02\x04Heap" }); // says 2 records, has part of 1
++    try std.testing.expectError(error.EndOfStream, loadBests(arena.allocator(), io, tmp.dir));
++}
++
++test "a faster time replaces the best, a slower one doesn't" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var bests: std.ArrayList(Best) = .empty;
++    try std.testing.expect(try offer(arena.allocator(), &bests, .{ .course = "Loop", .rider = "A", .time_s = 100 }));
++    try std.testing.expect(!try offer(arena.allocator(), &bests, .{ .course = "Loop", .rider = "B", .time_s = 120 }));
++    try std.testing.expect(try offer(arena.allocator(), &bests, .{ .course = "Loop", .rider = "C", .time_s = 90 }));
++    try std.testing.expectEqual(@as(usize, 1), bests.items.len);
++    try std.testing.expectEqualStrings("C", bests.items[0].rider);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -6,6 +6,7 @@ const ClimbProfile = @import("course.zig").ClimbProfile;
+ const CoursePlan = @import("course.zig").CoursePlan;
+ const loadCourses = @import("course_files.zig").loadCourses;
+ const save = @import("save.zig");
++const best_times = @import("best.zig");
+ const Terrain = @import("course.zig").Terrain;
+ const compile_pass_text = @import("course.zig").compile_pass_text;
+ const course_name = @import("course.zig").course_name;
+@@ -67,6 +68,7 @@ test {
+     _ = @import("sim.zig");
+     _ = @import("course_files.zig");
+     _ = @import("save.zig");
++    _ = @import("best.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -134,7 +136,6 @@ pub fn main(init: std.process.Init) !void {
+     // because each race's field (and the names in it) is freed when the race ends.
+     var standings: Standings = .empty;
+     defer freeStandings(gpa, &standings);
+     // Last time's season, if there is one: the standings carry on from where they were.
+     var races_done: u32 = 0;
+     const saved = save.loadSeason(init.arena.allocator(), init.io, std.Io.Dir.cwd()) catch |e| blk: {
+@@ -152,7 +153,15 @@ pub fn main(init: std.process.Init) !void {
+         try out.print("welcome back: {d} races so far\n", .{races_done});
+         try printStandings(gpa, out, &standings);
+     }
++    var bests: std.ArrayList(best_times.Best) = .empty; // in init.arena: kept until the end
++    const loaded_bests = best_times.loadBests(init.arena.allocator(), init.io, std.Io.Dir.cwd()) catch |e| blk: {
++        try err.print("note: the best times can't be used ({s}); starting afresh\n", .{@errorName(e)});
++        try err.flush();
++        break :blk &.{};
++    };
++    try bests.appendSlice(init.arena.allocator(), loaded_bests);
+ 
+     // A third course, planned on the map: the shortest route from the start to the finish.
+     var map = try CourseMap.init(gpa, &map_roads);
+@@ -235,12 +244,24 @@ pub fn main(init: std.process.Init) !void {
+         const start_at = std.mem.indexOfScalar(usize, season, first_course).?; // the season, from the course picked
+         const plan = all_courses[season[(start_at + race_no) % season.len]];
+         try out.print("\nrace {d}: {s}\n", .{ race_no + 1, plan.name });
+-        try playRace(gpa, out, &standings, plan, you_index, live, seed +% race_no); // each race its own seed
++        for (bests.items) |b| if (std.mem.eql(u8, b.course, plan.name)) {
++            try out.print("best on {s}: ", .{plan.name});
++            try printTime(out, b.time_s);
++            try out.print(" by {s}\n", .{b.rider});
++        };
++        if (try playRace(gpa, out, &standings, plan, you_index, live, seed +% race_no)) |finish| {
++            defer gpa.free(finish.rider);
++            const record: best_times.Best = .{ .course = plan.name, .rider = try arena.dupe(u8, finish.rider), .time_s = finish.time_s };
++            if (try best_times.offer(arena, &bests, record)) {
++                try out.print("a new best on {s}!\n", .{plan.name});
++                try best_times.saveBests(gpa, init.io, std.Io.Dir.cwd(), bests.items);
++            }
++        }
+         try printStandings(gpa, out, &standings);
+         races_done += 1;
+         try saveStandings(gpa, init.io, &standings, races_done);
+         const again = askLine(in, out, "Race again? (y/n) ") catch |e| switch (e) {
+             error.StreamTooLong => null, // an answer that long isn't "y"
+             else => return e,
+@@ -332,7 +353,7 @@ fn closestCourse(gpa: std.mem.Allocator, list: []const CoursePlan, typed: []cons
+ }
+ 
+ /// One race on `plan`'s course, printed to `out`, its winner added to `standings`.
+-fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, plan: CoursePlan, you_index: usize, live: ?std.Io, seed: ?u64) !void {
++fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, plan: CoursePlan, you_index: usize, live: ?std.Io, seed: ?u64) !?Finish {
+     // Everything this race allocates comes from an arena: no frees one by one, one `deinit` for the lot
+     // when the race is over. What must outlive the race (the standings) uses `gpa` itself.
+     var arena: std.heap.ArenaAllocator = .init(gpa);
+@@ -392,7 +413,7 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                 .char => |c| switch (c) {
+                     'q' => {
+                         try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
+-                        return; // no result: the race wasn't finished
++                        return null; // no result: the race wasn't finished
+                     },
+                     ' ' => clock.paused = !clock.paused,
+                     '+', '=' => clock.faster(),
+@@ -506,8 +527,15 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+         }
+     }
+     if (race.winner) |w| try recordWin(gpa, standings, race.riderNamed(w).?.full_name);
++    const w = race.winner orelse return null;
++    return .{ .rider = try gpa.dupe(u8, race.riderNamed(w).?.full_name), .time_s = race.clock_s }; // the caller frees the name
+ }
+ 
++/// Who won a race, and in what time.
++const Finish = struct { rider: []const u8, time_s: u32 };
++
+ /// Wins per rider name. The map owns its keys: each is a copy, freed by `freeStandings`.
+ const Standings = std.StringHashMapUnmanaged(u32);
+ 
+@@ -553,7 +581,6 @@ fn printStandings(gpa: std.mem.Allocator, w: *std.Io.Writer, standings: *const S
+     for (rows.items) |row| try w.print("  {d}  {s}\n", .{ row.wins, row.name });
+ }
+ 
+ /// The season so far, written to the save file.
+ fn saveStandings(gpa: std.mem.Allocator, io: std.Io, standings: *const Standings, races: u32) !void {
+     var wins: std.ArrayList(save.Win) = .empty;
+@@ -562,7 +589,6 @@ fn saveStandings(gpa: std.mem.Allocator, io: std.Io, standings: *const Standings
+     while (entries.next()) |entry| try wins.append(gpa, .{ .name = entry.key_ptr.*, .wins = entry.value_ptr.* });
+     try save.saveSeason(gpa, io, std.Io.Dir.cwd(), .{ .races = races, .wins = wins.items });
+ }
+ 
+ /// Does this answer mean "yes, race again"? Anything starting with y or Y does.
+ fn wantsMore(answer: ?[]const u8) bool {
+@@ -638,8 +664,9 @@ test "a whole race leaks nothing, and its winner is in the standings" {
+     defer freeStandings(gpa, &standings);
+     var buf: [8192]u8 = undefined;
+     var out: std.Io.Writer = .fixed(&buf);
+-    try playRace(gpa, &out, &standings, courses[0], 7, null, null);
+-    try playRace(gpa, &out, &standings, courses[1], 7, null, null);
++    for ([_]CoursePlan{ courses[0], courses[1] }) |plan| {
++        if (try playRace(gpa, &out, &standings, plan, 7, null, null)) |finish| gpa.free(finish.rider);
++    }
+     try std.testing.expectEqual(@as(?u32, 1), standings.get("Heap"));
+     try std.testing.expectEqual(@as(?u32, 1), standings.get("Buffer"));
+ }
+diff --git src/save.zig src/save.zig
+--- src/save.zig
++++ src/save.zig
+@@ -2,7 +2,6 @@
+ 
+ const std = @import("std");
+ 
+ /// The save format's version: raised whenever the format changes, so an older game can refuse a newer save.
+ pub const version = 1;
+ pub const save_file = "save.json";
+@@ -12,9 +11,7 @@ pub const Win = struct { name: []const u8, wins: u32 };
+ 
+ /// Everything about a season that outlives the program: how many races, and who won what.
+ pub const Season = struct { version: u32 = version, races: u32, wins: []const Win };
+ 
+ /// Writes `season` to the save file, safely: the JSON goes to a temporary file first, then that file is renamed over
+ /// the save. A rename replaces the whole file at once, so a crash halfway through writing leaves the old save whole.
+ pub fn saveSeason(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, season: Season) !void {
+@@ -24,9 +21,7 @@ pub fn saveSeason(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, season: S
+     try dir.writeFile(io, .{ .sub_path = save_file ++ ".tmp", .data = json.written() });
+     try dir.rename(save_file ++ ".tmp", dir, save_file, io);
+ }
+ 
+ /// The saved season, or `null` if there's no save yet. Everything it returns is allocated from `arena`.
+ pub fn loadSeason(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !?Season {
+     const text = dir.readFileAlloc(io, save_file, arena, .limited(1 << 20)) catch |e| switch (e) {
+@@ -40,9 +35,7 @@ pub fn loadSeason(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !?Seaso
+     if (header.version > version) return error.NewerSave;
+     return std.json.parseFromSliceLeaky(Season, arena, text, .{}) catch error.BadSave;
+ }
+ 
+ test "a season saved loads back the same" {
+     const io = std.testing.io;
+     var tmp = std.testing.tmpDir(.{});
+@@ -83,4 +76,3 @@ test "saving leaves no temporary file behind" {
+     try saveSeason(std.testing.allocator, io, tmp.dir, .{ .races = 1, .wins = &.{} });
+     try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(io, save_file ++ ".tmp", .{}));
+ }

@@ -1,0 +1,4 @@
+flat 4000
+climb 2000 6
+descent 2000 -6
+flat 4500
