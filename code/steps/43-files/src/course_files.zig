@@ -26,7 +26,7 @@ fn byName(_: void, a: CoursePlan, b: CoursePlan) bool {
 
 /// "route-planner.txt" becomes "Route Planner": no extension, dashes as spaces, each word capitalised.
 pub fn courseName(arena: std.mem.Allocator, file_name: []const u8) ![]u8 {
-    const stem = file_name[0 .. std.mem.lastIndexOfScalar(u8, file_name, '.') orelse file_name.len];
+    const stem = std.fs.path.stem(file_name); // "route-planner.txt" without its extension
     const name = try arena.dupe(u8, stem);
     for (name, 0..) |*c, i| {
         if (c.* == '-') c.* = ' ';

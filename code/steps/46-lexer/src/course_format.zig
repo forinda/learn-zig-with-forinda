@@ -119,7 +119,7 @@ pub const CourseFile = struct { name: ?[]const u8, text: []const u8 };
 pub const Problem = struct { at: Position, found: []const u8 = "", suggestion: ?[]const u8 = null };
 
 pub const max_name_chars = 24;
-pub const ReadError = Lexer.Error || error{ UnknownTerrain, ExpectedNumber, ExpectedName, NameTooLong, UnexpectedToken, OutOfMemory };
+pub const ReadError = Lexer.Error || error{ UnknownTerrain, ExpectedNumber, ExpectedName, NameTooLong, UnexpectedToken, EmptyCourse, OutOfMemory };
 
 const terrains = [_][]const u8{ "flat", "climb", "descent" };
 
@@ -158,6 +158,10 @@ pub fn readCourseFile(arena: std.mem.Allocator, text: []const u8, problem: *Prob
         const after = try reader.next(); // a line holds one thing
         if (after.kind != .newline and after.kind != .end) return reader.fail(after, error.UnexpectedToken);
         if (after.kind == .end) break;
+    }
+    if (lines.written().len == 0) { // only comments, or only a name: a race of 0 km
+        problem.* = .{ .at = reader.lexer.at };
+        return error.EmptyCourse;
     }
     return .{ .name = name, .text = lines.written() };
 }
@@ -288,12 +292,20 @@ test "a misspelt terrain is an error with its place and a suggestion" {
     try std.testing.expectEqualStrings("climb", problem.suggestion.?);
 }
 
+test "a course needs at least one segment" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var problem: Problem = undefined;
+    try std.testing.expectError(error.EmptyCourse, readCourseFile(arena.allocator(), "# nothing yet\nname \"Soon\"\n", &problem));
+    try std.testing.expectEqual(Position{ .line = 3, .column = 1 }, problem.at); // where the file ends
+}
+
 test "a name is limited in characters, not bytes" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     var problem: Problem = undefined;
     // 24 characters, 35 bytes: fits
-    _ = try readCourseFile(arena.allocator(), "name \"Côte de Reñé à Été ôôôôô\"", &problem);
-    try std.testing.expectError(error.NameTooLong, readCourseFile(arena.allocator(), "name \"Twenty-five characters!!!\"", &problem));
+    _ = try readCourseFile(arena.allocator(), "name \"Côte de Reñé à Été ôôôôô\"\nflat 1 km", &problem);
+    try std.testing.expectError(error.NameTooLong, readCourseFile(arena.allocator(), "name \"Twenty-five characters!!!\"\nflat 1 km", &problem));
 }
 // #endregion tests
