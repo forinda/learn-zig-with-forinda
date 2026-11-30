@@ -224,3 +224,11 @@ By the end of Part 5, `src/main.zig` is over 2 000 lines, too long to read or co
 step that splits it into files (`@import` of your own files, `pub`, what goes where), and from then on each page's
 "In the game" shows the files as a code group, one tab per file. Part 10 builds on this (modules in build.zig)
 instead of introducing it.
+
+## Decided (Felix, 2026-12-01): a lightweight game; Parts 7 and 8 merge
+
+The course game stays small and simple for the public: it does not take on Fornai's business logic (a force
+model, drafting physics, W' energy, groups, a race director), and later parts add little game code, teaching their
+concept with small additions. Parts 7 (Simulation) and 8 (AI) become one light part, "Chance and computer riders":
+seeded randomness (a shuffled start, small surprises) with determinism tests, and computer riders that pick an
+effort with a few simple rules. About four steps. The course is 12 parts.
