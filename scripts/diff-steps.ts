@@ -3,8 +3,8 @@
 // of a guide page (code/diffs/NN-slug.diff, written by `pnpm diffs`, checked in CI with `--check`).
 // `node scripts/diff-steps.ts <from> <to>` prints the patch between two steps.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listSteps, STEPS } from './check-steps.ts'
 
@@ -18,14 +18,33 @@ export function diffStep(prev: string, cur: string): string {
   const [a, b] = [basename(prev), basename(cur)]
   let out = ''
   for (const f of FILES) {
-    if (!existsSync(join(prev, f)) && !existsSync(join(cur, f))) continue
-    // exit 1 means "they differ"; anything else is an error
-    const r = spawnSync('git', ['diff', '--no-index', '--no-prefix', '--', `${a}/${f}`, `${b}/${f}`], { cwd: parent, encoding: 'utf8' })
-    if (r.status !== 0 && r.status !== 1) throw new Error(`git diff ${a}/${f} ${b}/${f}: ${r.stderr}`)
-    out += r.stdout
+    const [inPrev, inCur] = [existsSync(join(prev, f)), existsSync(join(cur, f))]
+    if (!inPrev && !inCur) continue
+    // A folder on one side only (a step that adds `courses/`): each of its files against /dev/null, added or removed.
+    const pairs: [string, string][] = inPrev && inCur
+      ? [[`${a}/${f}`, `${b}/${f}`]]
+      : filesUnder(join(inCur ? cur : prev, f)).map((rel) => {
+          const path = `${inCur ? b : a}/${f}${rel}`
+          return inCur ? ['/dev/null', path] : [path, '/dev/null']
+        })
+    for (const [x, y] of pairs) {
+      // exit 1 means "they differ"; anything else is an error
+      const r = spawnSync('git', ['diff', '--no-index', '--no-prefix', '--', x, y], { cwd: parent, encoding: 'utf8' })
+      if (r.status !== 0 && r.status !== 1) throw new Error(`git diff ${x} ${y}: ${r.stderr}`)
+      out += r.stdout
+    }
   }
   // plain paths, and no `index <hash>..<hash>` lines: not needed to apply the patch
   return out.replaceAll(`${a}/`, '').replaceAll(`${b}/`, '').replace(/^index [0-9a-f]+\.\.[0-9a-f]+.*\n/gm, '')
+}
+
+/** Files under `path` (itself, if it's a file), as suffixes of it: '' or '/name', sorted. */
+function filesUnder(path: string): string[] {
+  if (!statSync(path).isDirectory()) return ['']
+  return readdirSync(path, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => '/' + relative(path, join(e.parentPath, e.name)).replaceAll('\\', '/'))
+    .sort()
 }
 
 /** `diffStep` without the region marker lines: what a reader compares. */
