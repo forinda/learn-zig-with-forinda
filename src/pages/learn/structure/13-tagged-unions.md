@@ -35,6 +35,15 @@ A union holds one field at a time; the tag says which. Setting two is a compile 
 The slice is a view of the caller's array. Use the events before stepping again.
 :::
 
+::: quiz What does inline else => |data| ... do in a switch on a tagged union?
+- [ ] Handles every kind with one shared capture of type anytype at runtime
+- [x] Writes the prong once; Zig repeats it for each kind, with data's type exact in each copy
+- [ ] Skips the kinds not listed
+- [ ] Turns the union into an enum
+
+It's code written once and generated per kind while compiling, so `@TypeOf(data)` is a real type in each copy.
+:::
+
 ## Predict
 
 ```zig

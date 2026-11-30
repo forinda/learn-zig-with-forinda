@@ -122,6 +122,41 @@ Input can end at any moment, or never start: piped from an empty file, run by a 
 checks (which give the game no input at all). A program that assumes an answer crashes or hangs there. Decide
 what "no answer" means, and use it for `null`.
 
+## Reading more than lines
+
+Lines are one way to read. Files and network messages are often **binary**: numbers stored as bytes, a length
+followed by that many bytes. A `std.Io.Reader` reads those too:
+
+```zig
+var r: std.Io.Reader = .fixed(&.{ 0x00, 0x05, 'H', 'e', 'a', 'p', 'X', 0x01 });
+const len = try r.takeInt(u16, .big);  // two bytes as a number: 5
+const name = try r.take(len - 1);      // the next 4 bytes: "Heap"
+const next = (try r.peek(1))[0];       // look at the next byte without taking it: 'X'
+try r.discardAll(1);                   // skip it
+r.readSliceAll(&buf) catch |err| std.debug.print("{s}\n", .{@errorName(err)}); // 4 more: only 1 left
+```
+
+```text
+5 [Heap] X
+EndOfStream
+```
+
+| Call | Gives |
+|---|---|
+| `takeInt(T, .big or .little)` | the next bytes as a number |
+| `take(n)` | the next `n` bytes, as a slice of the reader's buffer (good until the next read) |
+| `peek(n)` | the next `n` bytes, left in place |
+| `discardAll(n)` | skips `n` bytes |
+| `readSliceAll(buf)` | fills `buf` |
+
+When there aren't enough bytes, they return **`error.EndOfStream`**: the input ended in the middle of something. A
+reader on a file or a network connection may also get the bytes in pieces (a **short read**): these calls keep
+reading until they have all `n`, so you don't have to.
+
+`.big` and `.little` are the **byte order**: whether a number's biggest byte comes first. `0x00 0x05` is 5 read big
+first, and 1280 read little first. Every file format and network protocol picks one; the Networking part is built on
+this.
+
 ## Formatting, the rest of it
 
 [Reading compiler errors](/guide/start/03-reading-compiler-errors) covered what goes inside a hole. Holes can also

@@ -34,6 +34,16 @@ It changes, so it's a `var`; and riders can be partway between metres, so it nee
 Two whole numbers divide to a whole number, and the rest is dropped: 1000 / 3600 is 0.
 :::
 
+::: quiz A length arrives from the network as a u8, and the game adds 10 to it. Which way doesn't stop the program on bad input?
+- [ ] len + 10
+- [x] try std.math.add(u8, len, 10)
+- [ ] @intCast(len + 10)
+- [ ] len +% 10
+
+`std.math.add` returns `error.Overflow`, which the caller can handle. Plain `+` panics on overflow (in safe
+builds); `+%` gives a wrong number silently; `@intCast` checks after the overflow already happened.
+:::
+
 ## Predict
 
 ```zig

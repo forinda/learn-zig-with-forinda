@@ -108,6 +108,28 @@ A `switch` on an error must handle every error in the set, like an enum: `note: 
 | different handling per error | `if (f()) \|v\| ... else \|err\| switch (err) { ... }` |
 | to turn it into your own error | `f() catch error.Mine` |
 
+## Error sets that grow
+
+Error sets combine with `||`, so a function that can fail in all the ways another can, and more, says so:
+
+```zig
+const ParseError = error{ UnknownTerrain, BadNumber };
+const RosterError = ParseError || error{MissingName}; // everything ParseError has, and MissingName
+```
+
+The game's roster does this ([defer and errdefer](/guide/memory/18-defer-and-errdefer)).
+
+Three ways to write a return type, from most to least precise:
+
+| Return type | The errors | Use it for |
+|---|---|---|
+| `ParseError!u32` | exactly these, checked | code other code relies on: a `switch` on the error must handle each one |
+| `!u32` | whatever the function can return, worked out by the compiler | most of your own functions |
+| `anyerror!u32` | any error at all | rarely: when you can't know (a callback, an interface) |
+
+An explicit set is a promise to callers, and the compiler holds you to it ("not a member of destination error set").
+An inferred `!` set is less typing and can't be wrong, but it changes silently when the function does.
+
 ## Your errors, not the library's
 
 `std.fmt.parseFloat` fails with its own error (`InvalidCharacter` for `"far"`). The course reader turns it into
