@@ -119,7 +119,7 @@ diff --git src/race.zig src/race.zig
  pub const Rider = struct {
      name: u8, // its letter, A to H
      speed_mps: f64,
-@@ -26,6 +33,10 @@ pub const Rider = struct {
+@@ -26,20 +33,35 @@ pub const Rider = struct {
      position_m: f64 = 0, // a default: every rider starts at the line
      full_name: []const u8 = "", // its name on the roster (owned by whoever loaded the roster)
      last_m: f64 = 0, // where it was before the latest step (to see who has just crossed the line)
@@ -128,7 +128,8 @@ diff --git src/race.zig src/race.zig
  
      /// Moves this rider on by `dt` seconds. It changes the rider, so it takes `*Rider`.
      pub fn advance(self: *Rider, dt: f64) void {
-@@ -34,12 +45,21 @@ pub const Rider = struct {
+         self.position_m = advance_m(self.position_m, self.speed_mps, dt);
+     }
  
      /// This rider's speed on `terrain`: a switch picks one for each kind.
      pub fn speedOn(self: Rider, terrain: Terrain) f64 {
@@ -149,7 +150,7 @@ diff --git src/race.zig src/race.zig
  
      /// Has this rider crossed the line? It only reads the rider, so it takes a `Rider`.
      pub fn finished(self: Rider, distance_m: f64) bool {
-@@ -226,6 +246,7 @@ pub const Race = struct {
+@@ -226,6 +248,9 @@ pub const Race = struct {
              rider.last_m = rider.position_m;
              const speed_mps = rider.speedOn(self.course.terrainAt(rider.position_m));
              rider.position_m = advance_m(rider.position_m, speed_mps, dt_s);
@@ -157,7 +158,7 @@ diff --git src/race.zig src/race.zig
          }
          self.clock_s += 1;
          // Riders rarely swap places in one second, so the order is nearly sorted already: insertion sort
-@@ -588,3 +609,33 @@ test "no fastest kilometre until a kilometre has been ridden" {
+@@ -588,3 +613,33 @@ test "no fastest kilometre until a kilometre has been ridden" {
      for (1..90) |second| split.add(@intCast(second), @as(f64, @floatFromInt(second)) * 10);
      try std.testing.expectEqual(@as(?u32, null), split.best_s);
  }

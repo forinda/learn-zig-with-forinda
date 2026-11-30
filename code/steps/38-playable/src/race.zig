@@ -43,6 +43,7 @@ pub const Rider = struct {
         self.position_m = advance_m(self.position_m, self.speed_mps, dt);
     }
 
+    // #region speed-on
     /// This rider's speed on `terrain`: a switch picks one for each kind.
     pub fn speedOn(self: Rider, terrain: Terrain) f64 {
         const base_mps = switch (terrain) {
@@ -52,6 +53,7 @@ pub const Rider = struct {
         };
         return base_mps * effort_factor[self.effort - 1];
     }
+    // #endregion speed-on
 
     // #region spend
     /// `dt` seconds at this effort: energy spent (or won back), and at zero, the effort eases to steady.
@@ -246,7 +248,9 @@ pub const Race = struct {
             rider.last_m = rider.position_m;
             const speed_mps = rider.speedOn(self.course.terrainAt(rider.position_m));
             rider.position_m = advance_m(rider.position_m, speed_mps, dt_s);
+            // #region spend-step
             rider.spend(dt_s);
+            // #endregion spend-step
         }
         self.clock_s += 1;
         // Riders rarely swap places in one second, so the order is nearly sorted already: insertion sort
