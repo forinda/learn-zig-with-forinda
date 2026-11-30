@@ -1,0 +1,192 @@
+diff --git src/loop.zig src/loop.zig
+--- src/loop.zig
++++ src/loop.zig
+@@ -5,7 +5,6 @@ const std = @import("std");
+ const Race = @import("race.zig").Race;
+ const Rider = @import("race.zig").Rider;
+ 
+ /// Turns real time into race steps. The race always moves in steps of the same size (one race second), however
+ /// often frames are drawn: so it plays out the same on a fast machine and a slow one.
+ pub const RaceClock = struct {
+@@ -42,9 +41,7 @@ pub const RaceClock = struct {
+         };
+     }
+ };
+ 
+ test "real time becomes whole race steps, and the rest carries over" {
+     var clock: RaceClock = .{ .speed = 10 }; // 10 race seconds each real second
+     try std.testing.expectEqual(@as(u32, 1), clock.advance(0.15)); // 1.5 race seconds: one step, half left
+@@ -80,4 +77,3 @@ test "the race ends the same however fast frames are drawn" {
+     try std.testing.expectEqual(results[0], results[1]);
+     try std.testing.expectEqual(results[0], results[2]);
+ }
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -18,6 +18,7 @@ const routeCourseText = @import("map.zig").routeCourseText;
+ const shortestRoute = @import("map.zig").shortestRoute;
+ const Event = @import("race.zig").Event;
+ const Race = @import("race.zig").Race;
++const Rider = @import("race.zig").Rider;
+ const planMarks = @import("race.zig").planMarks;
+ const printResults = @import("race.zig").printResults;
+ const printTime = @import("race.zig").printTime;
+@@ -217,6 +218,10 @@ fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *cons
+     printTime(&header, race.clock_s) catch {};
+     header.print("  {d}x{s}", .{ clock.speed, if (clock.paused) "  paused" else "" }) catch {};
+     screen.write(0, 0, header.buffered());
++    var hud_buf: [50]u8 = undefined;
++    var hud: std.Io.Writer = .fixed(&hud_buf);
++    writeHud(&hud, race, you) catch {}; // a line too long for the frame is cut
++    screen.write(0, 1, hud.buffered());
+     var road = screen.view(2, 3);
+     drawFrame(&road, race.riders, race.course.distance_m, you);
+     var lines = feed.lines.iterator();
+@@ -226,6 +231,21 @@ fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *cons
+     try out.flush();
+ }
+ 
++/// Your line of the frame: your effort (five bars) and energy, your place and your gap to the leader.
++fn writeHud(w: *std.Io.Writer, race: *const Race, you: usize) !void {
++    const rider = race.riders[you];
++    try w.writeAll("effort ");
++    for (1..6) |level| try w.writeByte(if (level <= rider.effort) '#' else '.');
++    const energy_bars: usize = @intFromFloat(rider.energy / 10);
++    try w.writeAll("  energy ");
++    for (0..10) |bar| try w.writeByte(if (bar < energy_bars) '=' else ' ');
++    const place = std.mem.indexOfScalar(usize, race.order, you).? + 1;
++    const gap_m = race.riders[race.leader()].position_m - rider.position_m;
++    try w.print("|  P{d} {s}{d:.0} m", .{ place, if (place == 1) "+" else "-", gap_m });
++}
++
+ /// A course to race: its name and its road as text.
+ const CoursePlan = struct { name: []const u8, text: []const u8 };
+ 
+@@ -285,7 +305,6 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     const raw: ?keyboard.RawMode = if (live != null) try keyboard.RawMode.enter(stdin) else null;
+     defer if (raw) |r| r.leave(stdin); // on every way out of the race, the terminal goes back to normal
+     var decoder: keyboard.KeyDecoder = .{};
+     // Live, the race runs in real time: each frame draws the race, reads keys, sleeps, then runs however many race
+     // steps the real time that passed is worth. Not live, it steps as fast as it can, one step per round.
+     var clock: RaceClock = .{};
+@@ -309,6 +328,10 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                     '-' => clock.slower(),
+                     else => {},
+                 },
++                .up => race.riders[you_index].effort = @min(race.riders[you_index].effort + 1, 5),
++                .down => race.riders[you_index].effort = @max(race.riders[you_index].effort - 1, 1),
+                 else => {},
+             };
+             try io.sleep(.fromMilliseconds(33), .awake); // about 30 frames a second
+@@ -358,7 +381,6 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+             };
+         }
+     }
+ 
+     // The last moments, oldest first: everything older has been pushed out of the ring.
+     try out.print("the finale:\n", .{});
+@@ -549,3 +571,20 @@ test "a course name too far from any course finds none" {
+     try std.testing.expect(try closestCourse(gpa, &courses, "Gravel Grinder") == null);
+     try std.testing.expect(try closestCourse(gpa, &courses, "") == null);
+ }
++
++test "the HUD shows your effort, energy, place and gap" {
++    var field: [8]Rider = undefined;
++    var race = Race.init(&field, .{ .name = "Test", .distance_m = 1000 }, &.{ 10, 12 }, &.{});
++    try race.trackOrder(std.testing.allocator);
++    defer std.testing.allocator.free(race.order);
++    race.riders[0].effort = 4;
++    race.riders[0].energy = 64;
++    var events: [16]Event = undefined;
++    for (0..10) |_| _ = race.step(&events);
++    var buf: [64]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try writeHud(&w, &race, 0);
++    try std.testing.expectEqualStrings("effort ####.  energy =====     |  P2 -15 m", w.buffered()); // 64 less 10 s at effort 4: 59
++}
+diff --git src/race.zig src/race.zig
+--- src/race.zig
++++ src/race.zig
+@@ -19,6 +19,13 @@ const field_climb_mps = [_]f64{ 6.2, 5.6, 6.4, 6.0, 6.8, 5.8, 6.3, 5.9 };
+ const dt_s: f64 = 1.0;
+ 
+ /// One rider: everything about it in one place, instead of spread over parallel arrays.
++/// Speed at each effort, 1 to 5, as a share of the rider's own speed.
++const effort_factor = [5]f64{ 0.9, 0.95, 1.0, 1.05, 1.1 };
++/// Energy won (+) or spent (-) each second at each effort: flat out empties a full tank in about a minute.
++const energy_per_s = [5]f64{ 1.0, 0.5, 0, -0.5, -1.5 };
++
+ pub const Rider = struct {
+     name: u8, // its letter, A to H
+     speed_mps: f64,
+@@ -26,20 +33,35 @@ pub const Rider = struct {
+     position_m: f64 = 0, // a default: every rider starts at the line
+     full_name: []const u8 = "", // its name on the roster (owned by whoever loaded the roster)
+     last_m: f64 = 0, // where it was before the latest step (to see who has just crossed the line)
++    effort: u8 = 3, // 1 (easy) to 5 (flat out); 3 is a steady effort that costs nothing
++    energy: f64 = 100, // 0 to 100: efforts above steady spend it, below steady win it back
+ 
+     /// Moves this rider on by `dt` seconds. It changes the rider, so it takes `*Rider`.
+     pub fn advance(self: *Rider, dt: f64) void {
+         self.position_m = advance_m(self.position_m, self.speed_mps, dt);
+     }
+ 
+     /// This rider's speed on `terrain`: a switch picks one for each kind.
+     pub fn speedOn(self: Rider, terrain: Terrain) f64 {
+-        return switch (terrain) {
++        const base_mps = switch (terrain) {
+             .flat => self.speed_mps,
+             .climb => self.climb_mps,
+             .descent => self.speed_mps * 1.4,
+         };
++        return base_mps * effort_factor[self.effort - 1];
++    }
++
++    /// `dt` seconds at this effort: energy spent (or won back), and at zero, the effort eases to steady.
++    pub fn spend(self: *Rider, dt: f64) void {
++        self.energy = std.math.clamp(self.energy + energy_per_s[self.effort - 1] * dt, 0, 100);
++        if (self.energy == 0 and self.effort > 3) self.effort = 3;
+     }
+ 
+     /// Has this rider crossed the line? It only reads the rider, so it takes a `Rider`.
+     pub fn finished(self: Rider, distance_m: f64) bool {
+@@ -226,6 +248,9 @@ pub const Race = struct {
+             rider.last_m = rider.position_m;
+             const speed_mps = rider.speedOn(self.course.terrainAt(rider.position_m));
+             rider.position_m = advance_m(rider.position_m, speed_mps, dt_s);
++            rider.spend(dt_s);
+         }
+         self.clock_s += 1;
+         // Riders rarely swap places in one second, so the order is nearly sorted already: insertion sort
+@@ -588,3 +613,33 @@ test "no fastest kilometre until a kilometre has been ridden" {
+     for (1..90) |second| split.add(@intCast(second), @as(f64, @floatFromInt(second)) * 10);
+     try std.testing.expectEqual(@as(?u32, null), split.best_s);
+ }
++
++test "effort changes your speed, from 0.9 to 1.1 times" {
++    var rider: Rider = .{ .name = 'A', .speed_mps = 10 };
++    try std.testing.expectApproxEqAbs(@as(f64, 10), rider.speedOn(.flat), 1e-9);
++    rider.effort = 5;
++    try std.testing.expectApproxEqAbs(@as(f64, 11), rider.speedOn(.flat), 1e-9);
++    rider.effort = 1;
++    try std.testing.expectApproxEqAbs(@as(f64, 9), rider.speedOn(.flat), 1e-9);
++}
++
++test "the top effort burns energy, and at zero you have to ease off" {
++    var rider: Rider = .{ .name = 'A', .speed_mps = 10, .effort = 5 };
++    var seconds: u32 = 0;
++    while (rider.effort == 5) : (seconds += 1) rider.spend(1);
++    try std.testing.expectEqual(@as(u8, 3), rider.effort);
++    try std.testing.expectEqual(@as(f64, 0), rider.energy);
++    try std.testing.expect(seconds > 30 and seconds < 120); // long enough to matter, short enough to choose when
++}
++
++test "easing off brings energy back, and a steady effort keeps it" {
++    var rider: Rider = .{ .name = 'A', .speed_mps = 10, .energy = 50, .effort = 1 };
++    rider.spend(10);
++    try std.testing.expect(rider.energy > 50);
++    rider.effort = 3;
++    const before = rider.energy;
++    rider.spend(10);
++    try std.testing.expectEqual(before, rider.energy);
++}

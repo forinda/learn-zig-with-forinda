@@ -104,6 +104,92 @@ error: ambiguous reference
 That happens in the game: a free function `advance` and a method `advance`. The fix is to rename one; the game's
 free function becomes `advance_m` ("advance, in metres").
 
+## Making values with .init(...)
+
+Since Part 1, the game has made its stdout writer like this:
+
+```zig
+var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+```
+
+Two dots that look like they come from nowhere. Both are the same idea: **when Zig already knows the type a value
+must be, `.something` means "`something`, declared inside that type"**. They're called **decl literals**.
+
+- The type is written on the left, `std.Io.File.Writer`, so `.init(...)` means `std.Io.File.Writer.init(...)`: a
+  function declared inside the `Writer` struct that makes one (the way a struct's `init` does in the
+  [next page](/guide/structure/11-a-race-type)).
+- `init`'s first parameter has the type `std.Io.File`, so `.stdout()` means `std.Io.File.stdout()`: a function
+  declared inside `File` that gives you the stdout file.
+
+Written out in full, it's the same line:
+
+```zig
+var stdout: std.Io.File.Writer = std.Io.File.Writer.init(std.Io.File.stdout(), init.io, &buffer);
+```
+
+The same thing with a struct of the game's own:
+
+```zig
+const Course = struct {
+    name: []const u8,
+    distance_m: f64,
+
+    const sprint: Course = .{ .name = "Sprint", .distance_m = 1000 }; // a ready-made value
+
+    fn init(name: []const u8, km: f64) Course { // a function that makes one
+        return .{ .name = name, .distance_m = km * 1000 };
+    }
+};
+```
+
+```zig
+const a: Course = Course.init("Compile Pass", 12.5); // the long way
+const b: Course = .init("Compile Pass", 12.5);       // the same: the type comes from the left
+const c: Course = .sprint;                           // a declaration, not a function: no ()
+const d: Course = .{ .name = "Loop", .distance_m = 500 }; // a struct literal: the fields themselves
+describe(.init("Linker Loop", 12));                  // the parameter's type says what .init means
+```
+
+```text
+Compile Pass: 12500 m
+Compile Pass: 12500 m
+Sprint: 1000 m
+Loop: 500 m
+Linker Loop: 12000 m
+```
+
+| You write | It means | When |
+|---|---|---|
+| `.{ .field = value, ... }` | a value, field by field | you know all the fields |
+| `.init(...)` | `T.init(...)`: the type's own function | the type offers a function that makes one |
+| `.empty`, `.sprint` | `T.empty`, `T.sprint`: a value declared in the type | a ready-made value (`std.ArrayList`'s `.empty`) |
+
+Without a type to read it from, the dot means nothing:
+
+```zig
+const a = .init(12.5); // which type's init?
+```
+
+```text
+e.zig:8:16: error: type '@EnumLiteral()' not a function
+```
+
+So the type has to be somewhere Zig can see it: on the left (`const a: Course = .init(...)`), in a parameter, or
+in a return type.
+
+### &stdout.interface
+
+The line after it is
+
+```zig
+const out = &stdout.interface;
+```
+
+`interface` is a field of the `File.Writer` struct: the part every kind of writer has in common (a file, a fixed
+buffer, a growing one), with `print`, `writeAll` and `flush`. Code that prints takes a `*std.Io.Writer`, so it works
+with any of them; `&` gives the address of that field inside `stdout`. A pointer, not a copy, because writing changes
+it (what's in the buffer), and the change has to happen in `stdout` itself. The same goes for readers: `&stdin.interface`.
+
 ## Structs are values
 
 Like arrays, structs are copied when assigned or passed by value, and `==` doesn't compare them:

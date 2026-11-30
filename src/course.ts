@@ -1,4 +1,4 @@
-// The course: its 13 parts in order, what each is about, and the "I can ..." competencies it builds (Backward
+// The course: its 12 parts in order, what each is about, and the "I can ..." competencies it builds (Backward
 // Design: competencies first, then the evidence, then the lessons). Every lesson's frontmatter `competency` is
 // one of its part's (tests/pages.test.ts). Part titles match src/groups.ts; slugs are the folders under
 // src/pages/learn/.
@@ -68,29 +68,22 @@ export const parts: Part[] = [
   {
     slug: 'terminal-game',
     title: 'A terminal game',
-    summary: 'Read keys, draw frames with escape codes and run a fixed-timestep loop: the race becomes playable.',
+    summary: 'Files and pointers, escape codes, keys as they are pressed and a fixed-timestep loop: the race becomes playable.',
+    art: '/art/agama-game.svg',
     competencies: [
+      'I can split a program into files and pass pointers between them',
       'I can read keys from the terminal as they are pressed',
       'I can draw a frame of text and redraw it smoothly',
       'I can run a game loop at a fixed timestep',
     ],
   },
   {
-    slug: 'simulation',
-    title: 'Simulation',
-    summary: 'Forces, speed from power, drafting, energy and seeded randomness: riding that feels real.',
+    slug: 'chance-and-computer-riders',
+    title: 'Chance and computer riders',
+    summary: 'Seeded randomness and computer riders that choose for themselves, kept small: a race that differs each time, and can be replayed.',
     competencies: [
-      'I can turn physics into code that steps through time',
-      'I can make a simulation give the same result every run',
-    ],
-  },
-  {
-    slug: 'ai',
-    title: 'AI',
-    summary: 'Intents, following wheels, groups and a race director: races that tell a story.',
-    competencies: [
-      'I can give computer riders goals and let them decide what to do',
-      'I can group a field and report what happens in a race',
+      'I can use seeded randomness and still test my program',
+      'I can give computer riders simple rules to decide what to do',
     ],
   },
   {

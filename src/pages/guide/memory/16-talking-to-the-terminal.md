@@ -49,6 +49,9 @@ var stdin: std.Io.File.Reader = .init(.stdin(), init.io, &in_buffer);
 const in = &stdin.interface; // a *std.Io.Reader: what reading functions take
 ```
 
+(`.init(.stdin(), ...)` is `std.Io.File.Reader.init(std.Io.File.stdin(), ...)`, written short because the type is on the
+left: see [Making values with .init(...)](/guide/structure/10-structs#making-values-with-init).)
+
 A stderr writer is a stdout writer pointed at another stream:
 
 ```zig

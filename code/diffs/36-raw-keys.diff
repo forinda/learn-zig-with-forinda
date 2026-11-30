@@ -1,0 +1,300 @@
+diff --git src/keys.zig src/keys.zig
+new file mode 100644
+--- /dev/null
++++ src/keys.zig
+@@ -0,0 +1,155 @@
++//! Keys as they're pressed: the terminal in raw mode, and turning its bytes into keys.
++
++const std = @import("std");
++const builtin = @import("builtin");
++
++/// A key the game understands.
++pub const Key = union(enum) { char: u8, up, down, left, right, escape };
++
++/// Turns the bytes a terminal sends into keys. Most keys are one byte; arrows are three (ESC, `[`, a letter), and
++/// those can arrive split across two reads, so the decoder remembers where it got to.
++pub const KeyDecoder = struct {
++    state: enum { plain, after_escape, in_sequence } = .plain,
++
++    /// Decodes `bytes` into `keys` (as many as fit) and returns the keys found.
++    pub fn feed(self: *KeyDecoder, bytes: []const u8, keys: []Key) []Key {
++        var n: usize = 0;
++        for (bytes) |byte| {
++            if (n == keys.len) break;
++            switch (self.state) {
++                .plain => if (byte == 0x1b) {
++                    self.state = .after_escape;
++                } else {
++                    keys[n] = .{ .char = byte };
++                    n += 1;
++                },
++                .after_escape => if (byte == '[') {
++                    self.state = .in_sequence;
++                } else { // ESC then something else: the escape key, then this byte as itself
++                    keys[n] = .escape;
++                    n += 1;
++                    self.state = .plain;
++                    if (n < keys.len) n += self.feed(&.{byte}, keys[n..]).len;
++                },
++                .in_sequence => {
++                    if (byte >= 0x30 and byte <= 0x3f) continue; // numbers and `;` inside a sequence: skip
++                    self.state = .plain; // any other byte ends the sequence
++                    const key: ?Key = switch (byte) {
++                        'A' => .up,
++                        'B' => .down,
++                        'C' => .right,
++                        'D' => .left,
++                        else => null, // a sequence the game doesn't use
++                    };
++                    if (key) |k| {
++                        keys[n] = k;
++                        n += 1;
++                    }
++                },
++            }
++        }
++        return keys[0..n];
++    }
++
++    /// No more bytes are coming for now: an ESC on its own was the escape key.
++    pub fn flush(self: *KeyDecoder, keys: []Key) []Key {
++        defer self.state = .plain;
++        if (self.state != .after_escape or keys.len == 0) return keys[0..0];
++        keys[0] = .escape;
++        return keys[0..1];
++    }
++};
++
++/// The terminal in raw mode: each key as it's pressed (not a line at a time, after Enter), and not echoed.
++/// `leave` puts it back as it was; call it on every way out, or the terminal stays raw after the game ends.
++pub const RawMode = struct {
++    original: if (builtin.os.tag == .windows) u32 else std.posix.termios,
++
++    pub fn enter(stdin: std.Io.File) !RawMode {
++        if (builtin.os.tag == .windows) {
++            var mode: u32 = undefined;
++            if (windows.GetConsoleMode(stdin.handle, &mode) == 0) return error.NotATerminal;
++            const raw = (mode & ~windows.cooked_input) | windows.virtual_terminal_input;
++            if (windows.SetConsoleMode(stdin.handle, raw) == 0) return error.NotATerminal;
++            return .{ .original = mode };
++        }
++        const original = try std.posix.tcgetattr(stdin.handle);
++        var raw = original;
++        raw.lflag.ICANON = false; // keys one at a time, not a line at a time
++        raw.lflag.ECHO = false; // and not printed
++        raw.cc[@backingInt(std.posix.V.MIN)] = 0; // a read returns at once, with or without a key
++        raw.cc[@backingInt(std.posix.V.TIME)] = 0;
++        try std.posix.tcsetattr(stdin.handle, .NOW, raw);
++        return .{ .original = original };
++    }
++
++    pub fn leave(self: RawMode, stdin: std.Io.File) void {
++        if (builtin.os.tag == .windows) {
++            _ = windows.SetConsoleMode(stdin.handle, self.original);
++        } else {
++            std.posix.tcsetattr(stdin.handle, .NOW, self.original) catch {};
++        }
++    }
++};
++
++/// Whatever bytes are waiting, without waiting for more: an empty slice when no key has been pressed.
++pub fn readAvailable(stdin: std.Io.File, buf: []u8) ![]u8 {
++    if (builtin.os.tag == .windows) {
++        if (windows.WaitForSingleObject(stdin.handle, 0) != 0) return buf[0..0]; // nothing waiting
++        var n: u32 = 0;
++        if (windows.ReadFile(stdin.handle, buf.ptr, @intCast(buf.len), &n, null) == 0) return error.ReadFailed;
++        return buf[0..n];
++    }
++    const n = try std.posix.read(stdin.handle, buf);
++    return buf[0..n];
++}
++
++/// Zig 0.17's standard library has no console functions for Windows, so these are declared here: they live in
++/// kernel32.dll, which every Windows program can call. (Part 11 is all about calling code written in C.)
++const windows = struct {
++    const HANDLE = std.os.windows.HANDLE;
++    const cooked_input: u32 = 0x1 | 0x2 | 0x4; // processed (Ctrl+C), line and echo input
++    const virtual_terminal_input: u32 = 0x200; // arrows arrive as escape sequences, as on other systems
++    extern "kernel32" fn GetConsoleMode(console: HANDLE, mode: *u32) callconv(.winapi) c_int;
++    extern "kernel32" fn SetConsoleMode(console: HANDLE, mode: u32) callconv(.winapi) c_int;
++    extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: u32) callconv(.winapi) u32;
++    extern "kernel32" fn ReadFile(file: HANDLE, buf: [*]u8, len: u32, read: *u32, overlapped: ?*anyopaque) callconv(.winapi) c_int;
++};
++
++test "plain keys come out as they are" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    const got = decoder.feed("q ", &keys);
++    try std.testing.expectEqual(@as(usize, 2), got.len);
++    try std.testing.expectEqual(Key{ .char = 'q' }, got[0]);
++    try std.testing.expectEqual(Key{ .char = ' ' }, got[1]);
++}
++
++test "arrows are escape sequences, even split across two reads" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    try std.testing.expectEqual(@as(usize, 0), decoder.feed("\x1b[", &keys).len); // not a key yet
++    const got = decoder.feed("Aw\x1b[B", &keys);
++    try std.testing.expectEqualSlices(Key, &.{ .up, .{ .char = 'w' }, .down }, got);
++}
++
++test "an unknown escape sequence is skipped, not read as letters" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    const got = decoder.feed("\x1b[Zq", &keys); // shift-tab, then q
++    try std.testing.expectEqualSlices(Key, &.{.{ .char = 'q' }}, got);
++}
++
++test "escape on its own is the escape key" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    _ = decoder.feed("\x1b", &keys); // could be the start of a sequence: wait
++    const got = decoder.flush(&keys); // nothing followed: it was the escape key
++    try std.testing.expectEqualSlices(Key, &.{.escape}, got);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -37,6 +37,7 @@ const riderNames = @import("input.zig").riderNames;
+ const drawFrame = @import("road.zig").drawFrame;
+ const Screen = @import("screen.zig").Screen;
+ const terminal = @import("terminal.zig");
++const keyboard = @import("keys.zig");
+ const loadField = @import("field.zig").loadField;
+ const roster_text = @import("field.zig").roster_text;
+ const parseUnlocks = @import("season.zig").parseUnlocks;
+@@ -55,6 +56,7 @@ test {
+     _ = @import("season.zig");
+     _ = @import("screen.zig");
+     _ = @import("terminal.zig");
++    _ = @import("keys.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -106,14 +108,12 @@ pub fn main(init: std.process.Init) !void {
+     // Positional arguments: {0s} is the first value, used twice; {1c} the second.
+     try out.print("Good luck, {0s}! {0s} rides as {1c} today.\n", .{ player, you });
+ 
+     // Watch the race live only on a real terminal (not when the output goes to a file or a pipe, or in CI).
+     // On Windows, escape codes may need switching on; if they can't be, fall back to plain lines.
+-    const live: ?std.Io = if (try std.Io.File.stdout().isTty(init.io)) blk: {
++    const live: ?std.Io = if (try std.Io.File.stdout().isTty(init.io) and try std.Io.File.stdin().isTty(init.io)) blk: {
+         std.Io.File.stdout().enableAnsiEscapeCodes(init.io) catch break :blk null;
+         break :blk init.io;
+     } else null;
+ 
+     // The road decides how fast you go.
+     try out.print("flat road:  {d:.0} m/s\n", .{speedFor(Terrain.of(0))});
+@@ -205,7 +205,30 @@ fn raceCard(w: *std.Io.Writer) !void {
+ }
+ 
+ /// The courses, raced in turn.
++/// Waits `ms` milliseconds of race time, reading keys meanwhile: space pauses (the wait stops counting until
++/// space again), q quits.
++fn waitWithKeys(io: std.Io, stdin: std.Io.File, decoder: *keyboard.KeyDecoder, ms: u32) !enum { go, quit } {
++    var paused = false;
++    var waited: u32 = 0;
++    while (paused or waited < ms) {
++        var bytes: [16]u8 = undefined;
++        var got: [16]keyboard.Key = undefined;
++        for (decoder.feed(try keyboard.readAvailable(stdin, &bytes), &got)) |key| switch (key) {
++            .char => |c| switch (c) {
++                'q' => return .quit,
++                ' ' => paused = !paused,
++                else => {},
++            },
++            else => {},
++        };
++        try io.sleep(.fromMilliseconds(20), .awake);
++        if (!paused) waited += 20;
++    }
++    return .go;
++}
++
+ /// One live frame: the course, time and leader; the road, ruler and you (drawn into a view of rows 2 to 4); and
+ /// the feed's last moments under it.
+ fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *const Feed, label: []const u8, you: usize) !void {
+@@ -223,7 +246,6 @@ fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *cons
+     try terminal.writeFrame(out, screen, .{ .you = race.riders[you].name, .leader = race.riders[race.leader()].name });
+     try out.flush();
+ }
+ 
+ /// A course to race: its name and its road as text.
+ const CoursePlan = struct { name: []const u8, text: []const u8 };
+@@ -275,12 +297,17 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     var feed: Feed = .init(&feed_lines);
+     // ...and the whole commentary, as one growing text (in the race's arena).
+     var log: std.Io.Writer.Allocating = .init(race_gpa);
+     // Live: a taller frame (a header, the road, the feed), drawn over itself; the cursor hidden meanwhile.
+     var live_screen: Screen = try .init(race_gpa, 50, 6 + feed_size);
+     if (live != null) try out.writeAll(terminal.clear_screen ++ terminal.hide_cursor);
+     defer if (live != null) out.writeAll(terminal.show_cursor) catch {}; // whatever happens, the cursor comes back
++    // Keys as they're pressed, only while the race is live: the questions before it read whole lines.
++    const stdin = std.Io.File.stdin();
++    const raw: ?keyboard.RawMode = if (live != null) try keyboard.RawMode.enter(stdin) else null;
++    defer if (raw) |r| r.leave(stdin); // on every way out of the race, the terminal goes back to normal
++    var decoder: keyboard.KeyDecoder = .{};
+     while (!race.done()) {
+         for (race.step(&events)) |event| switch (event) {
+             .mark => |mark| {
+@@ -288,14 +315,17 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                 const label = mark.label(&label_buf);
+                 feed.push(race.clock_s, "{s}: {s} leads", .{ label, race.riders[race.leader()].full_name });
+                 try log.writer.print("{s}: {s} leads.\n", .{ label, race.riders[race.leader()].full_name });
+                 if (live) |io| { // live: the frame shows it all, so no lines of text
+                     if (mark.kind != .km) continue;
+                     try drawLive(out, &live_screen, &race, &feed, label, you_index);
+-                    try io.sleep(.fromMilliseconds(300), .awake); // long enough to watch (Part 6's game loop does better)
++                    if (try waitWithKeys(io, stdin, &decoder, 300) == .quit) {
++                        try out.writeAll(terminal.show_cursor ++ "\nyou left the race\n");
++                        return; // no result: the race wasn't finished
++                    }
+                     continue;
+                 }
+                 if (mark.kind != .km) { // the climb and the finale get a line of their own, no road
+                     try out.print("  {s} at ", .{label});
+                     try printTime(out, race.clock_s);
+diff --git src/screen.zig src/screen.zig
+--- src/screen.zig
++++ src/screen.zig
+@@ -31,12 +31,10 @@ pub const Screen = struct {
+         return &self.cells[y * self.width + x];
+     }
+ 
+     /// Rows `y` to `y + h` as a screen of their own: a view, sharing these cells, so drawing into it draws here.
+     pub fn view(self: *const Screen, y: usize, h: usize) Screen {
+         return .{ .cells = self.cells[y * self.width ..][0 .. h * self.width], .width = self.width, .height = h };
+     }
+ 
+     /// Writes `text` from column `x` of row `y`, cut off at the right edge.
+     pub fn write(self: *const Screen, x: usize, y: usize, text: []const u8) void {
+diff --git src/terminal.zig src/terminal.zig
+--- src/terminal.zig
++++ src/terminal.zig
+@@ -4,7 +4,6 @@ const std = @import("std");
+ 
+ const Screen = @import("screen.zig").Screen;
+ 
+ // Every code starts with ESC (byte 27, "\x1b") and `[`: the terminal reads what follows as an instruction, not text.
+ pub const home = "\x1b[H"; // cursor to the top-left
+ pub const clear_screen = "\x1b[2J"; // blank the whole screen
+@@ -14,9 +13,7 @@ pub const show_cursor = "\x1b[?25h";
+ pub const yellow = "\x1b[33m";
+ pub const bold_green = "\x1b[1;32m";
+ pub const reset = "\x1b[0m"; // back to plain text
+ 
+ /// Which letters to colour.
+ pub const Colours = struct { you: u8, leader: u8 };
+ 
+@@ -36,9 +33,7 @@ pub fn writeFrame(w: *std.Io.Writer, screen: *const Screen, colours: Colours) !v
+         try w.writeAll(clear_line ++ "\n");
+     }
+ }
+ 
+ test "a frame starts at the top-left and clears each line it writes" {
+     var screen: Screen = try .init(std.testing.allocator, 4, 2);
+     defer screen.deinit(std.testing.allocator);
+@@ -64,4 +59,3 @@ test "you and the leader get their colours, everyone else none" {
+     try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "B") != null);
+     try std.testing.expect(std.mem.indexOf(u8, w.buffered(), yellow ++ "B") == null);
+ }

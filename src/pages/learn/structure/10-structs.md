@@ -35,6 +35,16 @@ A method that changes the fields needs a pointer it can write through: `*Rider`.
 Every field needs a value, from the literal or from a default. Zig checks while compiling.
 :::
 
+::: quiz var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer); What does .init mean here?
+- [ ] A struct literal with one field, init
+- [x] std.Io.File.Writer.init: a function declared inside the type on the left
+- [ ] The init parameter of main
+- [ ] An enum value called init
+
+When the type is known, `.name` means "`name`, declared inside that type". `.stdout()` is the same idea, with the
+type taken from `init`'s first parameter (`std.Io.File`).
+:::
+
 ## Predict
 
 ```zig
