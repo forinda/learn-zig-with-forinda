@@ -55,26 +55,34 @@ puncture certain.
 
 ## Fix it
 
-`playRace` with the generator declared inside the `if`:
+`playRace` with a second generator for chance events:
 
 ```zig
-if (seed) |s| {
-    var prng: std.Random.DefaultPrng = .init(s);
+var prng: std.Random.DefaultPrng = .init(seed orelse 0);
+var events_prng: std.Random.DefaultPrng = .init(freshSeed(io));
+if (seed != null) {
     race.applyForm(prng.random());
-    race.chance = prng.random();
+    race.chance = events_prng.random();
 }
 ```
 
-It compiles, and the race's punctures come from garbage: sometimes none, sometimes a crash.
+Three runs, typing seed 2 each time:
+
+```text
+winner: H (Heap)
+  A punctures
+winner: H (Heap)
+winner: H (Heap)
+```
 
 ::: quiz What's wrong?
-- [x] prng ends with the if block, and race.chance still points at it: the generator must be declared where it lives as long as the race
-- [ ] applyForm and chance can't share a generator
-- [ ] prng.random() must be called once and copied
-- [ ] std.Random can't be stored in a struct
+- [x] Chance events come from a fresh seed, so the typed seed no longer replays the race: take them from the race's own generator (race.chance = prng.random())
+- [ ] Two generators can't run at once
+- [ ] events_prng must be declared inside the if
+- [ ] freshSeed returns the same number each time
 
-`std.Random` is a handle that points at its generator. When the block ends, the generator's memory is gone, and the
-race goes on using it: a dangling pointer, the same mistake as returning a slice of a local array.
+The form still replays (same winner), but the punctures differ run to run. Every random choice in a race has to
+come from the one seeded generator, or a seed replays only part of it.
 :::
 
 ## Build it
