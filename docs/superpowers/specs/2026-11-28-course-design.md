@@ -232,3 +232,23 @@ model, drafting physics, W' energy, groups, a race director), and later parts ad
 concept with small additions. Parts 7 (Simulation) and 8 (AI) become one light part, "Chance and computer riders":
 seeded randomness (a shuffled start, small surprises) with determinism tests, and computer riders that pick an
 effort with a few simple rules. About four steps. The course is 12 parts.
+
+## Decided (Felix, 2026-12-01): concepts from ziglings, and a protocol at the end
+
+The course ends by building a small network protocol, as well as the game. A review against ziglings (which already
+targets std.Io and `@backingInt`) found these missing or thin; each goes where it's first needed:
+
+- **Existing pages (a follow-up pass):** 04 values and types gains `@truncate`, `@bitCast` and checked arithmetic
+  (`@addWithOverflow`, `std.math.add`); 07 or 10 gains tuples and anonymous struct literals (`.{ ... }` as a value,
+  the `print` arguments); 13 tagged unions gains `inline else`; 15 errors gains merging sets with `||`, `anyerror`,
+  and inferred vs explicit sets; 16 talking to the terminal gains reader depth (`takeInt`, `readSliceAll`, `peek`,
+  `discard`, short reads, `error.EndOfStream`).
+- **File I/O:** a binary save file's header (a first taste of endianness, `readInt`/`writeInt`), `inline for` over a
+  struct's fields (saving any struct), and a small lexer using a labeled switch (`continue :state`).
+- **C libraries:** `extern struct`, `*anyopaque`, `@ptrCast`/`@alignCast`, and interfaces as vtables (why the course
+  passes `*std.Io.Writer`).
+- **Networking:** bitwise operators and masks, `packed struct` and `@bitCast`, endianness and byte layouts; std.Io
+  concurrency (`io.async`, Group, Select for timeouts, cancellation, Queue); framing and a parser as a state machine;
+  a generic encoder/decoder with comptime, `inline for` and `inline else` (pulled forward from Hero); round-trip
+  tests and seeded fuzzing. The part ends with the protocol: a written spec and its implementation.
+- **Hero:** profiling, data-oriented design, SIMD (`@Vector`) as optional, shipping.
