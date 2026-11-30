@@ -1,4 +1,4 @@
-// The course: its 12 parts in order, what each is about, and the "I can ..." competencies it builds (Backward
+// The course: its 13 parts in order, what each is about, and the "I can ..." competencies it builds (Backward
 // Design: competencies first, then the evidence, then the lessons). Every lesson's frontmatter `competency` is
 // one of its part's (tests/pages.test.ts). Part titles match src/groups.ts; slugs are the folders under
 // src/pages/learn/.
@@ -117,18 +117,27 @@ export const parts: Part[] = [
   {
     slug: 'networking',
     title: 'Networking',
-    summary: 'Sockets, a server and clients, a message protocol and lockstep: race your friends.',
+    summary: 'TCP connections, many clients at once with std.Io, HTTP by hand and with std.http, and WebSocket frames bit by bit.',
     competencies: [
-      'I can send and receive messages over TCP',
-      'I can keep a game in step across machines',
+      'I can serve many clients at once over TCP',
+      'I can read and write a binary protocol: byte order, bit fields and framing',
     ],
   },
   {
-    slug: 'hero',
-    title: 'Hero',
-    summary: 'comptime and generics, profiling, data-oriented design and shipping a release.',
+    slug: 'socket-io',
+    title: 'Socket.IO and a web server',
+    summary: 'Engine.IO and Socket.IO built in Zig, served by a web server of your own: the race, live, in a browser.',
     competencies: [
+      'I can implement a real protocol from its specification',
       'I can write generic code with comptime',
+      'I can build a web server that pushes live updates to browsers',
+    ],
+  },
+  {
+    slug: 'shipping',
+    title: 'Shipping',
+    summary: 'Profiling, making it faster where it matters, release builds for every system, and handing it over.',
+    competencies: [
       'I can measure and speed up a program, and ship it',
     ],
   },
