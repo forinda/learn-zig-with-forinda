@@ -149,6 +149,10 @@ That second way needs a few pieces:
 - **A writer with a buffer**: printing collects text in a **buffer** (here 1024 bytes of memory) and sends it to
   the screen in one go when you **flush**. Fewer trips to the screen is much faster, but forget the flush and
   nothing shows up.
+- **`.init(.stdout(), init.io, &buffer)`**: makes the writer. The dots are shorthand Zig allows because the
+  type is written on the left: `.init(...)` is `std.Io.File.Writer.init(...)`, and `.stdout()` is
+  `std.Io.File.stdout()`. [Structs](/guide/structure/10-structs#making-values-with-init) explains it properly;
+  for now, read it as "make a writer for stdout, with this buffer".
 - **`try`**: printing can fail (the screen could be gone), so it returns "done, or an error". `try` means "if it's
   an error, stop here and pass it on". That's why `main` now returns `!void`: "nothing, or an error". Part 3 covers
   errors properly.
