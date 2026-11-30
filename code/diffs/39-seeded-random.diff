@@ -1,0 +1,212 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -173,12 +173,22 @@ pub fn main(init: std.process.Init) !void {
+         try err.flush();
+     };
+ 
++    // A seed for the season's randomness: typed (to replay a season) or a fresh one. Printed either way.
++    const seed_answer = askLine(in, out, "Seed? (Enter for a random one) ") catch |e| switch (e) {
++        error.StreamTooLong => null,
++        else => return e,
++    };
++    const seed: u64 = if (seed_answer) |typed| std.fmt.parseInt(u64, typed, 10) catch freshSeed(init.io) else freshSeed(init.io);
++    try out.print("seed {d}\n", .{seed});
++
+     var race_no: usize = 0;
+     while (true) : (race_no += 1) {
+         const start_at = std.mem.indexOfScalar(usize, season, first_course).?; // the season, from the course picked
+         const plan = all_courses[season[(start_at + race_no) % season.len]];
+         try out.print("\nrace {d}: {s}\n", .{ race_no + 1, plan.name });
+-        try playRace(gpa, out, &standings, plan, you_index, live);
++        try playRace(gpa, out, &standings, plan, you_index, live, seed +% race_no); // each race its own seed
+         try printStandings(gpa, out, &standings);
+         const again = askLine(in, out, "Race again? (y/n) ") catch |e| switch (e) {
+             error.StreamTooLong => null, // an answer that long isn't "y"
+@@ -231,7 +241,6 @@ fn drawLive(out: *std.Io.Writer, screen: *Screen, race: *const Race, feed: *cons
+     try out.flush();
+ }
+ 
+ /// Your line of the frame: your effort (five bars) and energy, your place and your gap to the leader.
+ fn writeHud(w: *std.Io.Writer, race: *const Race, you: usize) !void {
+     const rider = race.riders[you];
+@@ -244,7 +253,15 @@ fn writeHud(w: *std.Io.Writer, race: *const Race, you: usize) !void {
+     const gap_m = race.riders[race.leader()].position_m - rider.position_m;
+     try w.print("|  P{d} {s}{d:.0} m", .{ place, if (place == 1) "+" else "-", gap_m });
+ }
++
++/// A seed nobody chose: 8 random bytes from the system, read as a number.
++fn freshSeed(io: std.Io) u64 {
++    var bytes: [8]u8 = undefined;
++    io.random(&bytes);
++    return std.mem.readInt(u64, &bytes, .little);
++}
+ 
+ /// A course to race: its name and its road as text.
+ const CoursePlan = struct { name: []const u8, text: []const u8 };
+@@ -269,7 +286,7 @@ fn closestCourse(gpa: std.mem.Allocator, list: []const CoursePlan, typed: []cons
+ }
+ 
+ /// One race on `plan`'s course, printed to `out`, its winner added to `standings`.
+-fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, plan: CoursePlan, you_index: usize, live: ?std.Io) !void {
++fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings, plan: CoursePlan, you_index: usize, live: ?std.Io, seed: ?u64) !void {
+     // Everything this race allocates comes from an arena: no frees one by one, one `deinit` for the lot
+     // when the race is over. What must outlive the race (the standings) uses `gpa` itself.
+     var arena: std.heap.ArenaAllocator = .init(gpa);
+@@ -279,6 +296,13 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     const field = try loadField(race_gpa, roster_text); // fresh riders, all at the start
+     // The race is one value: the loop steps it and prints what it says happened.
+     var race = try Race.fromField(course, field);
++    // With a seed, the riders' form of the day; without one (the tests), everyone at their usual speed.
++    if (seed) |s| {
++        var prng: std.Random.DefaultPrng = .init(s);
++        race.applyForm(prng.random());
++    }
+     race.marks = try planMarks(race_gpa, course); // in the race's arena, gone with it
+     try race.trackOrder(race_gpa);
+     try race.trackSplits(race_gpa);
+@@ -328,10 +352,8 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                     '-' => clock.slower(),
+                     else => {},
+                 },
+                 .up => race.riders[you_index].effort = @min(race.riders[you_index].effort + 1, 5),
+                 .down => race.riders[you_index].effort = @max(race.riders[you_index].effort - 1, 1),
+                 else => {},
+             };
+             try io.sleep(.fromMilliseconds(33), .awake); // about 30 frames a second
+@@ -553,8 +575,8 @@ test "a whole race leaks nothing, and its winner is in the standings" {
+     defer freeStandings(gpa, &standings);
+     var buf: [8192]u8 = undefined;
+     var out: std.Io.Writer = .fixed(&buf);
+-    try playRace(gpa, &out, &standings, courses[0], 7, null);
+-    try playRace(gpa, &out, &standings, courses[1], 7, null);
++    try playRace(gpa, &out, &standings, courses[0], 7, null, null);
++    try playRace(gpa, &out, &standings, courses[1], 7, null, null);
+     try std.testing.expectEqual(@as(?u32, 1), standings.get("Heap"));
+     try std.testing.expectEqual(@as(?u32, 1), standings.get("Buffer"));
+ }
+@@ -572,7 +594,6 @@ test "a course name too far from any course finds none" {
+     try std.testing.expect(try closestCourse(gpa, &courses, "") == null);
+ }
+ 
+ test "the HUD shows your effort, energy, place and gap" {
+     var field: [8]Rider = undefined;
+     var race = Race.init(&field, .{ .name = "Test", .distance_m = 1000 }, &.{ 10, 12 }, &.{});
+@@ -587,4 +608,3 @@ test "the HUD shows your effort, energy, place and gap" {
+     try writeHud(&w, &race, 0);
+     try std.testing.expectEqualStrings("effort ####.  energy =====     |  P2 -15 m", w.buffered()); // 64 less 10 s at effort 4: 59
+ }
+diff --git src/race.zig src/race.zig
+--- src/race.zig
++++ src/race.zig
+@@ -19,12 +19,10 @@ const field_climb_mps = [_]f64{ 6.2, 5.6, 6.4, 6.0, 6.8, 5.8, 6.3, 5.9 };
+ const dt_s: f64 = 1.0;
+ 
+ /// One rider: everything about it in one place, instead of spread over parallel arrays.
+ /// Speed at each effort, 1 to 5, as a share of the rider's own speed.
+ const effort_factor = [5]f64{ 0.9, 0.95, 1.0, 1.05, 1.1 };
+ /// Energy won (+) or spent (-) each second at each effort: flat out empties a full tank in about a minute.
+ const energy_per_s = [5]f64{ 1.0, 0.5, 0, -0.5, -1.5 };
+ 
+ pub const Rider = struct {
+     name: u8, // its letter, A to H
+@@ -33,17 +31,14 @@ pub const Rider = struct {
+     position_m: f64 = 0, // a default: every rider starts at the line
+     full_name: []const u8 = "", // its name on the roster (owned by whoever loaded the roster)
+     last_m: f64 = 0, // where it was before the latest step (to see who has just crossed the line)
+     effort: u8 = 3, // 1 (easy) to 5 (flat out); 3 is a steady effort that costs nothing
+     energy: f64 = 100, // 0 to 100: efforts above steady spend it, below steady win it back
+ 
+     /// Moves this rider on by `dt` seconds. It changes the rider, so it takes `*Rider`.
+     pub fn advance(self: *Rider, dt: f64) void {
+         self.position_m = advance_m(self.position_m, self.speed_mps, dt);
+     }
+ 
+     /// This rider's speed on `terrain`: a switch picks one for each kind.
+     pub fn speedOn(self: Rider, terrain: Terrain) f64 {
+         const base_mps = switch (terrain) {
+@@ -53,15 +48,12 @@ pub const Rider = struct {
+         };
+         return base_mps * effort_factor[self.effort - 1];
+     }
+ 
+     /// `dt` seconds at this effort: energy spent (or won back), and at zero, the effort eases to steady.
+     pub fn spend(self: *Rider, dt: f64) void {
+         self.energy = std.math.clamp(self.energy + energy_per_s[self.effort - 1] * dt, 0, 100);
+         if (self.energy == 0 and self.effort > 3) self.effort = 3;
+     }
+ 
+     /// Has this rider crossed the line? It only reads the rider, so it takes a `Rider`.
+     pub fn finished(self: Rider, distance_m: f64) bool {
+@@ -248,9 +240,7 @@ pub const Race = struct {
+             rider.last_m = rider.position_m;
+             const speed_mps = rider.speedOn(self.course.terrainAt(rider.position_m));
+             rider.position_m = advance_m(rider.position_m, speed_mps, dt_s);
+             rider.spend(dt_s);
+         }
+         self.clock_s += 1;
+         // Riders rarely swap places in one second, so the order is nearly sorted already: insertion sort
+@@ -285,6 +275,18 @@ pub const Race = struct {
+     }
+ 
+     /// Starts keeping the race order: room for one index per rider, in letter order to begin with.
++    /// Form of the day: each rider's speeds scaled by a random factor from 0.96 to 1.04, from `r`.
++    /// The same random source (the same seed) gives the same form, so a race can be replayed.
++    pub fn applyForm(self: *Race, r: std.Random) void {
++        for (self.riders) |*rider| {
++            const form = 0.96 + r.float(f64) * 0.08; // float: from 0 up to (not including) 1
++            rider.speed_mps *= form;
++            rider.climb_mps *= form;
++        }
++    }
++
+     pub fn trackOrder(self: *Race, gpa: std.mem.Allocator) !void {
+         self.order = try gpa.alloc(usize, self.riders.len);
+         for (self.order, 0..) |*place, i| place.* = i;
+@@ -614,7 +616,6 @@ test "no fastest kilometre until a kilometre has been ridden" {
+     try std.testing.expectEqual(@as(?u32, null), split.best_s);
+ }
+ 
+ test "effort changes your speed, from 0.9 to 1.1 times" {
+     var rider: Rider = .{ .name = 'A', .speed_mps = 10 };
+     try std.testing.expectApproxEqAbs(@as(f64, 10), rider.speedOn(.flat), 1e-9);
+@@ -642,4 +643,41 @@ test "easing off brings energy back, and a steady effort keeps it" {
+     rider.spend(10);
+     try std.testing.expectEqual(before, rider.energy);
+ }
++
++test "one seed, one form: the same race twice" {
++    var a_field: [8]Rider = undefined;
++    var b_field: [8]Rider = undefined;
++    var a = Race.init(&a_field, test_course, &field_speeds_mps, &field_climb_mps);
++    var b = Race.init(&b_field, test_course, &field_speeds_mps, &field_climb_mps);
++    var a_prng: std.Random.DefaultPrng = .init(42);
++    var b_prng: std.Random.DefaultPrng = .init(42);
++    a.applyForm(a_prng.random());
++    b.applyForm(b_prng.random());
++    for (a.riders, b.riders) |x, y| try std.testing.expectEqual(x.speed_mps, y.speed_mps);
++}
++
++test "two seeds, two different forms" {
++    var a_field: [8]Rider = undefined;
++    var b_field: [8]Rider = undefined;
++    var a = Race.init(&a_field, test_course, &field_speeds_mps, &field_climb_mps);
++    var b = Race.init(&b_field, test_course, &field_speeds_mps, &field_climb_mps);
++    var a_prng: std.Random.DefaultPrng = .init(1);
++    var b_prng: std.Random.DefaultPrng = .init(2);
++    a.applyForm(a_prng.random());
++    b.applyForm(b_prng.random());
++    try std.testing.expect(a.riders[0].speed_mps != b.riders[0].speed_mps);
++}
++
++test "form stays within 4% of a rider's own speed" {
++    for (0..100) |seed| {
++        var field: [8]Rider = undefined;
++        var race = Race.init(&field, test_course, &field_speeds_mps, &field_climb_mps);
++        var prng: std.Random.DefaultPrng = .init(seed);
++        race.applyForm(prng.random());
++        for (race.riders, field_speeds_mps) |rider, base_mps| {
++            try std.testing.expect(rider.speed_mps >= base_mps * 0.96 and rider.speed_mps <= base_mps * 1.04);
++        }
++    }
++}

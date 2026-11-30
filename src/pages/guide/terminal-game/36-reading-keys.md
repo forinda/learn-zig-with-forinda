@@ -37,8 +37,8 @@ A read normally waits until there's something to read. Two more settings make it
 no key has been pressed:
 
 ```zig
-raw.cc[@intFromEnum(std.posix.V.MIN)] = 0;  // return with 0 bytes rather than wait for 1
-raw.cc[@intFromEnum(std.posix.V.TIME)] = 0; // and don't wait any time for them either
+raw.cc[@backingInt(std.posix.V.MIN)] = 0;  // return with 0 bytes rather than wait for 1
+raw.cc[@backingInt(std.posix.V.TIME)] = 0; // and don't wait any time for them either
 const n = try std.posix.read(stdin.handle, &buf);
 ```
 

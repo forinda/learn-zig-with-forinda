@@ -1,0 +1,173 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -173,7 +173,6 @@ pub fn main(init: std.process.Init) !void {
+         try err.flush();
+     };
+ 
+     // A seed for the season's randomness: typed (to replay a season) or a fresh one. Printed either way.
+     const seed_answer = askLine(in, out, "Seed? (Enter for a random one) ") catch |e| switch (e) {
+         error.StreamTooLong => null,
+@@ -181,7 +180,6 @@ pub fn main(init: std.process.Init) !void {
+     };
+     const seed: u64 = if (seed_answer) |typed| std.fmt.parseInt(u64, typed, 10) catch freshSeed(init.io) else freshSeed(init.io);
+     try out.print("seed {d}\n", .{seed});
+ 
+     var race_no: usize = 0;
+     while (true) : (race_no += 1) {
+@@ -254,14 +252,12 @@ fn writeHud(w: *std.Io.Writer, race: *const Race, you: usize) !void {
+     try w.print("|  P{d} {s}{d:.0} m", .{ place, if (place == 1) "+" else "-", gap_m });
+ }
+ 
+ /// A seed nobody chose: 8 random bytes from the system, read as a number.
+ fn freshSeed(io: std.Io) u64 {
+     var bytes: [8]u8 = undefined;
+     io.random(&bytes);
+     return std.mem.readInt(u64, &bytes, .little);
+ }
+ 
+ /// A course to race: its name and its road as text.
+ const CoursePlan = struct { name: []const u8, text: []const u8 };
+@@ -296,13 +292,15 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     const field = try loadField(race_gpa, roster_text); // fresh riders, all at the start
+     // The race is one value: the loop steps it and prints what it says happened.
+     var race = try Race.fromField(course, field);
+     // With a seed, the riders' form of the day; without one (the tests), everyone at their usual speed.
+-    if (seed) |s| {
+-        var prng: std.Random.DefaultPrng = .init(s);
++    // The generator lives as long as the race: `race.chance` points into it.
++    var prng: std.Random.DefaultPrng = .init(seed orelse 0);
++    if (seed != null) {
+         race.applyForm(prng.random());
++        race.chance = prng.random(); // and chance events, from the same seed
+     }
+     race.marks = try planMarks(race_gpa, course); // in the race's arena, gone with it
+     try race.trackOrder(race_gpa);
+     try race.trackSplits(race_gpa);
+@@ -391,6 +389,13 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+                     feed.push(race.clock_s, "{s} takes the lead", .{race.riderNamed(name).?.full_name});
+                     try log.writer.print("{s} takes the lead.\n", .{race.riderNamed(name).?.full_name});
+                 },
++                .puncture => |name| {
++                    if (live == null) try out.print("  {c} punctures\n", .{name});
++                    feed.push(race.clock_s, "{s} punctures", .{race.riderNamed(name).?.full_name});
++                    try log.writer.print("{s} punctures.\n", .{race.riderNamed(name).?.full_name});
++                },
+                 .finished => |name| {
+                     feed.push(race.clock_s, "{s} crosses the line", .{race.riderNamed(name).?.full_name});
+                     try log.writer.print("{s} crosses the line.\n", .{race.riderNamed(name).?.full_name});
+diff --git src/race.zig src/race.zig
+--- src/race.zig
++++ src/race.zig
+@@ -33,6 +33,7 @@ pub const Rider = struct {
+     last_m: f64 = 0, // where it was before the latest step (to see who has just crossed the line)
+     effort: u8 = 3, // 1 (easy) to 5 (flat out); 3 is a steady effort that costs nothing
+     energy: f64 = 100, // 0 to 100: efforts above steady spend it, below steady win it back
++    stopped_s: u32 = 0, // seconds left standing still (after a puncture)
+ 
+     /// Moves this rider on by `dt` seconds. It changes the rider, so it takes `*Rider`.
+     pub fn advance(self: *Rider, dt: f64) void {
+@@ -196,10 +197,21 @@ pub fn planMarks(gpa: std.mem.Allocator, course: Course) !MarkQueue {
+ 
+ /// Something that happened in the race. One value, one of several kinds, each with its own data:
+ /// a tagged union. A `switch` on it says what to do with each kind.
++/// How long a puncture costs, in seconds.
++const puncture_s = 20;
++
++/// Does something with this chance (0: never, 1: always) happen this time?
++pub fn happens(r: std.Random, chance: f64) bool {
++    return r.float(f64) < chance;
++}
++
+ pub const Event = union(enum) {
+     mark: Mark, // the leader passed a mark on the course
+     new_leader: u8, // this rider took the lead
+     finished: u8, // this rider crossed the line
++    puncture: u8, // this rider punctured: 20 s standing still
+ };
+ 
+ /// A race: a course, eight riders and a clock. Everything the race loop needs, in one value.
+@@ -213,6 +225,10 @@ pub const Race = struct {
+     led: std.DynamicBitSetUnmanaged = .{}, // one bit per rider: has it led? (once `trackLeaders` has made room)
+     last_leader: usize = 0, // who led after the last step
+     winner: ?u8 = null, // nobody yet: an optional is a value or null
++    chance: ?std.Random = null, // where chance events come from; none, none happen
++    puncture_chance: f64 = 1.0 / 20_000.0, // each rider, each second: about one puncture every two races
+ 
+     /// A race on `course` with these riders: any number, as long as there's one. The race changes them
+     /// (they move), and the caller keeps owning them.
+@@ -238,6 +254,18 @@ pub const Race = struct {
+         var n: usize = 0;
+         for (self.riders) |*rider| {
+             rider.last_m = rider.position_m;
++            if (rider.stopped_s > 0) { // fixing a puncture: standing still
++                rider.stopped_s -= 1;
++                continue;
++            }
++            if (self.chance) |r| if (!rider.finished(self.course.distance_m) and happens(r, self.puncture_chance) and n < events.len) {
++                rider.stopped_s = puncture_s - 1; // this second, and 19 more
++                events[n] = .{ .puncture = rider.name };
++                n += 1;
++                continue;
++            };
+             const speed_mps = rider.speedOn(self.course.terrainAt(rider.position_m));
+             rider.position_m = advance_m(rider.position_m, speed_mps, dt_s);
+             rider.spend(dt_s);
+@@ -275,7 +303,6 @@ pub const Race = struct {
+     }
+ 
+     /// Starts keeping the race order: room for one index per rider, in letter order to begin with.
+     /// Form of the day: each rider's speeds scaled by a random factor from 0.96 to 1.04, from `r`.
+     /// The same random source (the same seed) gives the same form, so a race can be replayed.
+     pub fn applyForm(self: *Race, r: std.Random) void {
+@@ -285,7 +312,6 @@ pub const Race = struct {
+             rider.climb_mps *= form;
+         }
+     }
+ 
+     pub fn trackOrder(self: *Race, gpa: std.mem.Allocator) !void {
+         self.order = try gpa.alloc(usize, self.riders.len);
+@@ -644,7 +670,6 @@ test "easing off brings energy back, and a steady effort keeps it" {
+     try std.testing.expectEqual(before, rider.energy);
+ }
+ 
+ test "one seed, one form: the same race twice" {
+     var a_field: [8]Rider = undefined;
+     var b_field: [8]Rider = undefined;
+@@ -680,4 +705,38 @@ test "form stays within 4% of a rider's own speed" {
+         }
+     }
+ }
++
++test "a puncture stops a rider for 20 seconds, and is reported once" {
++    var field: [1]Rider = undefined;
++    var race = Race.init(&field, .{ .name = "Long", .distance_m = 10_000 }, &.{10}, &.{});
++    var prng: std.Random.DefaultPrng = .init(1);
++    race.chance = prng.random();
++    race.puncture_chance = 1; // certain, for the test
++    var events: [16]Event = undefined;
++    try std.testing.expect(hasEvent(race.step(&events), .{ .puncture = 'A' }));
++    race.puncture_chance = 0;
++    for (0..19) |_| try std.testing.expect(!hasEvent(race.step(&events), .{ .puncture = 'A' }));
++    try std.testing.expectEqual(@as(f64, 0), race.riders[0].position_m); // 20 seconds standing still
++    _ = race.step(&events);
++    try std.testing.expectEqual(@as(f64, 10), race.riders[0].position_m); // then on again
++}
++
++test "a chance of 1 in 100 comes up about 1 time in 100" {
++    var prng: std.Random.DefaultPrng = .init(7);
++    const r = prng.random();
++    var hits: u32 = 0;
++    for (0..100_000) |_| {
++        if (happens(r, 0.01)) hits += 1;
++    }
++    try std.testing.expect(hits > 900 and hits < 1100);
++}
++
++test "no random source, no punctures" {
++    var field: [1]Rider = undefined;
++    var race = Race.init(&field, test_course, &.{10}, &.{});
++    race.puncture_chance = 1;
++    var events: [16]Event = undefined;
++    try std.testing.expect(!hasEvent(race.step(&events), .{ .puncture = 'A' }));
++}

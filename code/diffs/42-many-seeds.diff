@@ -1,0 +1,155 @@
+diff --git src/course.zig src/course.zig
+--- src/course.zig
++++ src/course.zig
+@@ -68,7 +68,7 @@ pub const Course = struct {
+     }
+ };
+ 
+-const compile_pass: Course = .{
++pub const compile_pass: Course = .{
+     .name = course_name,
+     .distance_m = distance_km * 1000,
+     .segments = &.{
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -60,6 +60,7 @@ test {
+     _ = @import("terminal.zig");
+     _ = @import("keys.zig");
+     _ = @import("loop.zig");
++    _ = @import("sim.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -298,9 +299,7 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     if (seed != null) {
+         race.applyForm(prng.random());
+         race.chance = prng.random(); // and chance events, from the same seed
+         for (race.riders, 0..) |*rider, i| rider.computer = i != you_index; // everyone else rides themselves
+     }
+     race.marks = try planMarks(race_gpa, course); // in the race's arena, gone with it
+     try race.trackOrder(race_gpa);
+diff --git src/race.zig src/race.zig
+--- src/race.zig
++++ src/race.zig
+@@ -10,10 +10,10 @@ const parseCourse = @import("course.zig").parseCourse;
+ pub const riders: u32 = 8;
+ 
+ // Each rider's speed on a flat road, in metres per second: rider A is the first, H the last.
+-const field_speeds_mps = [_]f64{ 10.0, 10.4, 9.8, 10.1, 9.6, 10.2, 9.9, 10.3 };
++pub const field_speeds_mps = [_]f64{ 10.0, 10.4, 9.8, 10.1, 9.6, 10.2, 9.9, 10.3 };
+ 
+ // ...and on a climb: the strongest climbers aren't the fastest on the flat (E climbs best, B worst).
+-const field_climb_mps = [_]f64{ 6.2, 5.6, 6.4, 6.0, 6.8, 5.8, 6.3, 5.9 };
++pub const field_climb_mps = [_]f64{ 6.2, 5.6, 6.4, 6.0, 6.8, 5.8, 6.3, 5.9 };
+ 
+ // How far the race moves on each tick of the clock, in seconds.
+ const dt_s: f64 = 1.0;
+@@ -34,11 +34,9 @@ pub const Rider = struct {
+     effort: u8 = 3, // 1 (easy) to 5 (flat out); 3 is a steady effort that costs nothing
+     energy: f64 = 100, // 0 to 100: efforts above steady spend it, below steady win it back
+     stopped_s: u32 = 0, // seconds left standing still (after a puncture)
+     computer: bool = false, // ridden by the game, not the player
+     plan: Plan = .steady, // what it's doing (computer riders)
+     keen: bool = false, // attacks on climbs (some riders are, each race)
+ 
+     /// Moves this rider on by `dt` seconds. It changes the rider, so it takes `*Rider`.
+     pub fn advance(self: *Rider, dt: f64) void {
+@@ -210,7 +208,6 @@ pub fn happens(r: std.Random, chance: f64) bool {
+     return r.float(f64) < chance;
+ }
+ 
+ /// What a computer rider is doing. Each plan is an effort; the rules choose the plan.
+ pub const Plan = enum {
+     steady,
+@@ -235,7 +232,6 @@ pub fn choosePlan(rider: Rider, terrain: Terrain, to_go_m: f64) Plan {
+     if (terrain == .climb and rider.keen and rider.energy > 50) return .attack; // keen riders go uphill
+     return .steady;
+ }
+ 
+ pub const Event = union(enum) {
+     mark: Mark, // the leader passed a mark on the course
+@@ -292,12 +288,10 @@ pub const Race = struct {
+                 n += 1;
+                 continue;
+             };
+             if (rider.computer) {
+                 rider.plan = choosePlan(rider.*, self.course.terrainAt(rider.position_m), self.course.distance_m - rider.position_m);
+                 rider.effort = rider.plan.effort();
+             }
+             const speed_mps = rider.speedOn(self.course.terrainAt(rider.position_m));
+             rider.position_m = advance_m(rider.position_m, speed_mps, dt_s);
+             rider.spend(dt_s);
+@@ -772,7 +766,6 @@ test "no random source, no punctures" {
+     try std.testing.expect(!hasEvent(race.step(&events), .{ .puncture = 'A' }));
+ }
+ 
+ test "tired riders recover, and keep recovering until they're back to 60" {
+     var rider: Rider = .{ .name = 'B', .speed_mps = 10, .energy = 15 };
+     try std.testing.expectEqual(Plan.recover, choosePlan(rider, .flat, 5000));
+@@ -818,4 +811,3 @@ test "a seeded race with computer riders: same seed, same race; effort and energ
+     }
+     try std.testing.expectEqualSlices(f64, &ends[0], &ends[1]);
+ }
+diff --git src/sim.zig src/sim.zig
+new file mode 100644
+--- /dev/null
++++ src/sim.zig
+@@ -0,0 +1,61 @@
++//! Whole races, played by the computer (for tests): no terminal, no printing, just a seed in and a result out.
++
++const std = @import("std");
++
++const Race = @import("race.zig").Race;
++const Rider = @import("race.zig").Rider;
++const Event = @import("race.zig").Event;
++const field_speeds_mps = @import("race.zig").field_speeds_mps;
++const field_climb_mps = @import("race.zig").field_climb_mps;
++const compile_pass = @import("course.zig").compile_pass;
++
++/// What a race came to.
++pub const Result = struct { winner: ?u8, clock_s: u32, punctures: u32 };
++
++/// A whole race on Compile Pass from `seed`, every rider ridden by the computer: the game's randomness and rules,
++/// with nothing printed. The same seed always gives the same result.
++pub fn simulate(seed: u64) Result {
++    var field: [8]Rider = undefined;
++    var race = Race.init(&field, compile_pass, &field_speeds_mps, &field_climb_mps);
++    var prng: std.Random.DefaultPrng = .init(seed);
++    race.applyForm(prng.random());
++    race.chance = prng.random();
++    for (race.riders) |*rider| rider.computer = true;
++    var events: [16]Event = undefined;
++    var punctures: u32 = 0;
++    while (!race.done()) {
++        for (race.step(&events)) |event| if (event == .puncture) {
++            punctures += 1;
++        };
++    }
++    return .{ .winner = race.winner, .clock_s = race.clock_s, .punctures = punctures };
++}
++
++test "200 seeds: every race finishes, with a winner" {
++    for (0..200) |seed| {
++        const result = simulate(seed);
++        try std.testing.expect(result.winner != null);
++        try std.testing.expect(result.clock_s > 0 and result.clock_s < 3600);
++    }
++}
++
++test "200 seeds: nobody wins more than 60% of races" {
++    var wins: [8]u32 = @splat(0);
++    for (0..200) |seed| wins[simulate(seed).winner.? - 'A'] += 1;
++    for (wins) |w| try std.testing.expect(w <= 120);
++}
++
++test "200 seeds: punctures come about as often as they should" {
++    var punctures: u32 = 0;
++    for (0..200) |seed| punctures += simulate(seed).punctures;
++    // 8 riders, about 1300 s each, 1 in 20 000 a second: about 0.5 a race, 100 in 200 races
++    try std.testing.expect(punctures > 60 and punctures < 140);
++}
++
++test "one seed, one race: a replay is exact" {
++    try std.testing.expectEqual(simulate(12345), simulate(12345));
++}

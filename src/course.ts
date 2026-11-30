@@ -81,6 +81,7 @@ export const parts: Part[] = [
     slug: 'chance-and-computer-riders',
     title: 'Chance and computer riders',
     summary: 'Seeded randomness and computer riders that choose for themselves, kept small: a race that differs each time, and can be replayed.',
+    art: '/art/agama-chance.svg',
     competencies: [
       'I can use seeded randomness and still test my program',
       'I can give computer riders simple rules to decide what to do',
