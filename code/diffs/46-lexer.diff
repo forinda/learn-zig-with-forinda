@@ -1,0 +1,494 @@
+diff --git src/best.zig src/best.zig
+--- src/best.zig
++++ src/best.zig
+@@ -2,7 +2,6 @@
+ 
+ const std = @import("std");
+ 
+ /// The file: `TTBT` (what it is), a version byte, a big-endian count, then that many records.
+ pub const best_file = "best.bin";
+ pub const magic = "TTBT";
+@@ -10,9 +9,7 @@ pub const version: u8 = 1;
+ 
+ /// The fastest time on a course, and who rode it.
+ pub const Best = struct { course: []const u8, rider: []const u8, time_s: u32 };
+ 
+ /// Writes any struct of whole numbers and text, field by field: numbers big-endian, text as a length byte and its
+ /// bytes. `inline for` repeats the loop body for each field while compiling, so each copy knows its field's type.
+ fn writeRecord(w: *std.Io.Writer, value: anytype) !void {
+@@ -38,9 +35,7 @@ fn readRecord(comptime T: type, r: *std.Io.Reader, arena: std.mem.Allocator) !T
+     }
+     return value;
+ }
+ 
+ /// Writes the best times, safely (a temporary file, then a rename).
+ pub fn saveBests(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, bests: []const Best) !void {
+     var bytes: std.Io.Writer.Allocating = .init(gpa);
+@@ -68,9 +63,7 @@ pub fn loadBests(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ![]Best
+     for (bests) |*best| best.* = try readRecord(Best, &r, arena); // cut short: error.EndOfStream
+     return bests;
+ }
+ 
+ /// `best`, if it's the fastest on its course so far: true if it went in.
+ pub fn offer(arena: std.mem.Allocator, bests: *std.ArrayList(Best), best: Best) !bool {
+     for (bests.items) |*known| {
+@@ -82,9 +75,7 @@ pub fn offer(arena: std.mem.Allocator, bests: *std.ArrayList(Best), best: Best)
+     try bests.append(arena, best);
+     return true;
+ }
+ 
+ test "best times saved load back the same" {
+     const io = std.testing.io;
+     var tmp = std.testing.tmpDir(.{});
+@@ -132,4 +123,3 @@ test "a faster time replaces the best, a slower one doesn't" {
+     try std.testing.expectEqual(@as(usize, 1), bests.items.len);
+     try std.testing.expectEqualStrings("C", bests.items[0].rider);
+ }
+diff --git src/course_files.zig src/course_files.zig
+--- src/course_files.zig
++++ src/course_files.zig
+@@ -3,16 +3,25 @@
+ const std = @import("std");
+ 
+ const CoursePlan = @import("course.zig").CoursePlan;
++const course_format = @import("course_format.zig");
+ 
+ /// Every `.txt` file in `dir` as a course, in name order. Names and texts are allocated from `arena` and live as long
+-/// as it does. `dir` must have been opened with `.iterate = true`.
+-pub fn loadCourses(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ![]CoursePlan {
++/// as it does. `dir` must have been opened with `.iterate = true`. A file that can't be read as a course is skipped,
++/// with a note on `notes` saying where the problem is.
++pub fn loadCourses(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, notes: *std.Io.Writer) ![]CoursePlan {
+     var found: std.ArrayList(CoursePlan) = .empty;
+     var entries = dir.iterate();
+     while (try entries.next(io)) |entry| {
+         if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".txt")) continue;
+         const text = try dir.readFileAlloc(io, entry.name, arena, .limited(64 * 1024)); // a course is small
+-        try found.append(arena, .{ .name = try courseName(arena, entry.name), .text = text });
++        var problem: course_format.Problem = undefined;
++        const file = course_format.readCourseFile(arena, text, &problem) catch |e| {
++            try notes.print("note: courses/{s}:{d}:{d}: {s} \"{s}\"", .{ entry.name, problem.at.line, problem.at.column, @errorName(e), problem.found });
++            if (problem.suggestion) |s| try notes.print(" (did you mean \"{s}\"?)", .{s});
++            try notes.writeAll("; skipped\n");
++            continue;
++        };
++        try found.append(arena, .{ .name = file.name orelse try courseName(arena, entry.name), .text = file.text });
+     }
+     // A folder lists its files in whatever order the system keeps them: sort, so the order is the same everywhere.
+     std.mem.sort(CoursePlan, found.items, {}, byName);
+@@ -43,7 +52,8 @@ test "every .txt in the folder is a course, named by its file, in name order" {
+     try tmp.dir.writeFile(io, .{ .sub_path = "notes.md", .data = "not a course" });
+     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+     defer arena.deinit();
+-    const loaded = try loadCourses(arena.allocator(), io, tmp.dir);
++    var notes: std.Io.Writer.Discarding = .init(&.{});
++    const loaded = try loadCourses(arena.allocator(), io, tmp.dir, &notes.writer);
+     try std.testing.expectEqual(@as(usize, 2), loaded.len);
+     try std.testing.expectEqualStrings("Compile Pass", loaded[0].name);
+     try std.testing.expectEqualStrings("flat 4000\n", loaded[0].text);
+@@ -62,5 +72,23 @@ test "an empty folder has no courses" {
+     defer tmp.cleanup();
+     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+     defer arena.deinit();
+-    try std.testing.expectEqual(@as(usize, 0), (try loadCourses(arena.allocator(), std.testing.io, tmp.dir)).len);
++    var notes: std.Io.Writer.Discarding = .init(&.{});
++    try std.testing.expectEqual(@as(usize, 0), (try loadCourses(arena.allocator(), std.testing.io, tmp.dir, &notes.writer)).len);
++}
++
++test "a course file can name itself, and a broken one is skipped with a note saying where" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{ .iterate = true });
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(io, .{ .sub_path = "hill.txt", .data = "name \"Heap Hill\"\nclimb 3 km 8%\n" });
++    try tmp.dir.writeFile(io, .{ .sub_path = "typo.txt", .data = "flat 1 km\nclmb 2 km 6%\n" });
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var buf: [128]u8 = undefined;
++    var notes: std.Io.Writer = .fixed(&buf);
++    const loaded = try loadCourses(arena.allocator(), io, tmp.dir, &notes);
++    try std.testing.expectEqual(@as(usize, 1), loaded.len);
++    try std.testing.expectEqualStrings("Heap Hill", loaded[0].name);
++    try std.testing.expectEqualStrings("climb 3000 8\n", loaded[0].text);
++    try std.testing.expectEqualStrings("note: courses/typo.txt:2:1: UnknownTerrain \"clmb\" (did you mean \"climb\"?); skipped\n", notes.buffered());
+ }
+diff --git src/course_format.zig src/course_format.zig
+new file mode 100644
+--- /dev/null
++++ src/course_format.zig
+@@ -0,0 +1,299 @@
++//! The course file format: comments, a name, distances with units, gradients in percent. A lexer cuts the text into
++//! tokens; `readCourseFile` reads those tokens into the plain lines `parseCourse` knows.
++//!
++//!     # Heap Hill: one long drag
++//!     name "Heap Hill"
++//!     flat 1 km
++//!     climb 3 km 8%
++//!     descent 500 m -6%
++
++const std = @import("std");
++
++const editDistance = @import("text.zig").editDistance;
++
++/// A place in a file: line and column, both counted from 1, the column in characters (not bytes).
++pub const Position = struct { line: u32 = 1, column: u32 = 1 };
++
++/// One piece of the text: a word, a number, a quoted string, a `%`, the end of a line, or the end of the file.
++pub const Token = struct {
++    kind: Kind,
++    text: []const u8, // a string's text is without its quotes
++    at: Position,
++
++    pub const Kind = enum { word, number, string, percent, newline, end };
++};
++
++/// Cuts text into tokens, one `next()` at a time. A copy of a lexer is a bookmark: copy it, read ahead, and put the
++/// copy back to undo the reading.
++pub const Lexer = struct {
++    text: []const u8,
++    pos: usize = 0,
++    at: Position = .{}, // where `pos` is; after an error, where the problem is
++
++    pub const Error = error{ UnexpectedCharacter, UnterminatedString };
++    const State = enum { start, comment, word, number, string };
++
++    pub fn init(text: []const u8) Lexer {
++        return .{ .text = text };
++    }
++
++    /// The next token. A labeled switch is the state machine: `continue :state .word` jumps to the `.word` prong.
++    pub fn next(lexer: *Lexer) Error!Token {
++        var start = lexer.pos;
++        var start_at = lexer.at;
++        state: switch (State.start) {
++            .start => {
++                start = lexer.pos;
++                start_at = lexer.at;
++                if (lexer.pos == lexer.text.len) return lexer.token(.end, start, start_at);
++                switch (lexer.text[lexer.pos]) {
++                    ' ', '\t', '\r' => {
++                        lexer.advance();
++                        continue :state .start;
++                    },
++                    '#' => continue :state .comment,
++                    '"' => {
++                        lexer.advance();
++                        continue :state .string;
++                    },
++                    'a'...'z', 'A'...'Z' => continue :state .word,
++                    '0'...'9', '-' => {
++                        lexer.advance();
++                        continue :state .number;
++                    },
++                    '\n', '%' => |c| {
++                        lexer.advance();
++                        return lexer.token(if (c == '%') .percent else .newline, start, start_at);
++                    },
++                    else => return error.UnexpectedCharacter,
++                }
++            },
++            .comment => {
++                while (lexer.pos < lexer.text.len and lexer.text[lexer.pos] != '\n') lexer.advance();
++                continue :state .start;
++            },
++            .word => {
++                while (lexer.pos < lexer.text.len and std.ascii.isAlphabetic(lexer.text[lexer.pos])) lexer.advance();
++                return lexer.token(.word, start, start_at);
++            },
++            .number => {
++                while (lexer.pos < lexer.text.len and (std.ascii.isDigit(lexer.text[lexer.pos]) or lexer.text[lexer.pos] == '.')) lexer.advance();
++                return lexer.token(.number, start, start_at);
++            },
++            .string => {
++                if (lexer.pos == lexer.text.len or lexer.text[lexer.pos] == '\n') {
++                    lexer.at = start_at; // point at the opening quote, not the end of the line
++                    return error.UnterminatedString;
++                }
++                lexer.advance();
++                if (lexer.text[lexer.pos - 1] != '"') continue :state .string;
++                return .{ .kind = .string, .text = lexer.text[start + 1 .. lexer.pos - 1], .at = start_at };
++            },
++        }
++    }
++
++    fn token(lexer: *const Lexer, kind: Token.Kind, start: usize, at: Position) Token {
++        return .{ .kind = kind, .text = lexer.text[start..lexer.pos], .at = at };
++    }
++
++    /// One byte on. A character outside ASCII is several bytes in UTF-8, and every byte after its first looks like
++    /// 10xxxxxx: those don't move the column.
++    fn advance(lexer: *Lexer) void {
++        const c = lexer.text[lexer.pos];
++        lexer.pos += 1;
++        if (c == '\n') {
++            lexer.at = .{ .line = lexer.at.line + 1 };
++        } else if (c & 0b1100_0000 != 0b1000_0000) lexer.at.column += 1;
++    }
++};
++
++/// A course file, read: its name (if it gave one) and its road as the plain lines `parseCourse` reads.
++pub const CourseFile = struct { name: ?[]const u8, text: []const u8 };
++
++/// What went wrong, and where: filled in when `readCourseFile` returns an error.
++pub const Problem = struct { at: Position, found: []const u8 = "", suggestion: ?[]const u8 = null };
++
++pub const max_name_chars = 24;
++pub const ReadError = Lexer.Error || error{ UnknownTerrain, ExpectedNumber, ExpectedName, NameTooLong, UnexpectedToken, OutOfMemory };
++
++const terrains = [_][]const u8{ "flat", "climb", "descent" };
++
++/// Reads `text`, a course file, into a `CourseFile` allocated from `arena`. On an error, `problem` says where.
++pub fn readCourseFile(arena: std.mem.Allocator, text: []const u8, problem: *Problem) ReadError!CourseFile {
++    var reader: Reader = .{ .lexer = .init(text), .problem = problem };
++    var lines: std.Io.Writer.Allocating = .init(arena);
++    var name: ?[]const u8 = null;
++    while (true) {
++        const first = try reader.next();
++        switch (first.kind) {
++            .end => break,
++            .newline => continue,
++            .word => {},
++            else => return reader.fail(first, error.UnexpectedToken),
++        }
++        if (std.mem.eql(u8, first.text, "name")) {
++            const quoted = try reader.next();
++            if (quoted.kind != .string) return reader.fail(quoted, error.ExpectedName);
++            const chars = std.unicode.utf8CountCodepoints(quoted.text) catch return reader.fail(quoted, error.UnexpectedCharacter);
++            if (chars > max_name_chars) return reader.fail(quoted, error.NameTooLong);
++            name = quoted.text;
++        } else if (isTerrain(first.text)) {
++            const metres = try reader.distance();
++            if (std.mem.eql(u8, first.text, "flat")) {
++                lines.writer.print("flat {d}\n", .{metres}) catch return error.OutOfMemory;
++            } else {
++                const gradient = try reader.expect(.number, error.ExpectedNumber);
++                _ = reader.optional(.percent); // `6%` and `6` both mean 6 percent
++                lines.writer.print("{s} {d} {s}\n", .{ first.text, metres, gradient.text }) catch return error.OutOfMemory;
++            }
++        } else {
++            problem.suggestion = try closestTerrain(arena, first.text);
++            return reader.fail(first, error.UnknownTerrain);
++        }
++        const after = try reader.next(); // a line holds one thing
++        if (after.kind != .newline and after.kind != .end) return reader.fail(after, error.UnexpectedToken);
++        if (after.kind == .end) break;
++    }
++    return .{ .name = name, .text = lines.written() };
++}
++
++fn isTerrain(word: []const u8) bool {
++    for (terrains) |terrain| if (std.mem.eql(u8, word, terrain)) return true;
++    return false;
++}
++
++/// The terrain word within 2 edits of `word`, if there is one.
++fn closestTerrain(arena: std.mem.Allocator, word: []const u8) !?[]const u8 {
++    for (terrains) |terrain| if (try editDistance(arena, word, terrain) <= 2) return terrain;
++    return null;
++}
++
++/// The lexer, with the problem to fill in when something's wrong.
++const Reader = struct {
++    lexer: Lexer,
++    problem: *Problem,
++
++    fn next(reader: *Reader) ReadError!Token {
++        return reader.lexer.next() catch |e| {
++            reader.problem.* = .{ .at = reader.lexer.at };
++            return e;
++        };
++    }
++
++    fn fail(reader: *Reader, token: Token, e: ReadError) ReadError {
++        reader.problem.at = token.at;
++        reader.problem.found = token.text;
++        if (e != error.UnknownTerrain) reader.problem.suggestion = null;
++        return e;
++    }
++
++    fn expect(reader: *Reader, kind: Token.Kind, e: ReadError) ReadError!Token {
++        const token = try reader.next();
++        return if (token.kind == kind) token else reader.fail(token, e);
++    }
++
++    /// The next token if it's a `kind`; otherwise nothing is read (the lexer goes back to its bookmark).
++    fn optional(reader: *Reader, kind: Token.Kind) ?Token {
++        const bookmark = reader.lexer;
++        const token = reader.lexer.next() catch null;
++        if (token != null and token.?.kind == kind) return token;
++        reader.lexer = bookmark;
++        return null;
++    }
++
++    /// A distance in metres: a number, then `km`, `m` or nothing (metres).
++    fn distance(reader: *Reader) ReadError!f64 {
++        const number = try reader.expect(.number, error.ExpectedNumber);
++        const value = std.fmt.parseFloat(f64, number.text) catch return reader.fail(number, error.ExpectedNumber);
++        const unit = reader.optional(.word) orelse return value;
++        if (std.mem.eql(u8, unit.text, "km")) return value * 1000;
++        if (std.mem.eql(u8, unit.text, "m")) return value;
++        return reader.fail(unit, error.UnexpectedToken);
++    }
++};
++
++fn expectTokens(text: []const u8, kinds: []const Token.Kind) !void {
++    var lexer: Lexer = .init(text);
++    for (kinds) |kind| try std.testing.expectEqual(kind, (try lexer.next()).kind);
++}
++
++test "the lexer cuts a line into tokens and skips comments" {
++    try expectTokens("climb 3 km 8% # the steep one\n", &.{ .word, .number, .word, .number, .percent, .newline, .end });
++    try expectTokens("name \"Heap Hill\"", &.{ .word, .string, .end });
++}
++
++test "a token knows its text and where it starts" {
++    var lexer: Lexer = .init("# notes\n  descent -6%");
++    _ = try lexer.next(); // the newline after the comment
++    const word = try lexer.next();
++    try std.testing.expectEqualStrings("descent", word.text);
++    try std.testing.expectEqual(Position{ .line = 2, .column = 3 }, word.at);
++    try std.testing.expectEqualStrings("-6", (try lexer.next()).text);
++}
++
++test "columns count characters, not bytes" {
++    var lexer: Lexer = .init("name \"Côte\" ?");
++    _ = try lexer.next();
++    _ = try lexer.next();
++    try std.testing.expectError(error.UnexpectedCharacter, lexer.next());
++    try std.testing.expectEqual(Position{ .line = 1, .column = 13 }, lexer.at); // 14 bytes in, 13 characters
++}
++
++test "a string that never ends is an error where it starts" {
++    var lexer: Lexer = .init("name \"Heap Hill\n");
++    _ = try lexer.next();
++    try std.testing.expectError(error.UnterminatedString, lexer.next());
++    try std.testing.expectEqual(Position{ .line = 1, .column = 6 }, lexer.at);
++}
++
++test "a course file becomes plain course lines and a name" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var problem: Problem = undefined;
++    const file = try readCourseFile(arena.allocator(),
++        \\# Heap Hill: one long drag
++        \\name "Heap Hill"
++        \\flat 1 km
++        \\climb 3 km 8%
++        \\descent 500 m -6%
++        \\flat 2000
++    , &problem);
++    try std.testing.expectEqualStrings("Heap Hill", file.name.?);
++    try std.testing.expectEqualStrings("flat 1000\nclimb 3000 8\ndescent 500 -6\nflat 2000\n", file.text);
++}
++
++test "the old format still reads" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var problem: Problem = undefined;
++    const file = try readCourseFile(arena.allocator(), "flat 5000\nclimb 1000 4\n", &problem);
++    try std.testing.expect(file.name == null);
++    try std.testing.expectEqualStrings("flat 5000\nclimb 1000 4\n", file.text);
++}
++
++test "a misspelt terrain is an error with its place and a suggestion" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var problem: Problem = undefined;
++    try std.testing.expectError(error.UnknownTerrain, readCourseFile(arena.allocator(), "flat 1 km\n  clmb 2 km 6%\n", &problem));
++    try std.testing.expectEqual(Position{ .line = 2, .column = 3 }, problem.at);
++    try std.testing.expectEqualStrings("clmb", problem.found);
++    try std.testing.expectEqualStrings("climb", problem.suggestion.?);
++}
++
++test "a name is limited in characters, not bytes" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var problem: Problem = undefined;
++    // 24 characters, 35 bytes: fits
++    _ = try readCourseFile(arena.allocator(), "name \"Côte de Reñé à Été ôôôôô\"", &problem);
++    try std.testing.expectError(error.NameTooLong, readCourseFile(arena.allocator(), "name \"Twenty-five characters!!!\"", &problem));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -69,6 +69,7 @@ test {
+     _ = @import("course_files.zig");
+     _ = @import("save.zig");
+     _ = @import("best.zig");
++    _ = @import("course_format.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -153,7 +154,6 @@ pub fn main(init: std.process.Init) !void {
+         try out.print("welcome back: {d} races so far\n", .{races_done});
+         try printStandings(gpa, out, &standings);
+     }
+     var bests: std.ArrayList(best_times.Best) = .empty; // in init.arena: kept until the end
+     const loaded_bests = best_times.loadBests(init.arena.allocator(), init.io, std.Io.Dir.cwd()) catch |e| blk: {
+         try err.print("note: the best times can't be used ({s}); starting afresh\n", .{@errorName(e)});
+@@ -161,7 +161,6 @@ pub fn main(init: std.process.Init) !void {
+         break :blk &.{};
+     };
+     try bests.appendSlice(init.arena.allocator(), loaded_bests);
+ 
+     // A third course, planned on the map: the shortest route from the start to the finish.
+     var map = try CourseMap.init(gpa, &map_roads);
+@@ -183,7 +182,9 @@ pub fn main(init: std.process.Init) !void {
+     const from_files: []const CoursePlan = if (std.Io.Dir.cwd().openDir(init.io, "courses", .{ .iterate = true })) |dir| blk: {
+         var folder = dir;
+         defer folder.close(init.io);
+-        break :blk try loadCourses(arena, init.io, folder);
++        const loaded = try loadCourses(arena, init.io, folder, err);
++        try err.flush();
++        break :blk loaded;
+     } else |e| blk: {
+         try err.print("note: no courses folder ({s}); racing the built-in courses\n", .{@errorName(e)});
+         try err.flush();
+@@ -244,7 +245,6 @@ pub fn main(init: std.process.Init) !void {
+         const start_at = std.mem.indexOfScalar(usize, season, first_course).?; // the season, from the course picked
+         const plan = all_courses[season[(start_at + race_no) % season.len]];
+         try out.print("\nrace {d}: {s}\n", .{ race_no + 1, plan.name });
+         for (bests.items) |b| if (std.mem.eql(u8, b.course, plan.name)) {
+             try out.print("best on {s}: ", .{plan.name});
+             try printTime(out, b.time_s);
+@@ -258,7 +258,6 @@ pub fn main(init: std.process.Init) !void {
+                 try best_times.saveBests(gpa, init.io, std.Io.Dir.cwd(), bests.items);
+             }
+         }
+         try printStandings(gpa, out, &standings);
+         races_done += 1;
+         try saveStandings(gpa, init.io, &standings, races_done);
+@@ -527,10 +526,8 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+         }
+     }
+     if (race.winner) |w| try recordWin(gpa, standings, race.riderNamed(w).?.full_name);
+     const w = race.winner orelse return null;
+     return .{ .rider = try gpa.dupe(u8, race.riderNamed(w).?.full_name), .time_s = race.clock_s }; // the caller frees the name
+ }
+ 
+ /// Who won a race, and in what time.
+diff --git courses/compile-pass.txt courses/compile-pass.txt
+--- courses/compile-pass.txt
++++ courses/compile-pass.txt
+@@ -1,4 +1,6 @@
+-flat 4000
+-climb 2000 6
+-descent 2000 -6
+-flat 4500
++# Compile Pass: up and over, then a long run to the line
++name "Compile Pass"
++flat 4 km
++climb 2 km 6%
++descent 2 km -6%
++flat 4.5 km
+diff --git courses/linker-loop.txt courses/linker-loop.txt
+--- courses/linker-loop.txt
++++ courses/linker-loop.txt
+@@ -1,3 +1,5 @@
+-flat 5000
+-climb 1000 4
+-flat 6000
++# Linker Loop: flat, with one short rise in the middle
++name "Linker Loop"
++flat 5 km
++climb 1 km 4%
++flat 6 km
