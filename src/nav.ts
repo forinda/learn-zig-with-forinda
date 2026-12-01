@@ -16,5 +16,7 @@ export const theme: ThemeConfig = {
   pages,
   // The source on GitHub: every page, every step's code, and the issues.
   social: [{ label: 'GitHub', href: 'https://github.com/forinda/learn-zig-with-forinda', icon: 'github' }],
+  // A step's files are 30 to 45 tabs: one row that scrolls sideways, instead of rows of tabs above the code.
+  codeGroups: 'scroll',
   footer: 'Zero to Hero in Zig: learn Zig 0.17 by building a terminal racing game.',
 }
