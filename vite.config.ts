@@ -10,6 +10,8 @@ export default defineConfig({
   plugins: [
     // The sidebar from src/pages (frontmatter `group` + `order`), search, and llms.txt for AI tools.
     themeDocs({
+      // The footer credits the course and names its licenses (README.md, License).
+      components: { footer: '/src/parts/footer.tscl' },
       llms: {
         title: 'Zero to Hero in Zig',
         summary: 'A course from zero programming to confident Zig 0.17, building a terminal cycling race: basics, memory, data structures, simulation, AI, file I/O, the build system, C libraries and networking.',
