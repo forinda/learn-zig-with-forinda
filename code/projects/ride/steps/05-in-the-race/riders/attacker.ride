@@ -1,0 +1,4 @@
+# Flat out, all the time, unless empty: what happens to a rider with no patience?
+if energy < 5:
+    return recover
+return attack

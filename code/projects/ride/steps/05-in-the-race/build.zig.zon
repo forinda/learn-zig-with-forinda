@@ -1,0 +1,19 @@
+.{
+    .name = .tour,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "courses", "tools", "packages", "riders" },
+    // #region dependencies
+    // Packages this one uses. A path is a folder next to the project; a downloaded one has a .url and a .hash
+    // instead (`zig fetch --save <url>` adds both).
+    .dependencies = .{
+        .bars = .{ .path = "packages/bars" },
+        .ride = .{ .path = "packages/ride" }, // the interpreter from this project's steps 01 to 04
+        .sqlite = .{
+            .url = "https://sqlite.org/2026/sqlite-amalgamation-3540100.zip",
+            .hash = "N-V-__8AAETTsABEodUZZFAyfdAm9hEyqBXuLw9pRSO0vFh9",
+        },
+    },
+    // #endregion dependencies
+    .fingerprint = 0x6ad1f969430a8a84,
+}

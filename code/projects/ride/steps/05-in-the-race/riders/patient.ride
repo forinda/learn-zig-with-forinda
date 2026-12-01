@@ -1,0 +1,9 @@
+# Saves itself for the last two kilometres, then empties the tank.
+late = to_go < 2000
+if late and energy > 10:
+    return attack
+if energy < 40:
+    return recover
+if terrain == descent:
+    return recover   # free speed downhill: rest
+return steady
