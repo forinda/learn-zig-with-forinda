@@ -70,7 +70,7 @@ const renamed = db.dir.rename(db.tmp_path, db.path, db.io);
 
 ```text
 src/db.zig:108:31: error: member function expected 4 argument(s), found 3
-/home/forinda/sdk/zig/lib/std/Io/Dir.zig:1096:5: note: function declared here
+<zig>/lib/std/Io/Dir.zig:1096:5: note: function declared here
 ```
 
 ::: quiz What's missing?

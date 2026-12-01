@@ -34,7 +34,10 @@ const parts = [
 ] as const
 
 /** The projects after the parts, in order (the Projects section's groups, and the Course's after the parts). */
-const projects = [{ title: 'A key-value database', icon: 'box' }] as const
+const projects = [
+  { title: 'A key-value database', icon: 'box' },
+  { title: 'A Redis-compatible server', icon: 'message' },
+] as const
 
 export const groups = {
   start: [{ title: 'Welcome', icon: 'rocket' }],

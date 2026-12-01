@@ -43,6 +43,6 @@ complete code for every step, and lessons. Each starts from what the course taug
 
 - **[A key-value database](/projects/kv-database/01-a-log)**: an append-only log, an index, crash recovery and
   compaction. What goes on inside a database, small enough to read.
-- **A Redis-compatible server** (next): the RESP protocol and many clients, checked with the real `redis-cli`, storing
-  its data in the database you built.
-- **An interpreter** (after that): a lexer, a parser, a tree-walking evaluator, then bytecode.
+- **[A Redis-compatible server](/projects/redis-server/01-resp)**: the protocol `redis-cli` speaks, commands,
+  expiring keys, data kept in the database you built, and pipelining, measured against Redis itself.
+- **An interpreter** (next): a lexer, a parser, a tree-walking evaluator, then bytecode.

@@ -18,3 +18,5 @@ code/steps/*/board.log
 # Files kv writes while it runs (projects)
 code/projects/*/steps/*/data.kv
 code/projects/*/steps/*/data.kv.tmp
+code/projects/*/steps/*/zedis.kv
+code/projects/*/steps/*/zedis.kv.tmp

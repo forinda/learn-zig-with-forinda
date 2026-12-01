@@ -1,0 +1,488 @@
+diff --git src/commands.zig src/commands.zig
+--- src/commands.zig
++++ src/commands.zig
+@@ -6,12 +6,15 @@ const Store = @import("store.zig").Store;
+ const Writer = std.Io.Writer;
+ const Args = []const []const u8;
+ 
++/// What every command gets: the data, where its reply goes, and the time it runs at (ms since 1970).
++const Ctx = struct { store: *Store, reply: *Writer, now: i64 };
++
+ const Command = struct {
+     name: []const u8,
+     /// As Redis counts it, the name included: 2 means exactly two (`GET key`), -2 at least two (`DEL key ...`).
+     arity: i32,
+-    run: *const fn (store: *Store, reply: *Writer, args: Args) anyerror!void,
++    run: *const fn (c: Ctx, args: Args) anyerror!void,
+ };
+ 
+ const table = [_]Command{
+@@ -28,13 +31,19 @@ const table = [_]Command{
+     .{ .name = "mget", .arity = -2, .run = mget },
+     .{ .name = "keys", .arity = 2, .run = keys },
+     .{ .name = "command", .arity = -1, .run = command },
++    .{ .name = "expire", .arity = 3, .run = expire },
++    .{ .name = "pexpire", .arity = 3, .run = pexpire },
++    .{ .name = "ttl", .arity = 2, .run = ttl },
++    .{ .name = "pttl", .arity = 2, .run = pttl },
++    .{ .name = "persist", .arity = 2, .run = persist },
++    .{ .name = "dbsize", .arity = 1, .run = dbsize },
+ };
+ 
+ /// Answers one command into `reply`. The store is locked for the command's whole run, and nothing in here writes
+ /// to the network, so the lock is never held while a slow client is being sent its reply.
+-pub fn run(io: std.Io, store: *Store, reply: *Writer, args: Args) !void {
++pub fn run(io: std.Io, store: *Store, reply: *Writer, args: Args, now: i64) !void {
+     const cmd = for (table) |c| {
+         if (std.ascii.eqlIgnoreCase(c.name, args[0])) break c;
+     } else return unknown(reply, args);
+@@ -44,7 +53,7 @@ pub fn run(io: std.Io, store: *Store, reply: *Writer, args: Args) !void {
+     }
+     try store.mutex.lock(io);
+     defer store.mutex.unlock(io);
+-    try cmd.run(store, reply, args);
++    try cmd.run(.{ .store = store, .reply = reply, .now = now }, args);
+ }
+ 
+@@ -54,72 +63,82 @@ fn unknown(reply: *Writer, args: Args) !void {
+     try reply.writeAll("\r\n");
+ }
+ 
+-fn ping(_: *Store, reply: *Writer, args: Args) !void {
+-    if (args.len > 2) return reply.writeAll("-ERR wrong number of arguments for 'ping' command\r\n");
+-    return if (args.len == 2) resp.bulk(reply, args[1]) else resp.simple(reply, "PONG");
++fn ping(c: Ctx, args: Args) !void {
++    if (args.len > 2) return c.reply.writeAll("-ERR wrong number of arguments for 'ping' command\r\n");
++    return if (args.len == 2) resp.bulk(c.reply, args[1]) else resp.simple(c.reply, "PONG");
+ }
+ 
+-fn echo(_: *Store, reply: *Writer, args: Args) !void {
+-    try resp.bulk(reply, args[1]);
++fn echo(c: Ctx, args: Args) !void {
++    try resp.bulk(c.reply, args[1]);
+ }
+ 
+-fn set(store: *Store, reply: *Writer, args: Args) !void {
+-    if (args.len > 3) return resp.err(reply, "ERR syntax error");
+-    try store.set(args[1], args[2]);
+-    try resp.simple(reply, "OK");
++/// SET key value [EX seconds | PX milliseconds]
++fn set(c: Ctx, args: Args) !void {
++    var expires_at: ?i64 = null;
++    if (args.len == 5) {
++        const ms: i64 = if (std.ascii.eqlIgnoreCase(args[3], "EX")) 1000 else if (std.ascii.eqlIgnoreCase(args[3], "PX")) 1 else return resp.err(c.reply, "ERR syntax error");
++        const n = integer(args[4]) orelse return resp.err(c.reply, "ERR value is not an integer or out of range");
++        if (n <= 0 or n > std.math.maxInt(i64) / 1000) return resp.err(c.reply, "ERR invalid expire time in set");
++        expires_at = c.now +| n * ms;
++    } else if (args.len != 3) return resp.err(c.reply, "ERR syntax error");
++    try c.store.set(args[1], args[2], expires_at);
++    try resp.simple(c.reply, "OK");
+ }
+ 
+-fn get(store: *Store, reply: *Writer, args: Args) !void {
+-    try resp.bulk(reply, store.get(args[1]));
++fn get(c: Ctx, args: Args) !void {
++    try resp.bulk(c.reply, c.store.get(args[1], c.now));
+ }
+ 
+-fn del(store: *Store, reply: *Writer, args: Args) !void {
++fn del(c: Ctx, args: Args) !void {
+     var removed: i64 = 0;
+-    for (args[1..]) |key| removed += @intFromBool(store.remove(key));
+-    try resp.int(reply, removed);
++    for (args[1..]) |key| removed += @intFromBool(c.store.get(key, c.now) != null and c.store.remove(key));
++    try resp.int(c.reply, removed);
+ }
+ 
+-fn exists(store: *Store, reply: *Writer, args: Args) !void {
++fn exists(c: Ctx, args: Args) !void {
+     var found: i64 = 0; // a key named twice counts twice, as in Redis
+-    for (args[1..]) |key| found += @intFromBool(store.get(key) != null);
+-    try resp.int(reply, found);
++    for (args[1..]) |key| found += @intFromBool(c.store.get(key, c.now) != null);
++    try resp.int(c.reply, found);
+ }
+ 
+-fn mget(store: *Store, reply: *Writer, args: Args) !void {
+-    try resp.array(reply, args.len - 1);
+-    for (args[1..]) |key| try resp.bulk(reply, store.get(key));
++fn mget(c: Ctx, args: Args) !void {
++    try resp.array(c.reply, args.len - 1);
++    for (args[1..]) |key| try resp.bulk(c.reply, c.store.get(key, c.now));
+ }
+ 
+ /// Enough for redis-cli, which asks for the list of commands when it starts: an empty list.
+-fn command(_: *Store, reply: *Writer, _: Args) !void {
+-    try resp.array(reply, 0);
++fn command(c: Ctx, _: Args) !void {
++    try resp.array(c.reply, 0);
+ }
+ 
+-fn incr(store: *Store, reply: *Writer, args: Args) !void {
+-    try addTo(store, reply, args[1], 1);
++fn incr(c: Ctx, args: Args) !void {
++    try addTo(c, args[1], 1);
+ }
+-fn decr(store: *Store, reply: *Writer, args: Args) !void {
+-    try addTo(store, reply, args[1], -1);
++fn decr(c: Ctx, args: Args) !void {
++    try addTo(c, args[1], -1);
+ }
+-fn incrby(store: *Store, reply: *Writer, args: Args) !void {
+-    const by = integer(args[2]) orelse return resp.err(reply, "ERR value is not an integer or out of range");
+-    try addTo(store, reply, args[1], by);
++fn incrby(c: Ctx, args: Args) !void {
++    const by = integer(args[2]) orelse return resp.err(c.reply, "ERR value is not an integer or out of range");
++    try addTo(c, args[1], by);
+ }
+-fn decrby(store: *Store, reply: *Writer, args: Args) !void {
+-    const by = integer(args[2]) orelse return resp.err(reply, "ERR value is not an integer or out of range");
+-    if (by == std.math.minInt(i64)) return resp.err(reply, "ERR decrement would overflow");
+-    try addTo(store, reply, args[1], -by);
++fn decrby(c: Ctx, args: Args) !void {
++    const by = integer(args[2]) orelse return resp.err(c.reply, "ERR value is not an integer or out of range");
++    if (by == std.math.minInt(i64)) return resp.err(c.reply, "ERR decrement would overflow");
++    try addTo(c, args[1], -by);
+ }
+ 
+-/// The key's number plus `by`, stored back as text: Redis keeps numbers as strings, and counts in them.
+-fn addTo(store: *Store, reply: *Writer, key: []const u8, by: i64) !void {
+-    const now = if (store.get(key)) |v| integer(v) orelse return resp.err(reply, "ERR value is not an integer or out of range") else 0;
++/// The key's number plus `by`, stored back as text: Redis keeps numbers as strings, and counts in them. The key's
++/// expiry (if it has one) stays.
++fn addTo(c: Ctx, key: []const u8, by: i64) !void {
++    const now = if (c.store.get(key, c.now)) |v| integer(v) orelse return resp.err(c.reply, "ERR value is not an integer or out of range") else 0;
+     const sum, const overflow = @addWithOverflow(now, by);
+-    if (overflow == 1) return resp.err(reply, "ERR increment or decrement would overflow");
++    if (overflow == 1) return resp.err(c.reply, "ERR increment or decrement would overflow");
+     var text: [20]u8 = undefined;
+-    try store.set(key, std.fmt.bufPrint(&text, "{d}", .{sum}) catch unreachable);
+-    try resp.int(reply, sum);
++    try c.store.replace(key, std.fmt.bufPrint(&text, "{d}", .{sum}) catch unreachable);
++    try resp.int(c.reply, sum);
+ }
+ 
+ /// A whole number written the one way Redis writes it: no `+`, no leading zeros, no `-0`. Null for anything else.
+@@ -131,14 +150,48 @@ fn integer(text: []const u8) ?i64 {
+ }
+ 
++fn expire(c: Ctx, args: Args) !void {
++    try expireIn(c, args, 1000);
++}
++fn pexpire(c: Ctx, args: Args) !void {
++    try expireIn(c, args, 1);
++}
++/// EXPIRE key seconds, PEXPIRE key milliseconds: 1 if the key exists (a time already past deletes it), else 0.
++fn expireIn(c: Ctx, args: Args, ms: i64) !void {
++    const n = integer(args[2]) orelse return resp.err(c.reply, "ERR value is not an integer or out of range");
++    try resp.int(c.reply, @intFromBool(try c.store.expire(args[1], c.now +| (n *| ms), c.now)));
++}
++
++/// TTL rounds to the nearest second, as Redis does: 1.5 s left is 2, 1.38 s is 1.
++fn ttl(c: Ctx, args: Args) !void {
++    const left = c.store.ttl(args[1], c.now);
++    try resp.int(c.reply, if (left < 0) left else @divFloor(left + 500, 1000));
++}
++fn pttl(c: Ctx, args: Args) !void {
++    try resp.int(c.reply, c.store.ttl(args[1], c.now));
++}
++fn persist(c: Ctx, args: Args) !void {
++    try resp.int(c.reply, @intFromBool(c.store.persist(args[1], c.now)));
++}
++
++/// How many keys there are, counting expired ones the sweep hasn't reached yet (as Redis does).
++fn dbsize(c: Ctx, _: Args) !void {
++    try resp.int(c.reply, c.store.map.count());
++}
++
+-fn keys(store: *Store, reply: *Writer, args: Args) !void {
++fn keys(c: Ctx, args: Args) !void {
+     var found: std.ArrayList([]const u8) = .empty;
+-    defer found.deinit(store.gpa);
+-    var all = store.map.keyIterator();
+-    while (all.next()) |key| if (matches(args[1], key.*)) try found.append(store.gpa, key.*);
+-    try resp.array(reply, found.items.len);
+-    for (found.items) |key| try resp.bulk(reply, key);
++    defer found.deinit(c.store.gpa);
++    var all = c.store.map.keyIterator();
++    while (all.next()) |key| {
++        const expired = if (c.store.expires.get(key.*)) |at| at <= c.now else false; // gone, though not yet swept
++        if (!expired and matches(args[1], key.*)) try found.append(c.store.gpa, key.*);
++    }
++    try resp.array(c.reply, found.items.len);
++    for (found.items) |key| try resp.bulk(c.reply, key);
+ }
+ 
+ /// A glob pattern, as KEYS takes it: `*` matches any run of bytes, `?` any one byte, anything else itself.
+@@ -154,12 +207,16 @@ fn matches(pattern: []const u8, text: []const u8) bool {
+ 
+ /// Runs `line` (an inline command) and returns the reply, for the tests.
+ fn ask(store: *Store, reply: *Writer.Allocating, line: []const u8) ![]const u8 {
++    return askAt(store, reply, line, 0);
++}
++
++fn askAt(store: *Store, reply: *Writer.Allocating, line: []const u8, now: i64) ![]const u8 {
+     reply.clearRetainingCapacity();
+     var words: std.ArrayList([]const u8) = .empty;
+     defer words.deinit(std.testing.allocator);
+     var it = std.mem.tokenizeScalar(u8, line, ' ');
+     while (it.next()) |w| try words.append(std.testing.allocator, w);
+-    try run(std.testing.io, store, &reply.writer, words.items);
++    try run(std.testing.io, store, &reply.writer, words.items, now);
+     return reply.written();
+ }
+ 
+@@ -191,7 +248,7 @@ test "replies, byte for byte, as Redis 6.2 gave them" {
+ test "KEYS matches globs, as Redis did" {
+     var store: Store = .{ .gpa = std.testing.allocator };
+     defer store.deinit();
+-    for ([_][]const u8{ "n", "nope", "a" }) |k| try store.set(k, "1");
++    for ([_][]const u8{ "n", "nope", "a" }) |k| try store.set(k, "1", null);
+     try std.testing.expect(matches("n*", "nope") and matches("n*", "n") and !matches("n*", "a"));
+     try std.testing.expect(matches("?", "a") and !matches("?", "nope"));
+     try std.testing.expect(matches("*o*e", "nope") and !matches("*o*x", "nope"));
+@@ -200,3 +257,41 @@ test "KEYS matches globs, as Redis did" {
+     try std.testing.expect(std.mem.startsWith(u8, try ask(&store, &r, "KEYS *"), "*3\r\n"));
+     try std.testing.expect(std.mem.startsWith(u8, try ask(&store, &r, "KEYS n*"), "*2\r\n"));
+ }
++
++test "expiring keys, as Redis 6.2 answered (the clock moved by hand)" {
++    var store: Store = .{ .gpa = std.testing.allocator };
++    defer store.deinit();
++    var r: Writer.Allocating = .init(std.testing.allocator);
++    defer r.deinit();
++    const cases = [_]struct { i64, []const u8, []const u8 }{
++        .{ 0, "SET k v EX 10", "+OK\r\n" },                   .{ 240, "TTL k", ":10\r\n" },
++        .{ 240, "PTTL k", ":9760\r\n" },                      .{ 0, "SET k v PX 1500", "+OK\r\n" },
++        .{ 120, "TTL k", ":1\r\n" },                          .{ 0, "SET k v EX 0", "-ERR invalid expire time in set\r\n" },
++        .{ 0, "SET k v EX -5", "-ERR invalid expire time in set\r\n" }, .{ 0, "SET k v EX abc", "-ERR value is not an integer or out of range\r\n" },
++        .{ 0, "SET k v EX", "-ERR syntax error\r\n" },        .{ 0, "SET k v EX 10 PX 100", "-ERR syntax error\r\n" },
++        .{ 0, "SET k v ex 10", "+OK\r\n" },                   .{ 0, "TTL missing", ":-2\r\n" },
++        .{ 0, "SET p v", "+OK\r\n" },                         .{ 0, "TTL p", ":-1\r\n" },
++        .{ 0, "EXPIRE p 100", ":1\r\n" },                     .{ 0, "TTL p", ":100\r\n" },
++        .{ 0, "EXPIRE missing 10", ":0\r\n" },                .{ 0, "PERSIST p", ":1\r\n" },
++        .{ 0, "PERSIST p", ":0\r\n" },                        .{ 0, "TTL p", ":-1\r\n" },
++        .{ 0, "EXPIRE p -1", ":1\r\n" },                      .{ 0, "GET p", "$-1\r\n" },
++        .{ 0, "EXISTS p", ":0\r\n" },                         .{ 0, "SET q 5 EX 100", "+OK\r\n" },
++        .{ 0, "INCR q", ":6\r\n" },                           .{ 0, "TTL q", ":100\r\n" },
++        .{ 0, "SET q 6", "+OK\r\n" },                         .{ 0, "TTL q", ":-1\r\n" },
++        .{ 0, "PEXPIRE q 2000", ":1\r\n" },                   .{ 120, "PTTL q", ":1880\r\n" },
++        .{ 0, "EXPIRE q abc", "-ERR value is not an integer or out of range\r\n" }, .{ 0, "SET r v PX 100", "+OK\r\n" },
++        .{ 300, "GET r", "$-1\r\n" },                         .{ 300, "TTL r", ":-2\r\n" },
++    };
++    for (cases) |c| try std.testing.expectEqualStrings(c[2], try askAt(&store, &r, c[1], 1_000_000 + c[0]));
++}
++
++test "KEYS doesn't list a key whose time has passed, even before it's swept" {
++    var store: Store = .{ .gpa = std.testing.allocator };
++    defer store.deinit();
++    var r: Writer.Allocating = .init(std.testing.allocator);
++    defer r.deinit();
++    _ = try askAt(&store, &r, "SET a 1 PX 100", 0);
++    _ = try askAt(&store, &r, "SET b 1", 0);
++    try std.testing.expectEqualStrings("*1\r\n$1\r\nb\r\n", try askAt(&store, &r, "KEYS *", 200));
++}
++
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -32,6 +32,8 @@ pub fn main(init: std.process.Init) !void {
+     try log.flush();
+     var store: Store = .{ .gpa = init.gpa };
+     defer store.deinit();
++    var sweeping = try io.concurrent(sweep, .{ io, &store });
++    defer sweeping.cancel(io) catch {};
+     try serve(io, init.gpa, &server, &store);
+ }
+ 
+@@ -47,6 +49,25 @@ fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, store: *Store)
+ }
+ 
++/// The time, in milliseconds since 1970: the real clock, because expiry times are moments in the world (and from the
++/// next step on, they're saved, and must mean the same after a restart).
++fn now(io: std.Io) i64 {
++    return @intCast(std.Io.Timestamp.now(io, .real).toMilliseconds());
++}
++
++/// Ten times a second, deletes some of the expired keys nobody has asked for, so they don't fill memory.
++fn sweep(io: std.Io, store: *Store) !void {
++    var prng: std.Random.DefaultPrng = .init(@bitCast(now(io)));
++    while (true) {
++        try io.sleep(.fromMilliseconds(100), .awake);
++        try store.mutex.lock(io);
++        defer store.mutex.unlock(io);
++        _ = store.sweep(now(io), prng.random());
++    }
++}
++
+ /// One client, from connecting to leaving: read a command, answer it, again. Errors end this connection only.
+ fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream, store: *Store) void {
+@@ -69,7 +90,7 @@ fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream, store: *S
+             return; // a protocol error closes the connection, as in Redis; anything else, it's already broken
+         } orelse return;
+         reply.clearRetainingCapacity();
+-        commands.run(io, store, &reply.writer, args) catch return;
++        commands.run(io, store, &reply.writer, args, now(io)) catch return;
+         out.writeAll(reply.written()) catch return; // the store is unlocked again: a slow client only waits for itself
+         out.flush() catch return;
+     }
+diff --git src/store.zig src/store.zig
+--- src/store.zig
++++ src/store.zig
+@@ -1,4 +1,4 @@
+-//! The data: every key and its value, in memory, shared by every client.
++//! The data: every key and its value, in memory, shared by every client; and when keys expire.
+ 
+ const std = @import("std");
+ const Allocator = std.mem.Allocator;
+@@ -10,6 +10,9 @@ pub const Store = struct {
+     mutex: std.Io.Mutex = .init,
+     /// Keys and values both owned by the store (copies of what the client sent).
+     map: std.StringHashMapUnmanaged([]u8) = .empty,
++    /// The keys that expire, and when (milliseconds since 1970). Its keys are the map's: it owns none of them.
++    /// An array hash map, so the sweep can pick entries at random by position.
++    expires: std.StringArrayHashMapUnmanaged(i64) = .empty,
+ 
+     pub fn deinit(s: *Store) void {
+@@ -19,15 +22,23 @@ pub const Store = struct {
+             s.gpa.free(e.value_ptr.*);
+         }
+         s.map.deinit(s.gpa);
++        s.expires.deinit(s.gpa);
+     }
+ 
+-    pub fn get(s: *const Store, key: []const u8) ?[]const u8 {
++    /// The value of `key` at time `now`. A key whose time has passed is deleted here, the moment anyone asks for
++    /// it: expired keys are never returned, whether or not the sweep has reached them yet.
++    pub fn get(s: *Store, key: []const u8, now: i64) ?[]const u8 {
++        if (s.expires.get(key)) |at| if (at <= now) {
++            _ = s.remove(key);
++            return null;
++        };
+         return s.map.get(key);
+     }
+ 
+-    /// Sets `key` to a copy of `value`, replacing (and freeing) any value it had.
+-    pub fn set(s: *Store, key: []const u8, value: []const u8) !void {
++    /// Sets `key` to a copy of `value`, replacing any value (and any expiry) it had; `expires_at` null for none.
++    pub fn set(s: *Store, key: []const u8, value: []const u8, expires_at: ?i64) !void {
+         const copy = try s.gpa.dupe(u8, value);
+         errdefer s.gpa.free(copy);
+         const entry = try s.map.getOrPut(s.gpa, key);
+@@ -40,27 +51,111 @@ pub const Store = struct {
+             };
+         }
+         entry.value_ptr.* = copy;
++        if (expires_at) |at| {
++            try s.expires.put(s.gpa, entry.key_ptr.*, at);
++        } else _ = s.expires.swapRemove(key);
++    }
++
++    /// Changes a value, keeping its expiry (INCR does this: counting doesn't reset a key's time).
++    pub fn replace(s: *Store, key: []const u8, value: []const u8) !void {
++        try s.set(key, value, s.expires.get(key));
+     }
+ 
+     /// Removes `key`; whether it was there.
+     pub fn remove(s: *Store, key: []const u8) bool {
++        _ = s.expires.swapRemove(key); // before the key's memory goes: the two maps share it
+         const gone = s.map.fetchRemove(key) orelse return false;
+         s.gpa.free(gone.key);
+         s.gpa.free(gone.value);
+         return true;
+     }
++
++    /// Gives a live key an expiry time (one already past deletes it now); whether the key was there.
++    pub fn expire(s: *Store, key: []const u8, at: i64, now: i64) !bool {
++        _ = s.get(key, now) orelse return false;
++        if (at <= now) return s.remove(key);
++        try s.expires.put(s.gpa, s.map.getKey(key).?, at);
++        return true;
++    }
++
++    /// Takes a key's expiry away; whether it had one.
++    pub fn persist(s: *Store, key: []const u8, now: i64) bool {
++        _ = s.get(key, now) orelse return false;
++        return s.expires.swapRemove(key);
++    }
++
++    /// Milliseconds until `key` expires: -1 if it never does, -2 if there's no such key (Redis's answers).
++    pub fn ttl(s: *Store, key: []const u8, now: i64) i64 {
++        _ = s.get(key, now) orelse return -2;
++        const at = s.expires.get(key) orelse return -1;
++        return at - now;
++    }
++
++    /// Deletes expired keys nobody is asking for, Redis's way: look at 20 keys that have an expiry, chosen at random,
++    /// delete the expired ones, and go again while more than a quarter of them were. Most of the time that's one
++    /// look; when many keys have expired at once, it keeps going. Returns how many it deleted.
++    pub fn sweep(s: *Store, now: i64, random: std.Random) usize {
++        var deleted: usize = 0;
++        for (0..16) |_| { // at most 16 rounds per call: one call never holds the lock for long
++            var expired: usize = 0;
++            const sample = @min(20, s.expires.count());
++            for (0..sample) |_| {
++                if (s.expires.count() == 0) break;
++                const i = random.uintLessThan(usize, s.expires.count());
++                if (s.expires.values()[i] <= now) {
++                    _ = s.remove(s.expires.keys()[i]);
++                    expired += 1;
++                }
++            }
++            deleted += expired;
++            if (expired * 4 <= sample) break;
++        }
++        return deleted;
++    }
+ };
+ 
+-test "set copies, replaces and frees; remove frees" {
++test "an expired key is gone for every way of asking, before any sweep" {
++    var s: Store = .{ .gpa = std.testing.allocator };
++    defer s.deinit();
++    try s.set("k", "v", 1000);
++    try std.testing.expectEqualStrings("v", s.get("k", 999).?);
++    try std.testing.expectEqual(@as(i64, 1), s.ttl("k", 999));
++    try std.testing.expectEqual(@as(?[]const u8, null), s.get("k", 1000));
++    try std.testing.expectEqual(@as(i64, -2), s.ttl("k", 1000));
++    try std.testing.expectEqual(@as(u32, 0), s.map.count()); // and its memory is freed
++    try s.set("k", "v", 1000);
++    try std.testing.expect(!try s.expire("k", 5000, 2000)); // gone by then: nothing to expire
++    try std.testing.expect(!s.persist("k", 2000));
++}
++
++test "SET clears an expiry, replace keeps it, persist takes it away" {
++    var s: Store = .{ .gpa = std.testing.allocator };
++    defer s.deinit();
++    try s.set("q", "5", 100_000);
++    try s.replace("q", "6");
++    try std.testing.expectEqual(@as(i64, 100_000), s.ttl("q", 0));
++    try s.set("q", "7", null);
++    try std.testing.expectEqual(@as(i64, -1), s.ttl("q", 0));
++    try std.testing.expect(try s.expire("q", 50, 0));
++    try std.testing.expect(s.persist("q", 0));
++    try std.testing.expect(!s.persist("q", 0));
++    try std.testing.expect(try s.expire("q", -1, 0)); // a time already past: deleted now
++    try std.testing.expectEqual(@as(?[]const u8, null), s.get("q", 0));
++}
++
++test "the sweep frees expired keys nobody asks for, and leaves the rest" {
+     var s: Store = .{ .gpa = std.testing.allocator };
+     defer s.deinit();
+-    var value = "blue".*;
+-    try s.set("colour", &value);
+-    value[0] = 'g'; // the store has its own copy
+-    try std.testing.expectEqualStrings("blue", s.get("colour").?);
+-    try s.set("colour", "green");
+-    try std.testing.expectEqualStrings("green", s.get("colour").?);
+-    try std.testing.expect(s.remove("colour"));
+-    try std.testing.expect(!s.remove("colour"));
++    var prng: std.Random.DefaultPrng = .init(1);
++    var name: [16]u8 = undefined;
++    for (0..1000) |i| try s.set(try std.fmt.bufPrint(&name, "gone{d}", .{i}), "x", 10); // all expired by time 10
++    for (0..100) |i| try s.set(try std.fmt.bufPrint(&name, "later{d}", .{i}), "x", 1_000_000);
++    for (0..100) |i| try s.set(try std.fmt.bufPrint(&name, "kept{d}", .{i}), "x", null);
++    for (0..1000) |_| _ = s.sweep(20, prng.random()); // the sweep runs ten times a second, for ever
++    try std.testing.expectEqual(@as(u32, 200), s.map.count());
++    try std.testing.expectEqual(@as(usize, 100), s.expires.count());
+ }

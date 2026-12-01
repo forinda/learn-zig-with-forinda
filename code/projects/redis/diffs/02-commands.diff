@@ -1,0 +1,388 @@
+diff --git src/commands.zig src/commands.zig
+new file mode 100644
+--- /dev/null
++++ src/commands.zig
+@@ -0,0 +1,202 @@
++//! The commands zedis knows: a table from name to function, and the rules every command shares.
++
++const std = @import("std");
++const resp = @import("resp.zig");
++const Store = @import("store.zig").Store;
++const Writer = std.Io.Writer;
++const Args = []const []const u8;
++
++const Command = struct {
++    name: []const u8,
++    /// As Redis counts it, the name included: 2 means exactly two (`GET key`), -2 at least two (`DEL key ...`).
++    arity: i32,
++    run: *const fn (store: *Store, reply: *Writer, args: Args) anyerror!void,
++};
++
++const table = [_]Command{
++    .{ .name = "ping", .arity = -1, .run = ping },
++    .{ .name = "echo", .arity = 2, .run = echo },
++    .{ .name = "set", .arity = -3, .run = set },
++    .{ .name = "get", .arity = 2, .run = get },
++    .{ .name = "del", .arity = -2, .run = del },
++    .{ .name = "exists", .arity = -2, .run = exists },
++    .{ .name = "incr", .arity = 2, .run = incr },
++    .{ .name = "decr", .arity = 2, .run = decr },
++    .{ .name = "incrby", .arity = 3, .run = incrby },
++    .{ .name = "decrby", .arity = 3, .run = decrby },
++    .{ .name = "mget", .arity = -2, .run = mget },
++    .{ .name = "keys", .arity = 2, .run = keys },
++    .{ .name = "command", .arity = -1, .run = command },
++};
++
++/// Answers one command into `reply`. The store is locked for the command's whole run, and nothing in here writes
++/// to the network, so the lock is never held while a slow client is being sent its reply.
++pub fn run(io: std.Io, store: *Store, reply: *Writer, args: Args) !void {
++    const cmd = for (table) |c| {
++        if (std.ascii.eqlIgnoreCase(c.name, args[0])) break c;
++    } else return unknown(reply, args);
++    const n: i32 = @intCast(@min(args.len, std.math.maxInt(i32)));
++    if ((cmd.arity > 0 and n != cmd.arity) or (cmd.arity < 0 and n < -cmd.arity)) {
++        return reply.print("-ERR wrong number of arguments for '{s}' command\r\n", .{cmd.name});
++    }
++    try store.mutex.lock(io);
++    defer store.mutex.unlock(io);
++    try cmd.run(store, reply, args);
++}
++
++fn unknown(reply: *Writer, args: Args) !void {
++    try reply.print("-ERR unknown command `{s}`, with args beginning with: ", .{args[0]});
++    for (args[1..]) |arg| try reply.print("`{s}`, ", .{arg});
++    try reply.writeAll("\r\n");
++}
++
++fn ping(_: *Store, reply: *Writer, args: Args) !void {
++    if (args.len > 2) return reply.writeAll("-ERR wrong number of arguments for 'ping' command\r\n");
++    return if (args.len == 2) resp.bulk(reply, args[1]) else resp.simple(reply, "PONG");
++}
++
++fn echo(_: *Store, reply: *Writer, args: Args) !void {
++    try resp.bulk(reply, args[1]);
++}
++
++fn set(store: *Store, reply: *Writer, args: Args) !void {
++    if (args.len > 3) return resp.err(reply, "ERR syntax error");
++    try store.set(args[1], args[2]);
++    try resp.simple(reply, "OK");
++}
++
++fn get(store: *Store, reply: *Writer, args: Args) !void {
++    try resp.bulk(reply, store.get(args[1]));
++}
++
++fn del(store: *Store, reply: *Writer, args: Args) !void {
++    var removed: i64 = 0;
++    for (args[1..]) |key| removed += @intFromBool(store.remove(key));
++    try resp.int(reply, removed);
++}
++
++fn exists(store: *Store, reply: *Writer, args: Args) !void {
++    var found: i64 = 0; // a key named twice counts twice, as in Redis
++    for (args[1..]) |key| found += @intFromBool(store.get(key) != null);
++    try resp.int(reply, found);
++}
++
++fn mget(store: *Store, reply: *Writer, args: Args) !void {
++    try resp.array(reply, args.len - 1);
++    for (args[1..]) |key| try resp.bulk(reply, store.get(key));
++}
++
++/// Enough for redis-cli, which asks for the list of commands when it starts: an empty list.
++fn command(_: *Store, reply: *Writer, _: Args) !void {
++    try resp.array(reply, 0);
++}
++
++fn incr(store: *Store, reply: *Writer, args: Args) !void {
++    try addTo(store, reply, args[1], 1);
++}
++fn decr(store: *Store, reply: *Writer, args: Args) !void {
++    try addTo(store, reply, args[1], -1);
++}
++fn incrby(store: *Store, reply: *Writer, args: Args) !void {
++    const by = integer(args[2]) orelse return resp.err(reply, "ERR value is not an integer or out of range");
++    try addTo(store, reply, args[1], by);
++}
++fn decrby(store: *Store, reply: *Writer, args: Args) !void {
++    const by = integer(args[2]) orelse return resp.err(reply, "ERR value is not an integer or out of range");
++    if (by == std.math.minInt(i64)) return resp.err(reply, "ERR decrement would overflow");
++    try addTo(store, reply, args[1], -by);
++}
++
++/// The key's number plus `by`, stored back as text: Redis keeps numbers as strings, and counts in them.
++fn addTo(store: *Store, reply: *Writer, key: []const u8, by: i64) !void {
++    const now = if (store.get(key)) |v| integer(v) orelse return resp.err(reply, "ERR value is not an integer or out of range") else 0;
++    const sum, const overflow = @addWithOverflow(now, by);
++    if (overflow == 1) return resp.err(reply, "ERR increment or decrement would overflow");
++    var text: [20]u8 = undefined;
++    try store.set(key, std.fmt.bufPrint(&text, "{d}", .{sum}) catch unreachable);
++    try resp.int(reply, sum);
++}
++
++/// A whole number written the one way Redis writes it: no `+`, no leading zeros, no `-0`. Null for anything else.
++fn integer(text: []const u8) ?i64 {
++    if (text.len == 0 or text.len > 20 or text[0] == '+') return null;
++    const digits = if (text[0] == '-') text[1..] else text;
++    if (digits.len == 0 or (digits[0] == '0' and (digits.len > 1 or text[0] == '-'))) return null;
++    return std.fmt.parseInt(i64, text, 10) catch null;
++}
++
++fn keys(store: *Store, reply: *Writer, args: Args) !void {
++    var found: std.ArrayList([]const u8) = .empty;
++    defer found.deinit(store.gpa);
++    var all = store.map.keyIterator();
++    while (all.next()) |key| if (matches(args[1], key.*)) try found.append(store.gpa, key.*);
++    try resp.array(reply, found.items.len);
++    for (found.items) |key| try resp.bulk(reply, key);
++}
++
++/// A glob pattern, as KEYS takes it: `*` matches any run of bytes, `?` any one byte, anything else itself.
++fn matches(pattern: []const u8, text: []const u8) bool {
++    if (pattern.len == 0) return text.len == 0;
++    return switch (pattern[0]) {
++        '*' => matches(pattern[1..], text) or (text.len > 0 and matches(pattern, text[1..])),
++        '?' => text.len > 0 and matches(pattern[1..], text[1..]),
++        else => text.len > 0 and text[0] == pattern[0] and matches(pattern[1..], text[1..]),
++    };
++}
++
++/// Runs `line` (an inline command) and returns the reply, for the tests.
++fn ask(store: *Store, reply: *Writer.Allocating, line: []const u8) ![]const u8 {
++    reply.clearRetainingCapacity();
++    var words: std.ArrayList([]const u8) = .empty;
++    defer words.deinit(std.testing.allocator);
++    var it = std.mem.tokenizeScalar(u8, line, ' ');
++    while (it.next()) |w| try words.append(std.testing.allocator, w);
++    try run(std.testing.io, store, &reply.writer, words.items);
++    return reply.written();
++}
++
++test "replies, byte for byte, as Redis 6.2 gave them" {
++    var store: Store = .{ .gpa = std.testing.allocator };
++    defer store.deinit();
++    var r: Writer.Allocating = .init(std.testing.allocator);
++    defer r.deinit();
++    const cases = [_]struct { []const u8, []const u8 }{
++        .{ "SET n 01", "+OK\r\n" },                                .{ "INCR n", "-ERR value is not an integer or out of range\r\n" },
++        .{ "SET n +5", "+OK\r\n" },                                .{ "INCR n", "-ERR value is not an integer or out of range\r\n" },
++        .{ "SET n -0", "+OK\r\n" },                                .{ "INCR n", "-ERR value is not an integer or out of range\r\n" },
++        .{ "SET n 9223372036854775807", "+OK\r\n" },               .{ "INCR n", "-ERR increment or decrement would overflow\r\n" },
++        .{ "SET n -9223372036854775808", "+OK\r\n" },              .{ "DECR n", "-ERR increment or decrement would overflow\r\n" },
++        .{ "SET n 5", "+OK\r\n" },                                 .{ "INCRBY n abc", "-ERR value is not an integer or out of range\r\n" },
++        .{ "INCRBY n 01", "-ERR value is not an integer or out of range\r\n" }, .{ "INCRBY n -3", ":2\r\n" },
++        .{ "INCR nope", ":1\r\n" },                                .{ "GET nope", "$1\r\n1\r\n" },
++        .{ "SET a 1 2", "-ERR syntax error\r\n" },                 .{ "SET a", "-ERR wrong number of arguments for 'set' command\r\n" },
++        .{ "DEL", "-ERR wrong number of arguments for 'del' command\r\n" }, .{ "DEL a a b", ":0\r\n" },
++        .{ "SET a 1", "+OK\r\n" },                                 .{ "EXISTS a a b", ":2\r\n" },
++        .{ "MGET a b", "*2\r\n$1\r\n1\r\n$-1\r\n" },               .{ "MGET", "-ERR wrong number of arguments for 'mget' command\r\n" },
++        .{ "GET a b", "-ERR wrong number of arguments for 'get' command\r\n" },
++        .{ "set A 1", "+OK\r\n" },                                 .{ "get a", "$1\r\n1\r\n" },
++        .{ "FOO bar", "-ERR unknown command `FOO`, with args beginning with: `bar`, \r\n" },
++    };
++    for (cases) |c| try std.testing.expectEqualStrings(c[1], try ask(&store, &r, c[0]));
++}
++
++test "KEYS matches globs, as Redis did" {
++    var store: Store = .{ .gpa = std.testing.allocator };
++    defer store.deinit();
++    for ([_][]const u8{ "n", "nope", "a" }) |k| try store.set(k, "1");
++    try std.testing.expect(matches("n*", "nope") and matches("n*", "n") and !matches("n*", "a"));
++    try std.testing.expect(matches("?", "a") and !matches("?", "nope"));
++    try std.testing.expect(matches("*o*e", "nope") and !matches("*o*x", "nope"));
++    var r: Writer.Allocating = .init(std.testing.allocator);
++    defer r.deinit();
++    try std.testing.expect(std.mem.startsWith(u8, try ask(&store, &r, "KEYS *"), "*3\r\n"));
++    try std.testing.expect(std.mem.startsWith(u8, try ask(&store, &r, "KEYS n*"), "*2\r\n"));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -6,6 +6,8 @@
+ const std = @import("std");
+ const net = std.Io.net;
+ const resp = @import("resp.zig");
++const commands = @import("commands.zig");
++const Store = @import("store.zig").Store;
+ 
+ const usage =
+     \\usage: zedis --port <port>
+@@ -28,24 +30,26 @@ pub fn main(init: std.process.Init) !void {
+     defer server.deinit(io);
+     try log.print("zedis listening on 127.0.0.1:{d}\n", .{port});
+     try log.flush();
+-    try serve(io, init.gpa, &server);
++    var store: Store = .{ .gpa = init.gpa };
++    defer store.deinit();
++    try serve(io, init.gpa, &server, &store);
+ }
+ 
+ /// Accepts clients until cancelled, each served by a task of its own.
+-fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server) !void {
++fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, store: *Store) !void {
+     var clients: std.Io.Group = .init;
+     defer clients.cancel(io);
+     while (true) {
+         const stream = try server.accept(io);
+-        clients.concurrent(io, serveClient, .{ io, gpa, stream }) catch stream.close(io);
++        clients.concurrent(io, serveClient, .{ io, gpa, stream, store }) catch stream.close(io);
+     }
+ }
+ 
+ /// One client, from connecting to leaving: read a command, answer it, again. Errors end this connection only.
+-fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream) void {
++fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream, store: *Store) void {
+     defer stream.close(io);
+     var read_buf: [64 * 1024]u8 = undefined; // also the longest inline command, as in Redis
+     var write_buf: [16 * 1024]u8 = undefined;
+@@ -55,6 +59,8 @@ fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream) void {
+     var parser: resp.Parser = .{ .in = &reader.interface };
+     var arena: std.heap.ArenaAllocator = .init(gpa); // one command's arguments, freed before the next
+     defer arena.deinit();
++    var reply: std.Io.Writer.Allocating = .init(gpa); // one command's reply, built while the store is locked
++    defer reply.deinit();
+     while (true) {
+         _ = arena.reset(.retain_capacity);
+         const args = parser.next(arena.allocator()) catch |err| {
+@@ -62,36 +68,18 @@ fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream) void {
+             out.flush() catch {};
+             return; // a protocol error closes the connection, as in Redis; anything else, it's already broken
+         } orelse return;
+-        run(out, args) catch return;
++        reply.clearRetainingCapacity();
++        commands.run(io, store, &reply.writer, args) catch return;
++        out.writeAll(reply.written()) catch return; // the store is unlocked again: a slow client only waits for itself
+         out.flush() catch return;
+     }
+ }
+ 
+-/// Answers one command. Names are matched without regard to case: `ping`, `PING` and `Ping` are one command.
+-fn run(out: *std.Io.Writer, args: []const []const u8) !void {
+-    const name = args[0];
+-    if (std.ascii.eqlIgnoreCase(name, "PING")) {
+-        if (args.len > 2) return wrongArgs(out, "ping");
+-        return if (args.len == 2) resp.bulk(out, args[1]) else resp.simple(out, "PONG");
+-    }
+-    if (std.ascii.eqlIgnoreCase(name, "ECHO")) {
+-        if (args.len != 2) return wrongArgs(out, "echo");
+-        return resp.bulk(out, args[1]);
+-    }
+-    try out.print("-ERR unknown command `{s}`, with args beginning with: ", .{name});
+-    for (args[1..]) |arg| try out.print("`{s}`, ", .{arg});
+-    try out.writeAll("\r\n");
+-}
+-
+-fn wrongArgs(out: *std.Io.Writer, command: []const u8) !void {
+-    try out.print("-ERR wrong number of arguments for '{s}' command\r\n", .{command});
+-}
+-
+ test {
+     _ = resp;
++    _ = commands;
++    _ = @import("store.zig");
+ }
+ 
+ /// A client for the tests: sends raw bytes, reads raw replies (CI has no redis-cli).
+@@ -117,11 +105,13 @@ const TestClient = struct {
+     }
+ };
+ 
+-test "redis-cli's bytes over a real connection, and two clients at once" {
++test "over real connections: two clients see each other's writes; a protocol error closes only its own" {
+     const io = std.testing.io;
+     var server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
+     defer server.deinit(io);
+-    var serving = try io.concurrent(serve, .{ io, std.testing.allocator, &server });
++    var store: Store = .{ .gpa = std.testing.allocator };
++    defer store.deinit();
++    var serving = try io.concurrent(serve, .{ io, std.testing.allocator, &server, &store });
+     defer serving.cancel(io) catch {};
+     const port = server.socket.address.getPort();
+     var a: TestClient = .{ .stream = undefined };
+@@ -130,11 +120,11 @@ test "redis-cli's bytes over a real connection, and two clients at once" {
+     var b: TestClient = .{ .stream = undefined };
+     try b.connect(port);
+     defer b.stream.close(io);
+-    try b.ask("*1\r\n$4\r\nPING\r\n", "+PONG\r\n");
+-    try a.ask("*2\r\n$4\r\nping\r\n$2\r\nhi\r\n", "$2\r\nhi\r\n");
+-    try a.ask("ECHO\r\n", "-ERR wrong number of arguments for 'echo' command\r\n");
+-    try a.ask("*2\r\n$3\r\nFOO\r\n$3\r\nbar\r\n", "-ERR unknown command `FOO`, with args beginning with: `bar`, \r\n");
++    try a.ask("*3\r\n$3\r\nSET\r\n$6\r\ncolour\r\n$4\r\nblue\r\n", "+OK\r\n");
++    try b.ask("*2\r\n$3\r\nGET\r\n$6\r\ncolour\r\n", "$4\r\nblue\r\n");
++    try b.ask("INCR visits\r\n", ":1\r\n");
++    try a.ask("INCR visits\r\n", ":2\r\n");
+     try b.ask("*1\r\n$-5\r\n", "-ERR Protocol error: invalid bulk length\r\n");
+-    try std.testing.expectError(error.EndOfStream, b.r.interface.takeByte()); // and b's connection was closed
+-    try a.ask("PING\r\n", "+PONG\r\n"); // a is fine
++    try std.testing.expectError(error.EndOfStream, b.r.interface.takeByte());
++    try a.ask("GET visits\r\n", "$1\r\n2\r\n");
+ }
+diff --git src/store.zig src/store.zig
+new file mode 100644
+--- /dev/null
++++ src/store.zig
+@@ -0,0 +1,66 @@
++//! The data: every key and its value, in memory, shared by every client.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++
++pub const Store = struct {
++    gpa: Allocator,
++    /// Held for each whole command, so a command is never half done when another starts: INCR can't lose a count.
++    mutex: std.Io.Mutex = .init,
++    /// Keys and values both owned by the store (copies of what the client sent).
++    map: std.StringHashMapUnmanaged([]u8) = .empty,
++
++    pub fn deinit(s: *Store) void {
++        var entries = s.map.iterator();
++        while (entries.next()) |e| {
++            s.gpa.free(e.key_ptr.*);
++            s.gpa.free(e.value_ptr.*);
++        }
++        s.map.deinit(s.gpa);
++    }
++
++    pub fn get(s: *const Store, key: []const u8) ?[]const u8 {
++        return s.map.get(key);
++    }
++
++    /// Sets `key` to a copy of `value`, replacing (and freeing) any value it had.
++    pub fn set(s: *Store, key: []const u8, value: []const u8) !void {
++        const copy = try s.gpa.dupe(u8, value);
++        errdefer s.gpa.free(copy);
++        const entry = try s.map.getOrPut(s.gpa, key);
++        if (entry.found_existing) {
++            s.gpa.free(entry.value_ptr.*);
++        } else {
++            entry.key_ptr.* = s.gpa.dupe(u8, key) catch |e| {
++                s.map.removeByPtr(entry.key_ptr);
++                return e;
++            };
++        }
++        entry.value_ptr.* = copy;
++    }
++
++    /// Removes `key`; whether it was there.
++    pub fn remove(s: *Store, key: []const u8) bool {
++        const gone = s.map.fetchRemove(key) orelse return false;
++        s.gpa.free(gone.key);
++        s.gpa.free(gone.value);
++        return true;
++    }
++};
++
++test "set copies, replaces and frees; remove frees" {
++    var s: Store = .{ .gpa = std.testing.allocator };
++    defer s.deinit();
++    var value = "blue".*;
++    try s.set("colour", &value);
++    value[0] = 'g'; // the store has its own copy
++    try std.testing.expectEqualStrings("blue", s.get("colour").?);
++    try s.set("colour", "green");
++    try std.testing.expectEqualStrings("green", s.get("colour").?);
++    try std.testing.expect(s.remove("colour"));
++    try std.testing.expect(!s.remove("colour"));
++}
