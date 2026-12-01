@@ -1,0 +1,223 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -71,7 +71,6 @@ fn addPrograms(
+     generated: std.Build.LazyPath,
+     bars: *std.Build.Module,
+ ) Programs {
+     // The rules now include some C: src/c/pace.c is compiled into the sim module, linked against the C library
+     // (snprintf), and its header is translated into Zig, as a module named "c".
+     const sim = b.createModule(.{
+@@ -81,9 +80,19 @@ fn addPrograms(
+         .link_libc = true,
+     });
+     sim.addCSourceFile(.{ .file = b.path("src/c/pace.c"), .flags = &.{ "-std=c99", "-Wall", "-Wextra" } });
+-    const pace_h = b.addTranslateC(.{ .root_source_file = b.path("src/c/pace.h"), .target = target, .optimize = optimize });
+-    sim.addImport("c", pace_h.createModule());
++    // SQLite: a package with no build.zig, only C files. Its sqlite3.c is compiled into the same module, with a
++    // few of SQLite's own options to leave out what the game doesn't use.
++    const sqlite = b.dependency("sqlite", .{});
++    sim.addCSourceFile(.{
++        .file = sqlite.path("sqlite3.c"),
++        .flags = &.{ "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_DQS=0" },
++    });
++    // Both headers, translated together (src/c/c.h includes them), as the module "c".
++    const c_h = b.addTranslateC(.{ .root_source_file = b.path("src/c/c.h"), .target = target, .optimize = optimize });
++    c_h.addIncludePath(sqlite.path(""));
++    sim.addImport("c", c_h.createModule());
+     const game = b.createModule(.{
+         .root_source_file = b.path("src/main.zig"),
+         .target = target,
+diff --git build.zig.zon build.zig.zon
+--- build.zig.zon
++++ build.zig.zon
+@@ -8,6 +8,10 @@
+     // instead (`zig fetch --save <url>` adds both).
+     .dependencies = .{
+         .bars = .{ .path = "packages/bars" },
++        .sqlite = .{
++            .url = "https://sqlite.org/2026/sqlite-amalgamation-3540100.zip",
++            .hash = "N-V-__8AAETTsABEodUZZFAyfdAm9hEyqBXuLw9pRSO0vFh9",
++        },
+     },
+     .fingerprint = 0x6ad1f969430a8a84,
+diff --git src/c/c.h src/c/c.h
+new file mode 100644
+--- /dev/null
++++ src/c/c.h
+@@ -0,0 +1,3 @@
++/* Every C header the game uses, translated into Zig together as one module, "c". */
++#include "pace.h"
++#include "sqlite3.h"
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -4,6 +4,7 @@ const std = @import("std");
+ const build_options = @import("build_options");
+ const paceKmh = @import("sim").pace.paceKmh;
+ const formatPace = @import("sim").pace.formatPace;
++const results = @import("sim").results;
+ const builtin_courses = @import("builtin_courses"); // generated while building, from the courses folder
+ const courseFromFile = @import("sim").course_files.courseFromFile;
+ 
+@@ -163,6 +164,15 @@ pub fn main(init: std.process.Init) !void {
+         break :blk &.{};
+     };
+     try bests.appendSlice(init.arena.allocator(), loaded_bests);
++    // Every race's result, in an SQLite database next to the game. Without it the game still plays.
++    const db: ?*results.Db = results.open("tour.db") catch |e| blk: {
++        try err.print("note: the results database can't be opened ({s}); results won't be kept\n", .{@errorName(e)});
++        try err.flush();
++        break :blk null;
++    };
++    defer if (db) |d| results.close(d);
+ 
+     // A third course, planned on the map: the shortest route from the start to the finish.
+     var map = try CourseMap.init(gpa, &map_roads);
+@@ -257,6 +267,12 @@ pub fn main(init: std.process.Init) !void {
+         };
+         if (try playRace(gpa, out, &standings, plan, you_index, live, seed +% race_no)) |finish| {
+             defer gpa.free(finish.rider);
++            if (db) |d| results.add(d, .{ .race = races_done + 1, .course = plan.name, .rider = finish.rider, .time_s = finish.time_s }) catch |e| {
++                try err.print("note: the result wasn't saved ({s})\n", .{@errorName(e)});
++                try err.flush();
++            };
+             const record: best_times.Best = .{ .course = plan.name, .rider = try arena.dupe(u8, finish.rider), .time_s = finish.time_s };
+             if (try best_times.offer(arena, &bests, record)) {
+                 try out.print("a new best on {s}!\n", .{plan.name});
+@@ -519,11 +535,9 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     // An optional has to be unwrapped before it's used. `orelse` gives a value to use when there's none...
+     if (race.winner) |w| {
+         try out.print("winner: {c} ({s})\n", .{ w, race.riderNamed(w).?.full_name });
+         var pace_buf: [32]u8 = undefined;
+         const pace = paceKmh(race.course.distance_m, race.clock_s);
+         try out.print("average: {s}\n", .{try formatPace(&pace_buf, pace)});
+     } else {
+         try out.print("winner: ?\n", .{});
+     }
+diff --git src/sim/pace.zig src/sim/pace.zig
+--- src/sim/pace.zig
++++ src/sim/pace.zig
+@@ -3,7 +3,6 @@
+ const std = @import("std");
+ const c = @import("c"); // src/c/pace.h, translated into Zig by the build
+ 
+ /// Average speed in km/h. C's `double` is Zig's `f64` and `unsigned` is `c_uint`: the translated header says so.
+ pub fn paceKmh(metres: f64, seconds: u32) f64 {
+     return c.pace_kmh(metres, seconds);
+@@ -16,9 +15,7 @@ pub fn formatPace(buf: []u8, kmh: f64) error{NoSpaceLeft}![]const u8 {
+     if (needed < 0 or needed >= buf.len) return error.NoSpaceLeft;
+     return buf[0..@intCast(needed)];
+ }
+ 
+ test "pace in km/h: 12.5 km in 21:10 is about 35.4 km/h, and no time is no pace" {
+     try std.testing.expectApproxEqAbs(@as(f64, 35.43), paceKmh(12_500, 1270), 0.01);
+     try std.testing.expectEqual(@as(f64, 0), paceKmh(12_500, 0));
+@@ -30,4 +27,3 @@ test "a pace as text, and a buffer too small for it" {
+     var small: [4]u8 = undefined;
+     try std.testing.expectError(error.NoSpaceLeft, formatPace(&small, 35.43));
+ }
+diff --git src/sim/results.zig src/sim/results.zig
+new file mode 100644
+--- /dev/null
++++ src/sim/results.zig
+@@ -0,0 +1,90 @@
++//! Race results in an SQLite database: every C call to SQLite in the game is in this file.
++
++const std = @import("std");
++const c = @import("c");
++
++/// SQLite's database handle, under a name the rest of the game can use without importing C.
++pub const Db = c.sqlite3;
++
++/// One race's winner and time.
++pub const Result = struct { race: u32, course: []const u8, rider: []const u8, time_s: u32 };
++
++/// Opens (or creates) the results database at `path` (":memory:" for one that lives only in memory) and makes sure
++/// its table exists. Close it with `close`.
++pub fn open(path: [:0]const u8) !*c.sqlite3 {
++    var db: ?*c.sqlite3 = null;
++    const flags = c.SQLITE_OPEN_READWRITE | c.SQLITE_OPEN_CREATE;
++    if (c.sqlite3_open_v2(path.ptr, &db, flags, null) != c.SQLITE_OK) {
++        _ = c.sqlite3_close(db); // SQLite hands back a handle even when opening fails; it still has to be closed
++        return error.CantOpen;
++    }
++    errdefer _ = c.sqlite3_close(db);
++    const schema =
++        \\create table if not exists results (
++        \\  race integer not null, course text not null, rider text not null, time_s integer not null
++        \\)
++    ;
++    if (c.sqlite3_exec(db, schema, null, null, null) != c.SQLITE_OK) return error.CantOpen;
++    return db.?;
++}
++
++pub fn close(db: *c.sqlite3) void {
++    _ = c.sqlite3_close(db);
++}
++
++/// Adds one result. The values are *bound* to the `?` placeholders, never pasted into the SQL text.
++pub fn add(db: *c.sqlite3, result: Result) !void {
++    var stmt: ?*c.sqlite3_stmt = null;
++    const sql = "insert into results (race, course, rider, time_s) values (?, ?, ?, ?)";
++    if (c.sqlite3_prepare_v2(db, sql, -1, &stmt, null) != c.SQLITE_OK) return error.Sql;
++    defer _ = c.sqlite3_finalize(stmt); // every prepared statement is finalized, on every path
++    _ = c.sqlite3_bind_int64(stmt, 1, result.race);
++    _ = c.sqlite3_bind_text(stmt, 2, result.course.ptr, @intCast(result.course.len), static);
++    _ = c.sqlite3_bind_text(stmt, 3, result.rider.ptr, @intCast(result.rider.len), static);
++    _ = c.sqlite3_bind_int64(stmt, 4, result.time_s);
++    if (c.sqlite3_step(stmt) != c.SQLITE_DONE) return error.Sql;
++}
++
++/// SQLITE_STATIC (null): "this text stays put until the statement is done, don't copy it". True here: the statement
++/// is stepped and finalized before `add` returns, while `result`'s slices are still alive. (SQLITE_TRANSIENT, "copy
++/// it", is -1 cast to a function pointer: an address arm64 Zig refuses, as it isn't aligned.)
++const static: c.sqlite3_destructor_type = null;
++
++/// How many results there are.
++pub fn count(db: *c.sqlite3) !i64 {
++    var stmt: ?*c.sqlite3_stmt = null;
++    if (c.sqlite3_prepare_v2(db, "select count(*) from results", -1, &stmt, null) != c.SQLITE_OK) return error.Sql;
++    defer _ = c.sqlite3_finalize(stmt);
++    if (c.sqlite3_step(stmt) != c.SQLITE_ROW) return error.Sql;
++    return c.sqlite3_column_int64(stmt, 0);
++}
++
++test "a result goes in, and comes back out" {
++    const db = try open(":memory:");
++    defer close(db);
++    try add(db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
++    try add(db, .{ .race = 2, .course = "Linker Loop", .rider = "Buffer", .time_s = 1300 });
++    try std.testing.expectEqual(@as(i64, 2), try count(db));
++}
++
++test "opening something that isn't a database file is an error, not a crash" {
++    try std.testing.expectError(error.CantOpen, open("/no/such/folder/tour.db"));
++}
++test "a file that isn't a database is refused when opened" {
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tour.db", .data = "this is not a database, just some text that is long enough" });
++    var buf: [256]u8 = undefined;
++    const path = try std.mem.printSentinel(&buf, ".zig-cache/tmp/{s}/tour.db", .{tmp.sub_path}, 0);
++    try std.testing.expectError(error.CantOpen, open(path));
++}
+diff --git src/sim/root.zig src/sim/root.zig
+--- src/sim/root.zig
++++ src/sim/root.zig
+@@ -6,6 +6,7 @@ pub const race = @import("race.zig");
+ pub const field = @import("field.zig");
+ pub const map = @import("map.zig");
+ pub const pace = @import("pace.zig");
++pub const results = @import("results.zig");
+ pub const season = @import("season.zig");
+ pub const text = @import("text.zig");
+ pub const sim = @import("sim.zig");
+@@ -20,6 +21,7 @@ test {
+     _ = field;
+     _ = map;
+     _ = pace;
++    _ = results;
+     _ = season;
+     _ = text;
+     _ = sim;

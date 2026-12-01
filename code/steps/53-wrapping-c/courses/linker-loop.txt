@@ -1,0 +1,5 @@
+# Linker Loop: flat, with one short rise in the middle
+name "Linker Loop"
+flat 5 km
+climb 1 km 4%
+flat 6 km

@@ -1,0 +1,185 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -16,10 +16,8 @@ pub fn build(b: *std.Build) void {
+     const generated = run_gen.addOutputFileArg("builtin_courses.zig");
+     for (courseFiles(b)) |name| run_gen.addFileArg(b.path(b.fmt("courses/{s}", .{name})));
+ 
+     // A dependency, named in build.zig.zon: its build.zig runs with these options, and offers the "bars" module.
+     const bars = b.dependency("bars", .{ .target = target, .optimize = optimize }).module("bars");
+ 
+     const programs = addPrograms(b, target, optimize, options, generated, bars);
+     b.installArtifact(programs.tour);
+@@ -43,7 +41,6 @@ pub fn build(b: *std.Build) void {
+     check.dependOn(&programs.tour.step);
+     check.dependOn(&programs.stats.step);
+ 
+     // `zig build release`: the game for three systems, from whichever one you're on, each in zig-out/release/<name>.
+     const release = b.step("release", "Build the game for Linux, Windows and macOS");
+     const systems = [_]struct { name: []const u8, query: std.Target.Query }{
+@@ -60,10 +57,8 @@ pub fn build(b: *std.Build) void {
+         });
+         release.dependOn(&install.step);
+     }
+ }
+ 
+ const Programs = struct { sim: *std.Build.Module, tour: *std.Build.Step.Compile, stats: *std.Build.Step.Compile };
+ 
+ /// The rules module and the two programs, for one target and optimize mode: a function, so the release step can
+@@ -76,7 +71,19 @@ fn addPrograms(
+     generated: std.Build.LazyPath,
+     bars: *std.Build.Module,
+ ) Programs {
+-    const sim = b.createModule(.{ .root_source_file = b.path("src/sim/root.zig"), .target = target, .optimize = optimize });
++    // The rules now include some C: src/c/pace.c is compiled into the sim module, linked against the C library
++    // (snprintf), and its header is translated into Zig, as a module named "c".
++    const sim = b.createModule(.{
++        .root_source_file = b.path("src/sim/root.zig"),
++        .target = target,
++        .optimize = optimize,
++        .link_libc = true,
++    });
++    sim.addCSourceFile(.{ .file = b.path("src/c/pace.c"), .flags = &.{ "-std=c99", "-Wall", "-Wextra" } });
++    const pace_h = b.addTranslateC(.{ .root_source_file = b.path("src/c/pace.h"), .target = target, .optimize = optimize });
++    sim.addImport("c", pace_h.createModule());
+     const game = b.createModule(.{
+         .root_source_file = b.path("src/main.zig"),
+         .target = target,
+@@ -97,7 +104,6 @@ fn addPrograms(
+         .stats = b.addExecutable(.{ .name = "stats", .root_module = stats }),
+     };
+ }
+ 
+ /// The names of the .txt files in the courses folder, sorted. Zig caches what build() decided, so it's told that the
+ /// decision depends on the folder: a course file added, removed or renamed runs build() again.
+diff --git src/c/pace.c src/c/pace.c
+new file mode 100644
+--- /dev/null
++++ src/c/pace.c
+@@ -0,0 +1,11 @@
++#include <stdio.h>
++#include "pace.h"
++
++double pace_kmh(double metres, unsigned seconds) {
++    if (seconds == 0) return 0;
++    return metres / 1000.0 / (seconds / 3600.0);
++}
++
++int format_pace(char *buf, size_t len, double kmh) {
++    return snprintf(buf, len, "%.1f km/h", kmh);
++}
+diff --git src/c/pace.h src/c/pace.h
+new file mode 100644
+--- /dev/null
++++ src/c/pace.h
+@@ -0,0 +1,14 @@
++/* A rider's pace, worked out in C: the game's first C code. */
++#ifndef PACE_H
++#define PACE_H
++
++#include <stddef.h>
++
++/* Average speed in km/h for `metres` ridden in `seconds`. 0 when no time has passed. */
++double pace_kmh(double metres, unsigned seconds);
++
++/* Writes "34.2 km/h" into buf (at most len bytes, with a 0 at the end). Returns the length the whole text needs, not
++   counting the 0: if that's len or more, the text was cut short. */
++int format_pace(char *buf, size_t len, double kmh);
++
++#endif
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -2,6 +2,8 @@
+ 
+ const std = @import("std");
+ const build_options = @import("build_options");
++const paceKmh = @import("sim").pace.paceKmh;
++const formatPace = @import("sim").pace.formatPace;
+ const builtin_courses = @import("builtin_courses"); // generated while building, from the courses folder
+ const courseFromFile = @import("sim").course_files.courseFromFile;
+ 
+@@ -517,6 +519,11 @@ fn playRace(gpa: std.mem.Allocator, out: *std.Io.Writer, standings: *Standings,
+     // An optional has to be unwrapped before it's used. `orelse` gives a value to use when there's none...
+     if (race.winner) |w| {
+         try out.print("winner: {c} ({s})\n", .{ w, race.riderNamed(w).?.full_name });
++        var pace_buf: [32]u8 = undefined;
++        const pace = paceKmh(race.course.distance_m, race.clock_s);
++        try out.print("average: {s}\n", .{try formatPace(&pace_buf, pace)});
+     } else {
+         try out.print("winner: ?\n", .{});
+     }
+diff --git src/sim/pace.zig src/sim/pace.zig
+new file mode 100644
+--- /dev/null
++++ src/sim/pace.zig
+@@ -0,0 +1,33 @@
++//! The pace functions from src/c/pace.c, called from Zig, behind a Zig-shaped API.
++
++const std = @import("std");
++const c = @import("c"); // src/c/pace.h, translated into Zig by the build
++
++/// Average speed in km/h. C's `double` is Zig's `f64` and `unsigned` is `c_uint`: the translated header says so.
++pub fn paceKmh(metres: f64, seconds: u32) f64 {
++    return c.pace_kmh(metres, seconds);
++}
++
++/// The pace as text, in `buf`. C writes a 0-terminated string and returns the length it needed; a length that
++/// doesn't fit means the text was cut short, which in Zig is an error rather than a quietly wrong answer.
++pub fn formatPace(buf: []u8, kmh: f64) error{NoSpaceLeft}![]const u8 {
++    const needed = c.format_pace(buf.ptr, buf.len, kmh);
++    if (needed < 0 or needed >= buf.len) return error.NoSpaceLeft;
++    return buf[0..@intCast(needed)];
++}
++
++test "pace in km/h: 12.5 km in 21:10 is about 35.4 km/h, and no time is no pace" {
++    try std.testing.expectApproxEqAbs(@as(f64, 35.43), paceKmh(12_500, 1270), 0.01);
++    try std.testing.expectEqual(@as(f64, 0), paceKmh(12_500, 0));
++}
++
++test "a pace as text, and a buffer too small for it" {
++    var buf: [16]u8 = undefined;
++    try std.testing.expectEqualStrings("35.4 km/h", try formatPace(&buf, 35.43));
++    var small: [4]u8 = undefined;
++    try std.testing.expectError(error.NoSpaceLeft, formatPace(&small, 35.43));
++}
+diff --git src/sim/root.zig src/sim/root.zig
+--- src/sim/root.zig
++++ src/sim/root.zig
+@@ -5,6 +5,7 @@ pub const course = @import("course.zig");
+ pub const race = @import("race.zig");
+ pub const field = @import("field.zig");
+ pub const map = @import("map.zig");
++pub const pace = @import("pace.zig");
+ pub const season = @import("season.zig");
+ pub const text = @import("text.zig");
+ pub const sim = @import("sim.zig");
+@@ -18,6 +19,7 @@ test {
+     _ = race;
+     _ = field;
+     _ = map;
++    _ = pace;
+     _ = season;
+     _ = text;
+     _ = sim;
+diff --git packages/bars/src/bars.zig packages/bars/src/bars.zig
+--- packages/bars/src/bars.zig
++++ packages/bars/src/bars.zig
+@@ -2,16 +2,13 @@
+ 
+ const std = @import("std");
+ 
+ /// A bar for `value`, out of `max`: `width` characters when `value` is `max`, rounded down.
+ pub fn bar(w: *std.Io.Writer, value: u32, max: u32, width: u32) !void {
+     if (max == 0) return;
+     const length = @as(u64, value) * width / max; // u64: value * width can overflow a u32
+     try w.splatByteAll('#', length);
+ }
+ 
+ test "the biggest value fills the width, the others are scaled to it" {
+     var buf: [64]u8 = undefined;
+     var w: std.Io.Writer = .fixed(&buf);
+@@ -29,4 +26,3 @@ test "a value of zero, or a maximum of zero, draws nothing" {
+     try bar(&w, 5, 0, 10);
+     try std.testing.expectEqualStrings("", w.buffered());
+ }

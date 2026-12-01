@@ -1,0 +1,9 @@
+Tour: a cycling race in your terminal.
+
+  zig build run                 play a season
+  zig build run -- --help       this help
+  zig build run -Dseed=42       every season with seed 42, to replay it
+  zig build stats -- 500        simulate 500 races and count the wins
+
+Courses are the .txt files in the courses folder: write your own (see compile-pass.txt).
+Your season is saved in save.json, the best times in best.bin.
