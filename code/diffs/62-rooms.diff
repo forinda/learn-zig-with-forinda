@@ -1,0 +1,479 @@
+diff --git src/board/events.zig src/board/events.zig
+--- src/board/events.zig
++++ src/board/events.zig
+@@ -7,6 +7,7 @@ const std = @import("std");
+ const results = @import("sim").results;
+ const Socket = @import("sio/socket.zig").Socket;
+ const Shared = @import("main.zig").Shared;
++const races = @import("races.zig");
+ 
+ pub const Events = struct {
+@@ -18,6 +19,24 @@ pub const Events = struct {
+         return results.winsPerRider(shared.db, socket.arena);
+     }
+ 
++    /// Watch the race from `seed`: join its room, `race:<seed>`, and get its `tick` and `finish` events. The first
++    /// viewer starts the race; later ones join it where it is.
++    pub fn watch(socket: *Socket, seed: u64) !Watching {
++        const shared = app(socket);
++        const room = try std.fmt.allocPrint(socket.arena, "race:{d}", .{seed});
++        if (try shared.hub.join(socket, room)) |id| { // this viewer made the room: start its race
++            const io = socket.conn.io;
++            const name = try shared.hub.gpa.dupe(u8, room); // the race's own copy: the arena goes when we return
++            shared.races_lock.lockUncancelable(io);
++            defer shared.races_lock.unlock(io);
++            shared.races.concurrent(io, races.run, .{ shared, name, id, seed }) catch |e| {
++                shared.hub.gpa.free(name);
++                return e;
++            };
++        }
++        return .{ .room = room, .seed = seed };
++    }
++
+     /// The five fastest wins on `course`.
+     pub fn top(socket: *Socket, course: []const u8) ![]const results.Time {
+         const shared = app(socket);
+@@ -26,9 +45,11 @@ pub const Events = struct {
+         return results.fastest(shared.db, socket.arena, course, 5);
+     }
+ };
++
++pub const Watching = struct { room: []const u8, seed: u64 };
+ 
+ /// The board's state, which every socket carries (not an event: not in Events).
+ fn app(socket: *Socket) *Shared {
+     return @ptrCast(@alignCast(socket.app.?));
+ }
+diff --git src/board/main.zig src/board/main.zig
+--- src/board/main.zig
++++ src/board/main.zig
+@@ -9,6 +9,7 @@ const protocol = @import("protocol.zig");
+ const web = @import("web.zig");
+ const ws = @import("ws.zig");
+ const engine = @import("sio/engine.zig");
++const Hub = @import("sio/hub.zig").Hub;
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+@@ -20,8 +21,10 @@ pub fn main(init: std.process.Init) !void {
+         try log.writeAll("usage: board [--port N] [--http-port N] [--db FILE]\n");
+         return log.flush();
+     };
+-    var shared: Shared = .{ .db = try results.open(options.db) };
++    var shared: Shared = .{ .db = try results.open(options.db), .hub = .init(init.gpa, io) };
+     defer results.close(&shared.db);
++    defer shared.hub.deinit();
++    defer shared.races.cancel(io); // first, on the way out: races use the hub
+ 
+     // Only this computer can connect (127.0.0.1): a server open to the network is a decision, not a default.
+     // Two sockets: the line protocol, and HTTP for browsers. Each has its own accept loop, the web one as a task of
+@@ -45,6 +48,10 @@ pub const Shared = struct {
+     tick: std.Io.Duration = .fromMilliseconds(100),
+     /// Engine.IO's heartbeat (the tests use a fast one).
+     engine: engine.Options = .{},
++    /// Socket.IO rooms, and the races running in them (one task each, in `races`).
++    hub: Hub,
++    races: std.Io.Group = .init,
++    races_lock: std.Io.Mutex = .init, // adding to `races` from many sockets' tasks: one at a time
+ };
+ 
+ /// Accepts clients until cancelled, each served by its own task in `clients`. Cancelling this cancels them all: the
+@@ -150,6 +157,7 @@ test {
+     _ = @import("sio/packet.zig");
+     _ = @import("sio/socket.zig");
+     _ = @import("events.zig");
++    _ = @import("sio/hub.zig");
+ }
+ 
+ /// A test client: connects, then sends lines and reads replies.
+@@ -197,6 +205,7 @@ const TestServer = struct {
+             .db = try results.open(":memory:"),
+             .tick = .fromMilliseconds(1),
+             .engine = .{ .ping_interval = .fromMilliseconds(50), .ping_timeout = .fromMilliseconds(100) },
++            .hub = .init(std.testing.allocator, io),
+         };
+         try results.add(t.shared.db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
+         t.server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
+@@ -210,6 +219,8 @@ const TestServer = struct {
+         t.web_serving.cancel(io) catch {};
+         t.server.deinit(io);
+         t.web_server.deinit(io);
++        t.shared.races.cancel(io);
++        t.shared.hub.deinit();
+         results.close(&t.shared.db);
+     }
+     fn connect(t: *TestServer, client: *TestClient) !void {
+@@ -425,3 +436,39 @@ test "Socket.IO: connect, then ask with an acknowledgement" {
+     try s.send("422[\"top\",\"Compile Pass\"]");
+     try std.testing.expectEqualStrings("432[[{\"rider\":\"Heap\",\"time_s\":1270}]]", try s.next(&buf));
+ }
++
++/// Connects a TestSocket to Socket.IO and asks to watch `seed`'s race; returns once the acknowledgement is in.
++fn watchRace(t: *TestServer, s: *TestSocket, buf: []u8) !void {
++    try s.open(t, "EIO=4&transport=websocket");
++    _ = try s.next(buf); // Engine.IO's open packet
++    try s.send("40");
++    _ = try s.next(buf); // connected
++    try s.send("421[\"watch\",7]");
++    while (true) { // ticks may come before the acknowledgement: the race is already running
++        const text = try s.next(buf);
++        if (std.mem.startsWith(u8, text, "431")) return std.testing.expectEqualStrings("431[{\"room\":\"race:7\",\"seed\":7}]", text);
++    }
++}
++
++test "rooms: two viewers of one race get the same ticks; when both have gone, the room is too" {
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    var first: TestSocket = undefined;
++    var second: TestSocket = undefined;
++    var buf1: [1024]u8 = undefined;
++    var buf2: [1024]u8 = undefined;
++    try watchRace(&t, &first, &buf1);
++    try watchRace(&t, &second, &buf2);
++    try std.testing.expectEqual(@as(usize, 1), t.shared.hub.roomCount()); // one race, two viewers
++    const tick = try second.next(&buf2); // the second viewer's first tick...
++    try std.testing.expect(std.mem.startsWith(u8, tick, "42[\"tick\",{\"clock\":"));
++    while (!std.mem.eql(u8, try first.next(&buf1), tick)) {} // ...the first, there from the start, got it too
++    first.stream.close(std.testing.io);
++    try std.testing.expect(std.mem.startsWith(u8, try second.next(&buf2), "42[\"tick\""));
++    second.stream.close(std.testing.io);
++    for (0..100) |_| { // the server notices both have gone, and the room goes with them
++        if (t.shared.hub.roomCount() == 0) break;
++        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
++    } else return error.RoomStillThere;
++}
+diff --git src/board/races.zig src/board/races.zig
+new file mode 100644
+--- /dev/null
++++ src/board/races.zig
+@@ -0,0 +1,38 @@
++//! A race run for a room: one task per room, broadcasting each second to everyone watching.
++
++const std = @import("std");
++const sim = @import("sim");
++const Shared = @import("main.zig").Shared;
++
++/// What a `tick` event carries: the race clock and where every rider is.
++const Tick = struct { clock: u32, riders: []const Position };
++const Position = struct { name: []const u8, m: u32 };
++
++/// Runs the race from `seed` in room `name` (whose id is `id`), a tick every `shared.tick`, until it finishes or
++/// everyone has left. `name` is this task's to free.
++pub fn run(shared: *Shared, name: []u8, id: u64, seed: u64) void {
++    defer shared.hub.gpa.free(name);
++    var field: [8]sim.race.Rider = undefined;
++    var race = sim.race.Race.init(&field, sim.course.compile_pass, &sim.race.field_speeds_mps, &sim.race.field_climb_mps);
++    var prng: std.Random.DefaultPrng = .init(seed);
++    race.applyForm(prng.random());
++    race.chance = prng.random();
++    for (race.riders) |*rider| rider.computer = true;
++    const room = shared.hub.toRoom(name, id);
++    var events: [16]sim.race.Event = undefined;
++    while (!race.done()) {
++        _ = race.step(&events);
++        var positions: [8]Position = undefined;
++        for (&positions, race.riders) |*p, rider| {
++            p.* = .{ .name = "ABCDEFGH"[rider.name - 'A' ..][0..1], .m = @intFromFloat(rider.position_m) };
++        }
++        const watched = room.emit("tick", .{Tick{ .clock = race.clock_s, .riders = &positions }}) catch false;
++        if (!watched) return; // the room has gone: everyone left, so the race stops
++        std.Io.sleep(shared.hub.io, shared.tick, .awake) catch return; // cancelled: the server is stopping
++    }
++    const winner: []const u8 = if (race.winner) |w| "ABCDEFGH"[w - 'A' ..][0..1] else "?";
++    _ = room.emit("finish", .{.{ .winner = winner, .clock = race.clock_s }}) catch {};
++    shared.hub.close(name, id); // the race is over; the next viewer of this seed starts it again
++}
+diff --git src/board/sio/hub.zig src/board/sio/hub.zig
+new file mode 100644
+--- /dev/null
++++ src/board/sio/hub.zig
+@@ -0,0 +1,192 @@
++//! Rooms: named groups of sockets, so one event can go to everyone in a room. A socket can be in many rooms.
++
++const std = @import("std");
++const engine = @import("engine.zig");
++const Socket = @import("socket.zig").Socket;
++
++pub const Hub = struct {
++    gpa: std.mem.Allocator,
++    io: std.Io,
++    /// One lock for every room. It's held while an event goes out to a room, so a socket can't leave (and its memory
++    /// go) in the middle of being sent to.
++    lock: std.Io.Mutex = .init,
++    rooms: std.StringHashMapUnmanaged(Room) = .empty,
++    next_id: u64 = 1,
++
++    pub const Room = struct {
++        id: u64, // a room made again under the same name is a different room
++        members: std.ArrayList(*Socket) = .empty,
++    };
++
++    pub fn init(gpa: std.mem.Allocator, io: std.Io) Hub {
++        return .{ .gpa = gpa, .io = io };
++    }
++
++    pub fn deinit(hub: *Hub) void {
++        var it = hub.rooms.iterator();
++        while (it.next()) |entry| {
++            hub.gpa.free(entry.key_ptr.*);
++            entry.value_ptr.members.deinit(hub.gpa);
++        }
++        hub.rooms.deinit(hub.gpa);
++    }
++
++    /// Puts `socket` in the room `name` (made if it isn't there). Returns the room's id if this made it.
++    pub fn join(hub: *Hub, socket: *Socket, name: []const u8) !?u64 {
++        hub.lock.lockUncancelable(hub.io);
++        defer hub.lock.unlock(hub.io);
++        const entry = try hub.rooms.getOrPut(hub.gpa, name);
++        const made = !entry.found_existing;
++        if (made) {
++            entry.key_ptr.* = hub.gpa.dupe(u8, name) catch |e| {
++                hub.rooms.removeByPtr(entry.key_ptr);
++                return e;
++            };
++            entry.value_ptr.* = .{ .id = hub.next_id };
++            hub.next_id += 1;
++        }
++        const room = entry.value_ptr;
++        for (room.members.items) |member| if (member == socket) return null; // already in
++        try room.members.append(hub.gpa, socket);
++        return if (made) room.id else null;
++    }
++
++    /// Takes `socket` out of every room it's in (it's disconnecting). Rooms left empty are removed.
++    pub fn leaveAll(hub: *Hub, socket: *Socket) void {
++        hub.lock.lockUncancelable(hub.io); // even when cancelled: the socket must be out before its memory goes
++        defer hub.lock.unlock(hub.io);
++        var it = hub.rooms.iterator();
++        while (it.next()) |entry| {
++            const members = &entry.value_ptr.members;
++            for (members.items, 0..) |member, i| if (member == socket) {
++                _ = members.swapRemove(i);
++                break;
++            };
++        }
++        // Then the empty rooms, one at a time: removing from a map while iterating over it isn't allowed.
++        while (true) {
++            var rooms = hub.rooms.iterator();
++            const empty = while (rooms.next()) |entry| {
++                if (entry.value_ptr.members.items.len == 0) break entry.key_ptr.*;
++            } else break;
++            hub.remove(empty);
++        }
++    }
++
++    /// Removes a room (the lock is held).
++    fn remove(hub: *Hub, name: []const u8) void {
++        const entry = hub.rooms.fetchRemove(name) orelse return;
++        var room = entry.value;
++        room.members.deinit(hub.gpa);
++        hub.gpa.free(entry.key);
++    }
++
++    /// Removes the room `name`, if it's still the room with `id` (a race closing the room it ran in).
++    pub fn close(hub: *Hub, name: []const u8, id: u64) void {
++        hub.lock.lockUncancelable(hub.io);
++        defer hub.lock.unlock(hub.io);
++        const room = hub.rooms.getPtr(name) orelse return;
++        if (room.id == id) hub.remove(name);
++    }
++
++    pub fn roomCount(hub: *Hub) usize {
++        hub.lock.lockUncancelable(hub.io);
++        defer hub.lock.unlock(hub.io);
++        return hub.rooms.count();
++    }
++
++    /// The room `name`, for `.emit(...)`: `hub.to("race:7").emit("tick", .{tick})`.
++    pub fn to(hub: *Hub, name: []const u8) Broadcast {
++        return .{ .hub = hub, .name = name, .id = null };
++    }
++
++    /// The same, but only while the room is still the one with this id (see `Broadcast.emit`).
++    pub fn toRoom(hub: *Hub, name: []const u8, id: u64) Broadcast {
++        return .{ .hub = hub, .name = name, .id = id };
++    }
++};
++
++pub const Broadcast = struct {
++    hub: *Hub,
++    name: []const u8,
++    id: ?u64,
++
++    /// Sends an event to everyone in the room: the text is made once, then sent to each. Returns false if there's no
++    /// such room (or it's no longer the room with `id`): nobody to send to.
++    pub fn emit(b: Broadcast, event: []const u8, args: anytype) !bool {
++        const text = try Socket.eventText(b.hub.gpa, event, args);
++        defer b.hub.gpa.free(text);
++        b.hub.lock.lockUncancelable(b.hub.io);
++        defer b.hub.lock.unlock(b.hub.io);
++        const room = b.hub.rooms.getPtr(b.name) orelse return false;
++        if (b.id) |id| if (room.id != id) return false;
++        for (room.members.items) |member| member.conn.send(.message, text) catch {}; // a broken one ends on its own
++        return true;
++    }
++};
++
++/// A socket whose frames go into a buffer (as in socket.zig's tests).
++const Capture = struct {
++    buf: [2048]u8 = undefined,
++    w: std.Io.Writer = undefined,
++    conn: engine.Conn = undefined,
++    socket: Socket = undefined,
++
++    fn init(c: *Capture) void {
++        c.w = .fixed(&c.buf);
++        c.conn = .{ .io = std.testing.io, .out = &c.w, .sid = @splat('s') };
++        c.socket = .{ .conn = &c.conn, .gpa = std.testing.allocator, .sid = @splat('x') };
++    }
++    fn count(c: *Capture, text: []const u8) usize {
++        return std.mem.count(u8, c.w.buffered(), text);
++    }
++};
++
++test "an event to a room reaches everyone in it, and only them" {
++    var hub: Hub = .init(std.testing.allocator, std.testing.io);
++    defer hub.deinit();
++    var a: Capture = .{};
++    var b: Capture = .{};
++    var c: Capture = .{};
++    inline for (.{ &a, &b, &c }) |x| x.init();
++    _ = try hub.join(&a.socket, "race:7");
++    _ = try hub.join(&b.socket, "race:7");
++    _ = try hub.join(&c.socket, "race:8");
++    _ = try hub.to("race:7").emit("tick", .{.{ .clock = 1 }});
++    try std.testing.expectEqual(@as(usize, 1), a.count("42[\"tick\",{\"clock\":1}]"));
++    try std.testing.expectEqual(@as(usize, 1), b.count("42[\"tick\",{\"clock\":1}]"));
++    try std.testing.expectEqual(@as(usize, 0), c.count("tick"));
++}
++
++test "leaving: no more events, and an empty room is gone" {
++    var hub: Hub = .init(std.testing.allocator, std.testing.io);
++    defer hub.deinit();
++    var a: Capture = .{};
++    var b: Capture = .{};
++    a.init();
++    b.init();
++    _ = try hub.join(&a.socket, "race:7");
++    _ = try hub.join(&b.socket, "race:7");
++    hub.leaveAll(&a.socket); // a disconnects
++    _ = try hub.to("race:7").emit("tick", .{2});
++    try std.testing.expectEqual(@as(usize, 0), a.count("tick"));
++    try std.testing.expectEqual(@as(usize, 1), b.count("tick"));
++    try std.testing.expectEqual(@as(usize, 1), hub.roomCount());
++    hub.leaveAll(&b.socket);
++    try std.testing.expectEqual(@as(usize, 0), hub.roomCount());
++}
++
++test "joining twice is joining once" {
++    var hub: Hub = .init(std.testing.allocator, std.testing.io);
++    defer hub.deinit();
++    var a: Capture = .{};
++    a.init();
++    _ = try hub.join(&a.socket, "race:7");
++    _ = try hub.join(&a.socket, "race:7");
++    _ = try hub.to("race:7").emit("tick", .{3});
++    try std.testing.expectEqual(@as(usize, 1), a.count("tick"));
++}
+diff --git src/board/sio/packet.zig src/board/sio/packet.zig
+--- src/board/sio/packet.zig
++++ src/board/sio/packet.zig
+@@ -9,7 +9,6 @@
+ 
+ const std = @import("std");
+ 
+ pub const Type = enum(u8) { connect = '0', disconnect = '1', event = '2', ack = '3', connect_error = '4' };
+ 
+ /// One packet. Its slices point into the text it was parsed from: good as long as that text is.
+@@ -53,9 +52,7 @@ pub const Packet = struct {
+         try w.writeAll(packet.data);
+     }
+ };
+ 
+ /// Packets exactly as the reference server (socket.io 4) and client sent them, after the Engine.IO "4".
+ const captured = [_][]const u8{
+     "0",
+@@ -121,4 +118,3 @@ test "fuzz: random and mutated packets never crash the parser" {
+         } else |_| {}
+     }
+ }
+diff --git src/board/sio/socket.zig src/board/sio/socket.zig
+--- src/board/sio/socket.zig
++++ src/board/sio/socket.zig
+@@ -5,7 +5,6 @@ const std = @import("std");
+ const engine = @import("engine.zig");
+ const Packet = @import("packet.zig").Packet;
+ 
+ /// One client's Socket.IO connection, on top of its Engine.IO connection.
+ pub const Socket = struct {
+     conn: *engine.Conn,
+@@ -19,16 +18,23 @@ pub const Socket = struct {
+ 
+     /// Sends an event: its name and any number of values, each written as JSON (`args` is a tuple, `.{ a, b }`).
+     pub fn emit(socket: *Socket, event: []const u8, args: anytype) !void {
+-        var json: std.Io.Writer.Allocating = .init(socket.gpa);
+-        defer json.deinit();
+-        try json.writer.writeByte('[');
+-        try std.json.Stringify.value(event, .{}, &json.writer);
++        const text = try eventText(socket.gpa, event, args);
++        defer socket.gpa.free(text);
++        try socket.conn.send(.message, text);
++    }
++
++    /// An event packet's text, `2["name",...]`, ready to send to one socket or many. The caller frees it.
++    pub fn eventText(gpa: std.mem.Allocator, event: []const u8, args: anytype) ![]u8 {
++        var text: std.Io.Writer.Allocating = .init(gpa);
++        errdefer text.deinit();
++        try text.writer.writeAll("2[");
++        try std.json.Stringify.value(event, .{}, &text.writer);
+         inline for (args) |arg| { // a tuple's length and types are known while compiling: one copy per value
+-            try json.writer.writeByte(',');
+-            try std.json.Stringify.value(arg, .{}, &json.writer);
++            try text.writer.writeByte(',');
++            try std.json.Stringify.value(arg, .{}, &text.writer);
+         }
+-        try json.writer.writeByte(']');
+-        try socket.send(.{ .type = .event, .data = json.written() });
++        try text.writer.writeByte(']');
++        return text.toOwnedSlice();
+     }
+ 
+     /// One Socket.IO packet, as one Engine.IO message.
+@@ -39,9 +45,7 @@ pub const Socket = struct {
+         try socket.conn.send(.message, text.written());
+     }
+ };
+ 
+ /// The Socket.IO side of a server whose events are the public functions of `Handlers`. A type function: called while
+ /// compiling, it returns a new type, with `Handlers`' functions built into its dispatch.
+ pub fn Server(comptime Handlers: type) type {
+@@ -115,9 +119,7 @@ fn call(socket: *Socket, comptime handler: anytype, json_args: []const std.json.
+     }
+     try socket.send(.{ .type = .ack, .id = ack_id, .data = json.written() });
+ }
+ 
+ /// Handlers for the tests: each public function is an event, named after it.
+ const TestEvents = struct {
+     pub fn add(_: *Socket, a: i64, b: i64) i64 {
+@@ -182,4 +184,3 @@ test "an unknown event, wrong arguments, or an event before connecting: errors,
+     try std.testing.expectError(error.BadArguments, Server(TestEvents).handle(&c.socket, "2{\"add\":1}"));
+     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, c.w.buffered(), "\x81")); // only the connect reply
+ }
+diff --git src/board/web.zig src/board/web.zig
+--- src/board/web.zig
++++ src/board/web.zig
+@@ -127,13 +127,12 @@ fn socketIo(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, request: *std.h
+         return request.respond("this server speaks Engine.IO 4 over WebSocket only\n", .{ .status = .bad_request, .keep_alive = false });
+     }
+     try upgrade(request);
+     // Two layers, one connection: Engine.IO underneath, a Socket.IO socket on top, handlers from events.zig.
+     var conn: engine.Conn = .init(io, request.server.out);
+     var socket: sio.Socket = .{ .conn = &conn, .gpa = gpa, .sid = engine.newSid(io), .app = shared };
+     conn.context = &socket;
++    defer shared.hub.leaveAll(&socket); // out of every room before `socket` goes: nothing broadcasts to it after
+     try engine.serve(&conn, request.server.reader.in, shared.engine, sio.Server(Events).onMessage);
+ }
+ 
+ /// ?seed=N in the address, or a fresh one.
