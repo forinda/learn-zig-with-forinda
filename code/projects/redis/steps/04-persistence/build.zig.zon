@@ -1,0 +1,13 @@
+.{
+    .name = .zedis,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "packages" },
+    // #region dependencies
+    // Project 1's key-value database, carried in this project as a package.
+    .dependencies = .{
+        .kv = .{ .path = "packages/kv" },
+    },
+    // #endregion dependencies
+    .fingerprint = 0x4b559bd61914369b,
+}
