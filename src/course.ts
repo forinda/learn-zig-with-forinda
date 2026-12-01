@@ -183,6 +183,17 @@ export const projects: Project[] = [
       'I can make an interpreter fast and safe to embed',
     ],
   },
+  {
+    slug: 'version-control',
+    code: 'zit',
+    title: 'Version control',
+    summary: 'zit keeps history the way git does: objects named by their hashes, trees, commits, branches, diffs and packfiles, in a .git folder git itself reads.',
+    buildsOn: ['file-io', 'data-structures', 'memory'],
+    competencies: [
+      'I can store data so that its name proves its contents',
+      'I can read and write a real tool\'s file formats',
+    ],
+  },
 ]
 
 /** The parts and the projects: every group a lesson can belong to. */

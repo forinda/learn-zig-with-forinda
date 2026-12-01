@@ -1,0 +1,297 @@
+diff --git src/commit.zig src/commit.zig
+new file mode 100644
+--- /dev/null
++++ src/commit.zig
+@@ -0,0 +1,175 @@
++//! Commits: a snapshot (a tree), who made it and when, a message, and the commit or commits before it. Each commit
++//! names its parent by id, and an id covers everything it names: change any old commit and every id after it
++//! changes. History can't be rewritten quietly.
++
++const std = @import("std");
++const object = @import("object.zig");
++const Io = std.Io;
++const Allocator = std.mem.Allocator;
++
++/// Who did something, and when: "Ada <ada@example.com> 1764547200 +0000" (seconds since 1970, and the time zone).
++pub const Ident = struct { name: []const u8, email: []const u8, time: i64, zone: []const u8 = "+0000" };
++
++pub const Commit = struct {
++    tree: object.Id,
++    parent: ?object.Id = null, // none for the first commit (a merge would have two: zit doesn't merge)
++    author: Ident,
++    committer: Ident,
++    message: []const u8,
++};
++
++/// The commit's bytes, header lines then a blank line then the message, exactly as git writes them.
++pub fn encode(w: *Io.Writer, c: Commit) !void {
++    try w.print("tree {s}\n", .{&object.hex(c.tree)});
++    if (c.parent) |p| try w.print("parent {s}\n", .{&object.hex(p)});
++    try w.print("author {s} <{s}> {d} {s}\n", .{ c.author.name, c.author.email, c.author.time, c.author.zone });
++    try w.print("committer {s} <{s}> {d} {s}\n", .{ c.committer.name, c.committer.email, c.committer.time, c.committer.zone });
++    try w.print("\n{s}\n", .{std.mem.trimEnd(u8, c.message, "\n")}); // one newline at the end, as git keeps it
++}
++
++/// A commit's bytes back into its parts (the strings point into `content`).
++pub fn decode(content: []const u8) !Commit {
++    const blank = std.mem.indexOf(u8, content, "\n\n") orelse return error.Corrupt;
++    var c: Commit = .{ .tree = undefined, .author = undefined, .committer = undefined, .message = content[blank + 2 ..] };
++    var lines = std.mem.splitScalar(u8, content[0..blank], '\n');
++    var have_tree = false;
++    while (lines.next()) |line| {
++        const space = std.mem.indexOfScalar(u8, line, ' ') orelse return error.Corrupt;
++        const value = line[space + 1 ..];
++        const key = line[0..space];
++        if (std.mem.eql(u8, key, "tree")) {
++            c.tree = try object.parseHex(value);
++            have_tree = true;
++        } else if (std.mem.eql(u8, key, "parent")) {
++            if (c.parent == null) c.parent = try object.parseHex(value); // the first parent: the line zit follows
++        } else if (std.mem.eql(u8, key, "author")) {
++            c.author = try parseIdent(value);
++        } else if (std.mem.eql(u8, key, "committer")) {
++            c.committer = try parseIdent(value);
++        } // other headers (gpgsig, encoding): kept in the bytes, not needed here
++    }
++    if (!have_tree) return error.Corrupt;
++    return c;
++}
++
++fn parseIdent(text: []const u8) !Ident {
++    const lt = std.mem.indexOfScalar(u8, text, '<') orelse return error.Corrupt;
++    const gt = std.mem.indexOfScalarPos(u8, text, lt, '>') orelse return error.Corrupt;
++    var rest = std.mem.tokenizeScalar(u8, text[gt + 1 ..], ' ');
++    const time = std.fmt.parseInt(i64, rest.next() orelse return error.Corrupt, 10) catch return error.Corrupt;
++    return .{ .name = std.mem.trimEnd(u8, text[0..lt], " "), .email = text[lt + 1 .. gt], .time = time, .zone = rest.next() orelse "+0000" };
++}
++
++/// A time as `git log` shows it: "Mon Dec 1 00:00:00 2025 +0000", the clock as it read where the commit was made:
++/// the time plus its zone's offset (+0300 is three hours ahead of UTC).
++pub fn writeDate(w: *Io.Writer, time: i64, zone: []const u8) !void {
++    const seconds: std.time.epoch.EpochSeconds = .{ .secs = @intCast(time + offsetSeconds(zone)) };
++    const day = seconds.getEpochDay();
++    const year_day = day.calculateYearDay();
++    const month_day = year_day.calculateMonthDay();
++    const clock = seconds.getDaySeconds();
++    const weekdays = [_][]const u8{ "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed" }; // 1 January 1970 was a Thursday
++    const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
++    try w.print("{s} {s} {d} {d:0>2}:{d:0>2}:{d:0>2} {d} {s}", .{
++        weekdays[day.day % 7],      months[@backingInt(month_day.month) - 1],
++        month_day.day_index + 1,    clock.getHoursIntoDay(),
++        clock.getMinutesIntoHour(), clock.getSecondsIntoMinute(),
++        year_day.year,              zone,
++    });
++}
++
++/// "+0300" as seconds: +10800. Anything unreadable counts as UTC.
++fn offsetSeconds(zone: []const u8) i64 {
++    if (zone.len != 5 or (zone[0] != '+' and zone[0] != '-')) return 0;
++    const hours = std.fmt.parseInt(i64, zone[1..3], 10) catch return 0;
++    const minutes = std.fmt.parseInt(i64, zone[3..5], 10) catch return 0;
++    const s = hours * 3600 + minutes * 60;
++    return if (zone[0] == '-') -s else s;
++}
++
++test "a date in the commit's own zone, as git log shows it" {
++    var out: Io.Writer.Allocating = .init(std.testing.allocator);
++    defer out.deinit();
++    try writeDate(&out.writer, 1764613597, "+0300"); // 18:26:37 UTC
++    try std.testing.expectEqualStrings("Mon Dec 1 21:26:37 2025 +0300", out.written());
++    out.clearRetainingCapacity();
++    try writeDate(&out.writer, 1764613597, "-0530");
++    try std.testing.expectEqualStrings("Mon Dec 1 12:56:37 2025 -0530", out.written());
++}
++
++/// The history from `start`, newest first, as `git log` prints it, following each commit's first parent.
++pub fn log(io: Io, gpa: Allocator, git_dir: Io.Dir, w: *Io.Writer, start: object.Id) !void {
++    var next: ?object.Id = start;
++    var first = true;
++    while (next) |id| {
++        const o = try object.read(io, gpa, git_dir, id);
++        defer gpa.free(o.content);
++        if (o.kind != .commit) return error.NotACommit;
++        const c = try decode(o.content);
++        if (!first) try w.writeAll("\n");
++        first = false;
++        try w.print("commit {s}\nAuthor: {s} <{s}>\nDate:   ", .{ &object.hex(id), c.author.name, c.author.email });
++        try writeDate(w, c.author.time, c.author.zone);
++        try w.writeAll("\n\n");
++        var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, c.message, "\n"), '\n');
++        while (lines.next()) |line| try w.print("    {s}\n", .{line});
++        next = c.parent;
++    }
++}
++
++const ada: Ident = .{ .name = "Ada", .email = "ada@example.com", .time = 1764547200 };
++
++test "the same commit gets git's id (from `git commit-tree` with the same author, time and message)" {
++    const gpa = std.testing.allocator;
++    const tree = try object.parseHex("8c8621ac311743191cada6b7c5d89844a4176084");
++    var bytes: Io.Writer.Allocating = .init(gpa);
++    defer bytes.deinit();
++    try encode(&bytes.writer, .{ .tree = tree, .author = ada, .committer = ada, .message = "First commit" });
++    const first = object.hash(.commit, bytes.written());
++    try std.testing.expectEqualStrings("17b7b59a69624b79890672d7a23be86762ab3e3c", &object.hex(first));
++    bytes.clearRetainingCapacity();
++    try encode(&bytes.writer, .{ .tree = tree, .parent = first, .author = ada, .committer = ada, .message = "Second" });
++    try std.testing.expectEqualStrings("ab84b0e78d2af6f2ef9a4ba5ad6ad1fc2213c6e3", &object.hex(object.hash(.commit, bytes.written())));
++}
++
++test "git log's output, byte for byte, for those two commits" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const tree = try object.parseHex("8c8621ac311743191cada6b7c5d89844a4176084");
++    var bytes: Io.Writer.Allocating = .init(gpa);
++    defer bytes.deinit();
++    try encode(&bytes.writer, .{ .tree = tree, .author = ada, .committer = ada, .message = "First commit" });
++    const first = try object.write(io, gpa, tmp.dir, .commit, bytes.written());
++    bytes.clearRetainingCapacity();
++    try encode(&bytes.writer, .{ .tree = tree, .parent = first, .author = ada, .committer = ada, .message = "Second" });
++    const second = try object.write(io, gpa, tmp.dir, .commit, bytes.written());
++    var out: Io.Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try log(io, gpa, tmp.dir, &out.writer, second);
++    try std.testing.expectEqualStrings(
++        \\commit ab84b0e78d2af6f2ef9a4ba5ad6ad1fc2213c6e3
++        \\Author: Ada <ada@example.com>
++        \\Date:   Mon Dec 1 00:00:00 2025 +0000
++        \\
++        \\    Second
++        \\
++        \\commit 17b7b59a69624b79890672d7a23be86762ab3e3c
++        \\Author: Ada <ada@example.com>
++        \\Date:   Mon Dec 1 00:00:00 2025 +0000
++        \\
++        \\    First commit
++        \\
++    , out.written());
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -2,11 +2,14 @@
+ //!
+ //!     zit init
+ //!     zit hash-object -w notes.txt
+-//!     zit cat-file -p c7b32a4ecb2b6c5aebed4d61c38aa56be9a43791
++//!     zit commit -m "First commit"
++//!     zit log
+ 
+ const std = @import("std");
+ const object = @import("object.zig");
+ const tree = @import("tree.zig");
++const commit = @import("commit.zig");
++const refs = @import("refs.zig");
+ 
+ const usage =
+     \\usage: zit init
+@@ -14,6 +17,8 @@ const usage =
+     \\       zit cat-file -p|-t <id>
+     \\       zit write-tree
+     \\       zit ls-tree <id>
++    \\       zit commit -m <message>
++    \\       zit log
+     \\
+ ;
+ 
+@@ -50,10 +55,42 @@ pub fn main(init: std.process.Init) !void {
+         try out.print("{s}\n", .{&object.hex(id)});
+     } else if (std.mem.eql(u8, args[1], "ls-tree") and args.len == 3) {
+         try lsTree(io, gpa, out, try gitDir(io, cwd), try object.parseHex(args[2]));
++    } else if (std.mem.eql(u8, args[1], "commit") and args.len == 4 and std.mem.eql(u8, args[2], "-m")) {
++        try commitAll(io, gpa, out, init.environ_map, cwd, args[3]);
++    } else if (std.mem.eql(u8, args[1], "log")) {
++        const git_dir = try gitDir(io, cwd);
++        var head_buffer: [256]u8 = undefined;
++        const head = try refs.read(io, git_dir, try refs.headBranch(io, git_dir, &head_buffer)) orelse return out.writeAll("no commits yet\n");
++        try commit.log(io, gpa, git_dir, out, head);
+     } else try out.writeAll(usage);
+ }
+ 
++/// Every file in the folder, as a new commit on the current branch: a tree, a commit naming it and the branch's last
++/// commit, and the branch moved to it.
++fn commitAll(io: std.Io, gpa: std.mem.Allocator, out: *std.Io.Writer, env: *std.process.Environ.Map, cwd: std.Io.Dir, message: []const u8) !void {
++    const git_dir = try gitDir(io, cwd);
++    var dir = try cwd.openDir(io, ".", .{ .iterate = true });
++    defer dir.close(io);
++    const tree_id = try tree.writeTree(io, gpa, git_dir, dir) orelse return out.writeAll("nothing to commit: no files\n");
++    var buffer: [256]u8 = undefined;
++    const branch = try refs.headBranch(io, git_dir, &buffer);
++    const parent = try refs.read(io, git_dir, branch);
++    const me: commit.Ident = .{
++        .name = env.get("GIT_AUTHOR_NAME") orelse "zit",
++        .email = env.get("GIT_AUTHOR_EMAIL") orelse "zit@localhost",
++        .time = @intCast(std.Io.Timestamp.now(io, .real).toSeconds()),
++    };
++    var bytes: std.Io.Writer.Allocating = .init(gpa);
++    defer bytes.deinit();
++    try commit.encode(&bytes.writer, .{ .tree = tree_id, .parent = parent, .author = me, .committer = me, .message = message });
++    const id = try object.write(io, gpa, git_dir, .commit, bytes.written());
++    try refs.update(io, git_dir, branch, id);
++    try out.print("[{s} {s}] {s}\n", .{ std.fs.path.basename(branch), object.hex(id)[0..7], message });
++}
++
+ /// A tree's entries as `git ls-tree` prints them: the mode (six digits), the kind, the id, a tab, the name.
+ fn lsTree(io: std.Io, gpa: std.mem.Allocator, out: *std.Io.Writer, git_dir: std.Io.Dir, id: object.Id) !void {
+@@ -85,4 +122,6 @@ fn gitDir(io: std.Io, cwd: std.Io.Dir) !std.Io.Dir {
+ test {
+     _ = object;
+     _ = tree;
++    _ = commit;
++    _ = refs;
+ }
+diff --git src/refs.zig src/refs.zig
+new file mode 100644
+--- /dev/null
++++ src/refs.zig
+@@ -0,0 +1,52 @@
++//! References: names for commits. A branch is a file, .git/refs/heads/main, holding a commit's id; HEAD says which
++//! branch you're on ("ref: refs/heads/main"). Committing writes the new commit's id into the branch's file.
++
++const std = @import("std");
++const object = @import("object.zig");
++const Io = std.Io;
++
++/// The branch HEAD points at, as a path inside .git: "refs/heads/main".
++pub fn headBranch(io: Io, git_dir: Io.Dir, buffer: []u8) ![]const u8 {
++    const head = try git_dir.readFile(io, "HEAD", buffer);
++    const trimmed = std.mem.trimEnd(u8, head, "\n");
++    if (!std.mem.startsWith(u8, trimmed, "ref: ")) return error.DetachedHead; // zit always works on a branch
++    return trimmed["ref: ".len..];
++}
++
++/// The commit a branch points at, or null for a branch with no commits yet.
++pub fn read(io: Io, git_dir: Io.Dir, branch: []const u8) !?object.Id {
++    var buffer: [64]u8 = undefined;
++    const text = git_dir.readFile(io, branch, &buffer) catch |err| return if (err == error.FileNotFound) null else err;
++    return try object.parseHex(std.mem.trimEnd(u8, text, "\n"));
++}
++
++/// Points a branch at a commit: written beside it, then renamed over it, so a crash leaves the old id or the new one
++/// (the temp-and-rename from Part 8, and from the key-value database's compaction).
++pub fn update(io: Io, git_dir: Io.Dir, branch: []const u8, id: object.Id) !void {
++    var line: [41]u8 = undefined;
++    @memcpy(line[0..40], &object.hex(id));
++    line[40] = '\n';
++    var tmp_name: [256]u8 = undefined;
++    const tmp = try std.fmt.bufPrint(&tmp_name, "{s}.lock", .{branch}); // git's own name for it
++    try git_dir.writeFile(io, .{ .sub_path = tmp, .data = &line });
++    try git_dir.rename(tmp, git_dir, branch, io);
++}
++
++test "a branch with no commits, then one" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.createDirPath(io, "refs/heads");
++    try tmp.dir.writeFile(io, .{ .sub_path = "HEAD", .data = "ref: refs/heads/main\n" });
++    var buffer: [256]u8 = undefined;
++    const branch = try headBranch(io, tmp.dir, &buffer);
++    try std.testing.expectEqualStrings("refs/heads/main", branch);
++    try std.testing.expectEqual(@as(?object.Id, null), try read(io, tmp.dir, branch));
++    const id = object.hash(.blob, "x");
++    try update(io, tmp.dir, branch, id);
++    try std.testing.expectEqual(id, (try read(io, tmp.dir, branch)).?);
++}
