@@ -1,0 +1,233 @@
+diff --git src/bench.zig src/bench.zig
+--- src/bench.zig
++++ src/bench.zig
+@@ -1,34 +1,23 @@
+-//! What waiting for the disk costs: 1000 changes written with an fsync each, in batches with one fsync per batch, and
+-//! with none. `zig build bench -Doptimize=ReleaseFast`, run on a real disk (on tmpfs, fsync costs nothing). It
+-//! writes bench.kv in this folder, and deletes it after.
++//! What compaction gains and costs: 10 000 keys each written 10 times, then compacted.
++//! `zig build bench -Doptimize=ReleaseFast` (it writes bench.kv in this folder, and deletes it after).
+ 
+ const std = @import("std");
+ const Db = @import("db.zig").Db;
+-const Record = @import("log.zig").Record;
+ 
+-const changes = 1000;
+-
+-/// `changes` puts, in batches of `batch`, each batch one write (and one fsync if `sync`); microseconds per put.
+-fn timePuts(io: std.Io, gpa: std.mem.Allocator, sync: bool, batch: usize) !i96 {
++pub fn main(init: std.process.Init) !void {
++    const io = init.io;
+     const dir = std.Io.Dir.cwd();
+     defer dir.deleteFile(io, "bench.kv") catch {};
+-    var db: Db = try .open(io, gpa, dir, "bench.kv", .{ .sync = sync });
++    var db: Db = try .open(io, init.gpa, dir, "bench.kv", .{ .sync = false });
+     defer db.close();
+-    var keys: [changes][16]u8 = undefined;
+-    var records: [changes]Record = undefined;
+-    for (&records, &keys, 0..) |*r, *k, i| r.* = .{ .key = try std.fmt.bufPrint(k, "user:{d}", .{i}), .value = "100 points" };
++    var key: [16]u8 = undefined;
++    var value: [32]u8 = undefined;
++    for (0..10) |round| for (0..10_000) |i| {
++        try db.put(try std.fmt.bufPrint(&key, "user:{d}", .{i}), try std.fmt.bufPrint(&value, "{d} points", .{round * i}));
++    };
++    std.debug.print("before: {d} KB, {d} KB of it garbage\n", .{ db.end / 1000, db.garbage() / 1000 });
+     const start = std.Io.Timestamp.now(io, .awake);
+-    var i: usize = 0;
+-    while (i < changes) : (i += batch) try db.putMany(records[i..@min(i + batch, changes)]);
+-    return @divTrunc(start.untilNow(io, .awake).toNanoseconds(), changes);
+-}
+-
+-pub fn main(init: std.process.Init) !void {
+-    const io = init.io;
+-    std.debug.print("fsync each put:          {d} ns a put\n", .{try timePuts(io, init.gpa, true, 1)});
+-    std.debug.print("batches of 10, 1 fsync:  {d} ns a put\n", .{try timePuts(io, init.gpa, true, 10)});
+-    std.debug.print("batches of 100, 1 fsync: {d} ns a put\n", .{try timePuts(io, init.gpa, true, 100)});
+-    std.debug.print("no fsync:                {d} ns a put\n", .{try timePuts(io, init.gpa, false, 1)});
++    try db.compact();
++    const ms = @divTrunc(start.untilNow(io, .awake).toNanoseconds(), 1_000_000);
++    std.debug.print("after:  {d} KB, compacted in {d} ms\n", .{ db.end / 1000, ms });
+ }
+diff --git src/db.zig src/db.zig
+--- src/db.zig
++++ src/db.zig
+@@ -19,6 +19,10 @@ pub const Db = struct {
+     io: Io,
+     gpa: Allocator,
+     file: Io.File,
++    dir: Io.Dir,
++    /// The log's name in `dir`, and the name compaction writes to first (both the database's own copies).
++    path: []const u8,
++    tmp_path: []const u8,
+     options: Options,
+     /// Every live key (the index owns a copy of each), and where its value is.
+     index: std.StringHashMapUnmanaged(Location) = .empty,
+@@ -31,9 +35,15 @@ pub const Db = struct {
+     /// Opens (or creates) the log at `path`, and reads it once, start to end, to build the index. A record that is
+     /// cut off or fails its checksum is where the log ends: it and anything after it are cut off the file.
+     pub fn open(io: Io, gpa: Allocator, dir: Io.Dir, path: []const u8, options: Options) !Db {
++        const tmp_path = try std.fmt.allocPrint(gpa, "{s}.tmp", .{path});
++        errdefer gpa.free(tmp_path);
++        const own_path = try gpa.dupe(u8, path);
++        errdefer gpa.free(own_path);
++        // A compaction that crashed before its rename: the log is still whole, so its half-written copy goes.
++        dir.deleteFile(io, tmp_path) catch |err| if (err != error.FileNotFound) return err;
+         const file = try dir.createFile(io, path, .{ .truncate = false, .read = true });
+-        var db: Db = .{ .io = io, .gpa = gpa, .file = file, .options = options };
+-        errdefer db.close();
++        var db: Db = .{ .io = io, .gpa = gpa, .file = file, .dir = dir, .path = own_path, .tmp_path = tmp_path, .options = options };
++        errdefer db.closeFile();
+         const size = try file.length(io);
+         var buffer: [4096]u8 = undefined;
+         var reader = file.reader(io, &buffer);
+@@ -56,12 +66,73 @@ pub const Db = struct {
+ 
+     pub fn close(db: *Db) void {
+-        var keys = db.index.keyIterator();
+-        while (keys.next()) |key| db.gpa.free(key.*);
+-        db.index.deinit(db.gpa);
++        db.closeFile();
++        db.gpa.free(db.path);
++        db.gpa.free(db.tmp_path);
++    }
++
++    /// The file and the index, not the names (open's errdefer: the names are freed by their own errdefers).
++    fn closeFile(db: *Db) void {
++        freeIndex(db.gpa, &db.index);
+         db.file.close(db.io);
+     }
+ 
++    fn freeIndex(gpa: Allocator, index: *std.StringHashMapUnmanaged(Location)) void {
++        var keys = index.keyIterator();
++        while (keys.next()) |key| gpa.free(key.*);
++        index.deinit(gpa);
++    }
++
++    /// Bytes in the log that no longer count: overwritten values, deleted keys and their tombstones.
++    pub fn garbage(db: *const Db) u64 {
++        var live: u64 = 0;
++        var entries = db.index.iterator();
++        while (entries.next()) |e| live += log.header_len + e.key_ptr.len + e.value_ptr.len;
++        return db.end - live;
++    }
++
++    /// Rewrites the log with only what's live: every key's current value, once. The new log is written beside the
++    /// old one and renamed over it, so a crash at any moment leaves one whole log or the other.
++    pub fn compact(db: *Db) !void {
++        var index: std.StringHashMapUnmanaged(Location) = .empty; // the new log's (it shares db.index's keys)
++        errdefer index.deinit(db.gpa);
++        const end = blk: {
++            const tmp = try db.dir.createFile(db.io, db.tmp_path, .{});
++            defer tmp.close(db.io);
++            const end = try db.copyLive(tmp, &index);
++            try tmp.sync(db.io); // the copy is on the disk before it replaces anything
++            break :blk end;
++        };
++        db.file.close(db.io); // Windows can't rename over an open file
++        const renamed = db.dir.rename(db.tmp_path, db.dir, db.path, db.io);
++        db.file = try db.dir.openFile(db.io, db.path, .{ .mode = .read_write }); // the new log, or the old if it failed
++        try renamed;
++        db.index.deinit(db.gpa); // the keys stay: they're `index`'s now
++        db.index = index;
++        db.end = end;
++    }
++
++    /// Each live key's record written to `to`, and where its value now is put in `index` (which takes the keys).
++    fn copyLive(db: *Db, to: Io.File, index: *std.StringHashMapUnmanaged(Location)) !u64 {
++        var buffer: [64 * 1024]u8 = undefined;
++        var writer = to.writer(db.io, &buffer);
++        var end: u64 = 0;
++        var entries = db.index.iterator();
++        while (entries.next()) |e| {
++            const value = (try db.get(db.gpa, e.key_ptr.*)).?;
++            defer db.gpa.free(value);
++            try log.write(&writer.interface, e.key_ptr.*, value);
++            try index.put(db.gpa, e.key_ptr.*, .{ .offset = end + log.header_len + e.key_ptr.len, .len = e.value_ptr.len });
++            end += log.header_len + e.key_ptr.len + value.len;
++        }
++        try writer.interface.flush();
++        return end;
++    }
++
+     /// The value of `key`, or null: one look in the index, one read from the file. The caller frees it.
+     pub fn get(db: *Db, gpa: Allocator, key: []const u8) !?[]u8 {
+@@ -241,3 +312,47 @@ test "after a recovery, new records follow the last good one and read back" {
+     try std.testing.expectEqual(@as(?[]u8, null), try db.get(gpa, "colour"));
+ }
+ 
++test "compaction keeps every live value, once, and drops the rest; the result survives reopening" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    {
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        for (0..10) |round| {
++            var value: [8]u8 = undefined;
++            try db.put("colour", try std.fmt.bufPrint(&value, "v{d}", .{round}));
++            try db.put("size", "large");
++        }
++        try db.delete("size");
++        const before = db.end;
++        try std.testing.expect(db.garbage() > 0);
++        try db.compact();
++        try std.testing.expectEqual(@as(u64, 0), db.garbage());
++        try std.testing.expect(db.end < before);
++        try std.testing.expectEqual(db.end, try db.file.length(io));
++        try db.put("weight", "light"); // and it carries on as a log
++    }
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    const colour = (try db.get(gpa, "colour")).?;
++    defer gpa.free(colour);
++    try std.testing.expectEqualStrings("v9", colour);
++    try std.testing.expectEqual(@as(?[]u8, null), try db.get(gpa, "size"));
++    try std.testing.expectEqual(@as(u32, 2), db.index.count());
++}
++
++test "a compaction that crashed before its rename: the old log is used, the copy deleted" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    _ = try threeRecords(io, tmp.dir);
++    try tmp.dir.writeFile(io, .{ .sub_path = "data.kv.tmp", .data = "half a copy" });
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    try std.testing.expectEqual(@as(u32, 3), db.index.count());
++    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "data.kv.tmp", .{}));
++}
++
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -8,7 +8,7 @@ const std = @import("std");
+ const Db = @import("db.zig").Db;
+ 
+ const path = "data.kv";
+-const usage = "usage: kv set <key> <value> | kv get <key> | kv del <key> | kv load <count>\n";
++const usage = "usage: kv set <key> <value> | kv get <key> | kv del <key> | kv load <count> | kv compact\n";
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+@@ -17,7 +17,7 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len < 3) return out.writeAll(usage);
++    if (args.len < 2 or (args.len < 3 and !std.mem.eql(u8, args[1], "compact"))) return out.writeAll(usage);
+     var db: Db = try .open(io, init.gpa, std.Io.Dir.cwd(), path, .{});
+     defer db.close();
+     if (db.recovered > 0) std.debug.print("recovered: cut {d} bytes of an unfinished record off the end of the log\n", .{db.recovered});
+@@ -32,6 +32,10 @@ pub fn main(init: std.process.Init) !void {
+         const n = try std.fmt.parseInt(u32, args[2], 10);
+         var key: [16]u8 = undefined;
+         for (0..n) |i| try db.put(try std.fmt.bufPrint(&key, "key{d}", .{i}), "some value");
++    } else if (args.len == 2 and std.mem.eql(u8, args[1], "compact")) {
++        const before = db.end;
++        try db.compact();
++        try out.print("compacted: {d} bytes -> {d} bytes\n", .{ before, db.end });
+     } else if (args.len == 3 and std.mem.eql(u8, args[1], "get")) {
+         const value = try db.get(init.gpa, args[2]) orelse return out.writeAll("(not found)\n");
+         defer init.gpa.free(value);
