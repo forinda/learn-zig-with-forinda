@@ -12,3 +12,5 @@ code/steps/*/save.json.tmp
 code/steps/*/best.bin
 code/steps/*/best.bin.tmp
 code/steps/*/tour.db
+# Packages zig fetches (0.17 unpacks them into the project)
+zig-pkg/
