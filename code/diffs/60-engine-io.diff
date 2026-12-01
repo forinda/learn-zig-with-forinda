@@ -1,0 +1,420 @@
+diff --git src/board/main.zig src/board/main.zig
+--- src/board/main.zig
++++ src/board/main.zig
+@@ -7,6 +7,8 @@ const net = std.Io.net;
+ const results = @import("sim").results;
+ const protocol = @import("protocol.zig");
+ const web = @import("web.zig");
++const ws = @import("ws.zig");
++const engine = @import("sio/engine.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+@@ -41,6 +43,8 @@ pub const Shared = struct {
+     mutex: std.Io.Mutex = .init,
+     /// How long a second of a live race lasts: 100 ms, ten times faster than real (the tests use 1 ms).
+     tick: std.Io.Duration = .fromMilliseconds(100),
++    /// Engine.IO's heartbeat (the tests use a fast one).
++    engine: engine.Options = .{},
+ };
+ 
+ /// Accepts clients until cancelled, each served by its own task in `clients`. Cancelling this cancels them all: the
+@@ -141,7 +145,8 @@ test {
+     _ = protocol;
+     _ = @import("http.zig");
+     _ = web;
+-    _ = @import("ws.zig");
++    _ = ws;
++    _ = engine;
+ }
+ 
+ /// A test client: connects, then sends lines and reads replies.
+@@ -185,7 +190,11 @@ const TestServer = struct {
+ 
+     fn start(t: *TestServer, idle: std.Io.Duration) !void {
+         const io = std.testing.io;
+-        t.shared = .{ .db = try results.open(":memory:"), .tick = .fromMilliseconds(1) };
++        t.shared = .{
++            .db = try results.open(":memory:"),
++            .tick = .fromMilliseconds(1),
++            .engine = .{ .ping_interval = .fromMilliseconds(50), .ping_timeout = .fromMilliseconds(100) },
++        };
+         try results.add(t.shared.db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
+         t.server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
+         t.serving = try io.concurrent(serve, .{ io, std.testing.allocator, &t.server, &t.shared, idle, .lines });
+@@ -310,3 +319,83 @@ test "/live without the WebSocket headers is a bad request" {
+     const reply = try t.get(arena.allocator(), "GET /live HTTP/1.1\r\nConnection: close\r\n\r\n");
+     try std.testing.expect(std.mem.startsWith(u8, reply, "HTTP/1.1 400 Bad Request\r\n"));
+ }
++
++/// A test client for /socket.io: the WebSocket handshake, then masked text frames out and server frames in.
++const TestSocket = struct {
++    stream: net.Stream,
++    r: net.Stream.Reader,
++    w: net.Stream.Writer,
++    rbuf: [4096]u8 = undefined,
++    wbuf: [1024]u8 = undefined,
++
++    fn open(s: *TestSocket, t: *TestServer, query: []const u8) !void {
++        const io = std.testing.io;
++        s.stream = try (try net.IpAddress.parse("127.0.0.1", t.web_server.socket.address.getPort())).connect(io, .{ .mode = .stream });
++        s.r = s.stream.reader(io, &s.rbuf);
++        s.w = s.stream.writer(io, &s.wbuf);
++        try s.w.interface.print("GET /socket.io/?{s} HTTP/1.1\r\nHost: board\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" ++
++            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", .{query});
++        try s.w.interface.flush();
++        const status = (try s.r.interface.takeDelimiter('\n')).?;
++        if (!std.mem.startsWith(u8, status, "HTTP/1.1 101")) return error.NotUpgraded;
++        while ((try s.r.interface.takeDelimiter('\n')).?.len > 1) {} // the rest of the head, to the "\r" line
++    }
++    /// The next frame's text, or error.Closed for a close frame (or the connection ending).
++    fn next(s: *TestSocket, buf: []u8) ![]const u8 {
++        const in = &s.r.interface;
++        const b0 = in.takeByte() catch return error.Closed;
++        const len: usize = switch (try in.takeByte()) {
++            126 => try in.takeInt(u16, .big),
++            else => |short| short,
++        };
++        const text = buf[0..len];
++        try in.readSliceAll(text);
++        if (b0 & 0x0f == 8) return error.Closed;
++        return text;
++    }
++    fn send(s: *TestSocket, text: []const u8) !void {
++        try ws.writeMaskedFrame(&s.w.interface, .text, text, .{ 1, 2, 3, 4 });
++        try s.w.interface.flush();
++    }
++};
++
++test "Engine.IO: the open packet, then messages through" {
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    var s: TestSocket = undefined;
++    try s.open(&t, "EIO=4&transport=websocket");
++    defer s.stream.close(std.testing.io);
++    var buf: [512]u8 = undefined;
++    const open_packet = try s.next(&buf);
++    try std.testing.expect(std.mem.startsWith(u8, open_packet, "0{\"sid\":\""));
++    try std.testing.expect(std.mem.indexOf(u8, open_packet, "\"upgrades\":[],\"pingInterval\":") != null);
++    try s.send("4hello"); // a message packet: step 60's board sends messages straight back
++    try std.testing.expectEqualStrings("4hello", try s.next(&buf));
++}
++
++test "Engine.IO: pings answered keep the connection; unanswered, it's closed" {
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    var s: TestSocket = undefined;
++    try s.open(&t, "EIO=4&transport=websocket");
++    defer s.stream.close(std.testing.io);
++    var buf: [512]u8 = undefined;
++    _ = try s.next(&buf); // the open packet
++    for (0..3) |_| {
++        try std.testing.expectEqualStrings("2", try s.next(&buf)); // ping
++        try s.send("3"); // pong
++    }
++    try std.testing.expectEqualStrings("2", try s.next(&buf)); // a ping we don't answer...
++    try std.testing.expectError(error.Closed, s.next(&buf)); // ...and the server gives up on us
++}
++
++test "Engine.IO: only version 4 over WebSocket" {
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    var s: TestSocket = undefined;
++    try std.testing.expectError(error.NotUpgraded, s.open(&t, "EIO=3&transport=websocket"));
++    s.stream.close(std.testing.io);
++}
+diff --git src/board/sio/engine.zig src/board/sio/engine.zig
+new file mode 100644
+--- /dev/null
++++ src/board/sio/engine.zig
+@@ -0,0 +1,114 @@
++//! Engine.IO v4, the lower layer of Socket.IO, over a WebSocket: an open packet, a heartbeat, and message packets.
++//! Every Engine.IO packet is one WebSocket text frame: a type digit, then its data.
++//!
++//!     0{"sid":"...","upgrades":[],"pingInterval":25000,...}    open (server, first)
++//!     2 / 3                                                     ping (server) / pong (client)
++//!     4<data>                                                   a message, either way
++
++const std = @import("std");
++const ws = @import("../ws.zig");
++
++pub const PacketType = enum(u8) { open = '0', close = '1', ping = '2', pong = '3', message = '4' };
++
++pub const Options = struct {
++    ping_interval: std.Io.Duration = .fromSeconds(25),
++    ping_timeout: std.Io.Duration = .fromSeconds(20),
++    max_payload: usize = 64 * 1024, // the biggest frame a client may send us
++};
++
++/// One client's Engine.IO connection.
++pub const Conn = struct {
++    io: std.Io,
++    out: *std.Io.Writer,
++    sid: [20]u8,
++    /// Several tasks write to one connection (the heartbeat, replies, broadcasts): one at a time, whole frames.
++    write_lock: std.Io.Mutex = .init,
++    /// Set by the reading task when a pong comes in, checked by the heartbeat: two tasks, so an atomic.
++    pong: std.atomic.Value(bool) = .init(false),
++    /// For whoever handles messages: their own state for this connection.
++    context: ?*anyopaque = null,
++
++    /// Sends one packet, as one frame: the type digit, then `data`.
++    pub fn send(conn: *Conn, kind: PacketType, data: []const u8) !void {
++        try conn.write_lock.lock(conn.io);
++        defer conn.write_lock.unlock(conn.io);
++        try ws.writeHeader(conn.out, .text, 1 + data.len, false);
++        try conn.out.writeByte(@backingInt(kind));
++        try conn.out.writeAll(data);
++        try conn.out.flush();
++    }
++};
++
++/// Called with each message packet's data. It runs in the reading task: a slow handler holds up this client only.
++pub const OnMessage = *const fn (conn: *Conn, data: []const u8) void;
++
++/// Runs one connection, from the open packet until it ends: the client closes, stops answering pings, or sends what
++/// isn't Engine.IO. Two tasks, reading and the heartbeat, race: whichever ends first ends the connection.
++pub fn serve(io: std.Io, in: *std.Io.Reader, out: *std.Io.Writer, options: Options, on_message: OnMessage) !void {
++    var conn: Conn = .{ .io = io, .out = out, .sid = newSid(io) };
++    var open_buf: [160]u8 = undefined;
++    try conn.send(.open, try std.fmt.bufPrint(&open_buf, "{{\"sid\":\"{s}\",\"upgrades\":[],\"pingInterval\":{d},\"pingTimeout\":{d},\"maxPayload\":{d}}}", .{
++        conn.sid, options.ping_interval.toMilliseconds(), options.ping_timeout.toMilliseconds(), options.max_payload,
++    }));
++    const Ended = union(enum) { reading: anyerror!void, heartbeat: anyerror!void };
++    var buf: [2]Ended = undefined;
++    var race: std.Io.Select(Ended) = .init(io, &buf);
++    defer while (race.cancel()) |_| {};
++    try race.concurrent(.reading, readLoop, .{ &conn, in, options.max_payload, on_message });
++    try race.concurrent(.heartbeat, heartbeat, .{ &conn, options });
++    _ = try race.await();
++}
++
++/// A session id: 15 random bytes, as 20 characters of URL-safe base64.
++fn newSid(io: std.Io) [20]u8 {
++    var bytes: [15]u8 = undefined;
++    io.random(&bytes);
++    var sid: [20]u8 = undefined;
++    _ = std.base64.url_safe_no_pad.Encoder.encode(&sid, &bytes);
++    return sid;
++}
++
++fn readLoop(conn: *Conn, in: *std.Io.Reader, max_payload: usize, on_message: OnMessage) anyerror!void {
++    const buf = try std.heap.page_allocator.alloc(u8, max_payload); // the largest frame we accept, once per connection
++    defer std.heap.page_allocator.free(buf);
++    while (true) {
++        const frame = try ws.readFrame(in, buf);
++        if (!frame.fin) return error.Fragmented; // clients send each packet whole; this server doesn't join pieces
++        switch (frame.opcode) {
++            .close => return,
++            .text => {
++                if (frame.payload.len == 0) return error.EmptyPacket;
++                const data = frame.payload[1..];
++                switch (frame.payload[0]) {
++                    '3' => conn.pong.store(true, .release),
++                    '4' => on_message(conn, data),
++                    '1' => return, // the client is closing
++                    else => return error.BadPacket,
++                }
++            },
++            .ping, .pong => {}, // WebSocket's own heartbeat: browsers don't send it, and Engine.IO has its own
++            else => return error.BadPacket, // binary frames aren't part of this server
++        }
++    }
++}
++
++/// Every `ping_interval`, a ping; if no pong within `ping_timeout`, the client is gone.
++fn heartbeat(conn: *Conn, options: Options) anyerror!void {
++    while (true) {
++        try conn.io.sleep(options.ping_interval, .awake);
++        conn.pong.store(false, .release);
++        try conn.send(.ping, "");
++        try conn.io.sleep(options.ping_timeout, .awake);
++        if (!conn.pong.load(.acquire)) return error.PingTimeout;
++    }
++}
+diff --git src/board/web.zig src/board/web.zig
+--- src/board/web.zig
++++ src/board/web.zig
+@@ -5,6 +5,7 @@ const net = std.Io.net;
+ const results = @import("sim").results;
+ const Shared = @import("main.zig").Shared;
+ const ws = @import("ws.zig");
++const engine = @import("sio/engine.zig");
+ const sim = @import("sim");
+ 
+ /// One browser connection: requests, answered one after another until the browser closes or goes quiet.
+@@ -23,6 +24,10 @@ pub fn serveHttp(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream: ne
+             }
+             return; // closed, idle, too big, or the server is stopping
+         };
++        if (std.mem.startsWith(u8, request.head.target, "/socket.io/")) { // Engine.IO from here on, or a 400
++            socketIo(io, shared, &request) catch {};
++            return;
++        }
+         if (std.mem.startsWith(u8, request.head.target, "/live")) { // the connection becomes a WebSocket, or ends
+             live(io, shared, &request) catch {};
+             return;
+@@ -79,26 +84,58 @@ fn respond(gpa: std.mem.Allocator, io: std.Io, shared: *Shared, request: *std.ht
+     try request.respond(body.written(), .{ .extra_headers = &.{.{ .name = "content-type", .value = content_type }} });
+ }
+ 
+ /// GET /live: the WebSocket handshake, written by hand, then a race streamed a second at a time as text frames.
+ fn live(io: std.Io, shared: *Shared, request: *std.http.Server.Request) !void {
++    try upgrade(request);
++    try streamRace(io, request.server.out, seedOf(io, request.head.target), shared.tick);
++}
++
++/// The WebSocket handshake (step 59), for any route: the 101, or a 400 and error.NotWebSocket.
++fn upgrade(request: *std.http.Server.Request) !void {
+     var key: ?[]const u8 = null;
+-    var upgrade = false;
++    var wants_websocket = false;
+     var headers = request.iterateHeaders();
+     while (headers.next()) |h| {
+         if (std.ascii.eqlIgnoreCase(h.name, "sec-websocket-key")) key = h.value;
+-        if (std.ascii.eqlIgnoreCase(h.name, "upgrade") and std.ascii.eqlIgnoreCase(h.value, "websocket")) upgrade = true;
++        if (std.ascii.eqlIgnoreCase(h.name, "upgrade") and std.ascii.eqlIgnoreCase(h.value, "websocket")) wants_websocket = true;
+     }
+-    if (key == null or !upgrade) {
+-        return request.respond("this address speaks WebSocket\n", .{ .status = .bad_request, .keep_alive = false });
++    if (key == null or !wants_websocket) {
++        try request.respond("this address speaks WebSocket\n", .{ .status = .bad_request, .keep_alive = false });
++        return error.NotWebSocket;
+     }
+     var accept_buf: [28]u8 = undefined;
+     const out = request.server.out; // from here on, bytes go straight to the connection: no more HTTP
+     try out.print("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" ++
+         "Sec-WebSocket-Accept: {s}\r\n\r\n", .{ws.acceptKey(key.?, &accept_buf)});
+     try out.flush();
+-    try streamRace(io, out, seedOf(io, request.head.target), shared.tick);
+ }
++
++/// /socket.io/?EIO=4&transport=websocket: Engine.IO, version 4, over a WebSocket (the only transport here).
++fn socketIo(io: std.Io, shared: *Shared, request: *std.http.Server.Request) !void {
++    const target = request.head.target;
++    const query = target[(std.mem.indexOfScalar(u8, target, '?') orelse target.len - 1) + 1 ..];
++    var eio4 = false;
++    var websocket = false;
++    var params = std.mem.splitScalar(u8, query, '&');
++    while (params.next()) |param| {
++        if (std.mem.eql(u8, param, "EIO=4")) eio4 = true;
++        if (std.mem.eql(u8, param, "transport=websocket")) websocket = true;
++    }
++    if (!eio4 or !websocket) {
++        return request.respond("this server speaks Engine.IO 4 over WebSocket only\n", .{ .status = .bad_request, .keep_alive = false });
++    }
++    try upgrade(request);
++    try engine.serve(io, request.server.reader.in, request.server.out, shared.engine, echo);
++}
++
++/// Step 60's message handler: every message straight back. (Socket.IO packets come next.)
++fn echo(conn: *engine.Conn, data: []const u8) void {
++    conn.send(.message, data) catch {};
++}
+ 
+ /// ?seed=N in the address, or a fresh one.
+ fn seedOf(io: std.Io, target: []const u8) u64 {
+@@ -142,7 +179,6 @@ fn streamRace(io: std.Io, out: *std.Io.Writer, seed: u64, tick: std.Io.Duration)
+     try ws.writeFrame(out, .close, &.{ 0x03, 0xe8 }); // 1000: a normal close
+     try out.flush();
+ }
+ 
+ /// What the pages show: wins per rider, and each course's fastest five.
+ const Board = struct {
+@@ -182,7 +218,6 @@ const Board = struct {
+     }
+ };
+ 
+ /// The page's live race: JavaScript opens a WebSocket to /live and draws a bar per rider for every frame.
+ const live_view =
+     \\<h2>Live: Compile Pass</h2><div id=live style="font:14px monospace"></div>
+@@ -199,7 +234,6 @@ const live_view =
+     \\</script>
+     \\
+ ;
+ 
+ /// Text as HTML: the five characters that mean something in HTML written as entities, so text is only ever text.
+ pub fn writeEscaped(w: *std.Io.Writer, text: []const u8) !void {
+diff --git src/board/ws.zig src/board/ws.zig
+--- src/board/ws.zig
++++ src/board/ws.zig
+@@ -2,7 +2,6 @@
+ 
+ const std = @import("std");
+ 
+ /// The server's answer to a client's Sec-WebSocket-Key: SHA-1 of the key and a fixed GUID, in base64. It proves the
+ /// server read the request and speaks WebSocket (a plain HTTP server couldn't produce it by accident).
+ pub fn acceptKey(key: []const u8, buf: *[28]u8) []const u8 {
+@@ -13,9 +12,7 @@ pub fn acceptKey(key: []const u8, buf: *[28]u8) []const u8 {
+     sha1.final(&digest);
+     return std.base64.standard.Encoder.encode(buf, &digest);
+ }
+ 
+ pub const Opcode = enum(u4) { continuation = 0, text = 1, binary = 2, close = 8, ping = 9, pong = 10, _ };
+ 
+ /// A frame's first byte. Fields of a packed struct are laid out from the lowest bit up: the opcode is bits 0-3, the
+@@ -24,26 +21,34 @@ const Byte0 = packed struct(u8) { opcode: Opcode, reserved: u3 = 0, fin: bool =
+ 
+ /// The second byte: a 7-bit length (126 and 127 mean "a longer length follows"), and whether a mask follows.
+ const Byte1 = packed struct(u8) { len: u7, masked: bool };
+ 
+ /// Writes one frame from the server: never masked (only clients mask). The length is as short as it can be.
+ pub fn writeFrame(w: *std.Io.Writer, opcode: Opcode, payload: []const u8) !void {
++    try writeHeader(w, opcode, payload.len, false);
++    try w.writeAll(payload);
++}
++
++/// A frame's header alone, for a payload written after it in pieces (`len` bytes in all).
++pub fn writeHeader(w: *std.Io.Writer, opcode: Opcode, len: usize, masked: bool) !void {
+     try w.writeByte(@bitCast(Byte0{ .opcode = opcode }));
+-    if (payload.len < 126) {
+-        try w.writeByte(@bitCast(Byte1{ .len = @intCast(payload.len), .masked = false }));
+-    } else if (payload.len <= std.math.maxInt(u16)) {
+-        try w.writeByte(@bitCast(Byte1{ .len = 126, .masked = false }));
+-        try w.writeInt(u16, @intCast(payload.len), .big); // network byte order: biggest byte first
++    if (len < 126) {
++        try w.writeByte(@bitCast(Byte1{ .len = @intCast(len), .masked = masked }));
++    } else if (len <= std.math.maxInt(u16)) {
++        try w.writeByte(@bitCast(Byte1{ .len = 126, .masked = masked }));
++        try w.writeInt(u16, @intCast(len), .big); // network byte order: biggest byte first
+     } else {
+-        try w.writeByte(@bitCast(Byte1{ .len = 127, .masked = false }));
+-        try w.writeInt(u64, payload.len, .big);
++        try w.writeByte(@bitCast(Byte1{ .len = 127, .masked = masked }));
++        try w.writeInt(u64, len, .big);
+     }
+-    try w.writeAll(payload);
+ }
+ 
++/// A frame as a client sends it: masked with `mask` (a real client picks four random bytes for every frame).
++pub fn writeMaskedFrame(w: *std.Io.Writer, opcode: Opcode, payload: []const u8, mask: [4]u8) !void {
++    try writeHeader(w, opcode, payload.len, true);
++    try w.writeAll(&mask);
++    for (payload, 0..) |byte, i| try w.writeByte(byte ^ mask[i % 4]);
++}
++
+ pub const Frame = struct { opcode: Opcode, payload: []u8, fin: bool };
+ 
+ /// Reads one frame from a client into `buf`. A client must mask every frame; a length bigger than `buf` is refused
+@@ -68,9 +73,7 @@ pub fn readFrame(r: *std.Io.Reader, buf: []u8) !Frame {
+     for (payload, 0..) |*byte, i| byte.* ^= mask[i % 4]; // unmask: each byte XOR one of the four mask bytes
+     return .{ .opcode = b0.opcode, .payload = payload, .fin = b0.fin };
+ }
+ 
+ test "the accept key for the RFC's example key" {
+     var buf: [28]u8 = undefined;
+     try std.testing.expectEqualStrings("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", acceptKey("dGhlIHNhbXBsZSBub25jZQ==", &buf));
+@@ -106,4 +109,10 @@ test "frames a server must refuse: unmasked, too big, an unknown opcode" {
+     var odd: std.Io.Reader = .fixed(&.{ 0x83, 0x80, 1, 2, 3, 4 });
+     try std.testing.expectError(error.BadOpcode, readFrame(&odd, &payload));
+ }
++
++test "a client's frame is masked, and reads back" {
++    var buf: [64]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try writeMaskedFrame(&w, .text, "Hello", .{ 0x37, 0xfa, 0x21, 0x3d });
++    try std.testing.expectEqualSlices(u8, &.{ 0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58 }, w.buffered()); // the RFC's
++}
