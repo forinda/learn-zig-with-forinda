@@ -15,3 +15,6 @@ code/steps/*/tour.db
 # Packages zig fetches (0.17 unpacks them into the project)
 zig-pkg/
 code/steps/*/board.log
+# Files kv writes while it runs (projects)
+code/projects/*/steps/*/data.kv
+code/projects/*/steps/*/data.kv.tmp
