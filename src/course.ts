@@ -144,3 +144,25 @@ export const parts: Part[] = [
     ],
   },
 ]
+
+/** A project after the parts: its own program, built the same way (concept pages, step code, lessons). `code`: the
+ * folder under code/projects/ (its steps in steps/, diffs in diffs/); `buildsOn`: the slugs of the parts it uses. */
+export type Project = Part & { code: string; buildsOn: string[] }
+
+export const projects: Project[] = [
+  {
+    slug: 'kv-database',
+    code: 'kv',
+    title: 'A key-value database',
+    summary: 'An append-only log, an index, crash recovery and compaction: what goes on inside a database, small enough to read.',
+    buildsOn: ['file-io', 'memory', 'data-structures', 'build-system'],
+    competencies: [
+      'I can store data so it survives a crash',
+      'I can design a storage engine and its API',
+    ],
+  },
+]
+
+/** The parts and the projects: every group a lesson can belong to. */
+export const units: Part[] = [...parts, ...projects]
+

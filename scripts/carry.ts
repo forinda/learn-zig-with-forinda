@@ -32,10 +32,13 @@ export function carry(steps: string, from: string, patch: string, opts = { test:
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [from, patch] = process.argv.slice(2)
   if (!from || !patch) {
-    console.error('usage: node scripts/carry.ts <fromStep> <patch>')
+    console.error('usage: node scripts/carry.ts <fromStep | project/fromStep> <patch>')
     process.exit(2)
   }
-  const r = carry(STEPS, from, patch)
+  // A project's step is named with its folder: kv/02-index carries through code/projects/kv/steps.
+  const [project, step] = from.includes('/') ? from.split('/') : [null, from]
+  const steps = project ? join(STEPS, '..', 'projects', project, 'steps') : STEPS
+  const r = carry(steps, step!, patch)
   console.log(`applied to: ${r.applied.join(', ') || 'none'}`)
   if (r.failedAt) {
     console.error(`stopped at ${r.failedAt}: the patch doesn't apply or its tests fail there; fix it by hand`)

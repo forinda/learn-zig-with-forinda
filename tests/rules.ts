@@ -3,9 +3,10 @@
 // Build it, and Stretch at the end of a part).
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { parts } from '../src/course.ts'
+import { projects, units, type Part } from '../src/course.ts'
 
 export const GAME = 'In the game'
+export const PROJECT = 'In the project'
 export const LESSON_STEPS = ['Recall', 'Predict', 'Fix it', 'Build it'] as const
 export const STRETCH = 'Stretch'
 export const MIN_QUIZZES = 3
@@ -39,16 +40,24 @@ const h2s = (text: string) => [...prose(text).matchAll(/^## (.+)$/gm)].map((m) =
 /** The text of one `##` section (up to the next `##`). */
 const section = (text: string, title: string) => text.split(new RegExp(`^## ${title}\\s*$`, 'm'))[1]?.split(/^## /m)[0] ?? ''
 
-/** Problems both kinds of page share: part and folder, step folder, no long retyped game code. */
-function common(file: string, fm: Record<string, string>, text: string, stepsDir: string): string[] {
+/** Where a part's or a project's step folders are, relative to the repository: code/steps for the parts,
+ * code/projects/<code>/steps for a project. */
+export function stepsPath(unit: Part | undefined): string {
+  const project = projects.find((p) => p.slug === unit?.slug)
+  return project ? `code/projects/${project.code}/steps` : 'code/steps'
+}
+
+/** Problems both kinds of page share: part (or project) and folder, step folder, no long retyped game code. */
+function common(file: string, fm: Record<string, string>, text: string, codeDir: string): string[] {
   const problems: string[] = []
-  const part = parts.find((p) => p.title === fm.group)
-  if (!part) problems.push(`group: "${fm.group}" is not a part`)
+  const part = units.find((p) => p.title === fm.group)
+  if (!part) problems.push(`group: "${fm.group}" is not a part or a project`)
   else if (basename(dirname(file)) !== part.slug) problems.push(`folder: a "${part.title}" page belongs in ${part.slug}/`)
-  if (!fm.step || !existsSync(join(stepsDir, fm.step))) problems.push(`step: code/steps/${fm.step} doesn't exist`)
+  const steps = stepsPath(part)
+  if (!fm.step || !existsSync(join(codeDir, '..', steps, fm.step))) problems.push(`step: ${steps}/${fm.step} doesn't exist`)
   for (const m of text.matchAll(/^```zig[^\n]*\n([\s\S]*?)^```/gm)) {
     const lines = m[1]!.split('\n').length - 1
-    if (lines > MAX_ZIG_LINES) problems.push(`code: a ${lines}-line zig block; game code comes from its step folder (<<< @/code/steps/...)`)
+    if (lines > MAX_ZIG_LINES) problems.push(`code: a ${lines}-line zig block; game code comes from its step folder (<<< @/${stepsPath(part)}/...)`)
   }
   return problems
 }
@@ -58,17 +67,21 @@ function linkedPages(text: string, prefix: string, pagesDir: string): string[] {
   return [...text.matchAll(new RegExp(`\\]\\((/${prefix}/[^)#\\s]+)`, 'g'))].map((m) => join(pagesDir, `${m[1]}.md`))
 }
 
-/** What's wrong with one guide page (empty: nothing). Headings are free (they name the concept); a page must have
- * an "In the game" section with code from its own step, and a diff only in the collapsed section at the end. */
-export function guideProblems(file: string, stepsDir: string, pagesDir: string): string[] {
+/** What's wrong with one guide page or project page (empty: nothing). Headings are free (they name the concept); a
+ * page must end with an "In the game" section ("In the project" for a project) with code from its own step, and a
+ * diff only in the collapsed section at the end. */
+export function guideProblems(file: string, codeDir: string, pagesDir: string): string[] {
   const text = readFileSync(file, 'utf8')
   const fm = frontmatter(text)
   const b = body(text)
-  const problems = common(file, fm, b, stepsDir)
+  const problems = common(file, fm, b, codeDir)
+  const part = units.find((p) => p.title === fm.group)
+  const last = projects.some((p) => p.slug === part?.slug) ? PROJECT : GAME
+  const steps = stepsPath(part)
   const h = h2s(b)
-  if (!h.includes(GAME)) problems.push(`game: no "## ${GAME}" section`)
-  else if (fm.step && !section(b, GAME).includes(`<<< @/code/steps/${fm.step}/`)) problems.push(`game: "${GAME}" includes no code from code/steps/${fm.step}/`)
-  if (h.length && h.at(-1) !== GAME) problems.push(`game: "${GAME}" must be the last section (it was "${h.at(-1)}")`)
+  if (!h.includes(last)) problems.push(`game: no "## ${last}" section`)
+  else if (fm.step && !section(b, last).includes(`<<< @/${steps}/${fm.step}/`)) problems.push(`game: "${last}" includes no code from ${steps}/${fm.step}/`)
+  if (h.length && h.at(-1) !== last) problems.push(`game: "${last}" must be the last section (it was "${h.at(-1)}")`)
   for (const m of b.matchAll(/<<< @\/code\/diffs\//g)) {
     const before = b.slice(0, m.index)
     if (before.lastIndexOf('<details>') < before.lastIndexOf('</details>') || before.lastIndexOf('<details>') === -1) problems.push('code: a diff outside the collapsed <details> section')
@@ -82,11 +95,11 @@ export function guideProblems(file: string, stepsDir: string, pagesDir: string):
 }
 
 /** What's wrong with one lesson (empty: nothing). */
-export function lessonProblems(file: string, stepsDir: string, pagesDir: string): string[] {
+export function lessonProblems(file: string, codeDir: string, pagesDir: string): string[] {
   const text = readFileSync(file, 'utf8')
   const fm = frontmatter(text)
   const b = body(text)
-  const problems = common(file, fm, b, stepsDir)
+  const problems = common(file, fm, b, codeDir)
   const h = h2s(b)
   const want = [...LESSON_STEPS].join('|')
   if (h.join('|') !== want && h.join('|') !== `${want}|${STRETCH}`) problems.push(`steps: [${h.join(', ')}], expected [${LESSON_STEPS.join(', ')}] (+ ${STRETCH})`)
@@ -96,24 +109,26 @@ export function lessonProblems(file: string, stepsDir: string, pagesDir: string)
   const build = section(b, 'Build it')
   if (!/zig build test/.test(build)) problems.push('Build it: no zig build test')
   if (!/^### Exercise/m.test(build)) problems.push('Build it: no ### Exercise')
-  const guides = linkedPages(b.split(/^## /m)[0] ?? '', 'guide', pagesDir)
-  const own = `/guide/${basename(dirname(file))}/${basename(file, '.md')}`
-  if (!guides.length) problems.push('guide: no "read first" link to its guide page (/guide/...) before the first step')
+  const unit = units.find((p) => p.title === fm.group)
+  const teaching = projects.some((p) => p.slug === unit?.slug) ? 'projects' : 'guide'
+  const guides = linkedPages(b.split(/^## /m)[0] ?? '', teaching, pagesDir)
+  const own = `/${teaching}/${basename(dirname(file))}/${basename(file, '.md')}`
+  if (!guides.length) problems.push(`guide: no "read first" link to its page (/${teaching}/...) before the first step`)
   else if (guides[0] !== join(pagesDir, `${own}.md`)) problems.push(`guide: links to ${guides[0]!.slice(pagesDir.length - 1, -3)}, expected its own guide page ${own}`)
   else if (!existsSync(guides[0]!)) problems.push(`guide: ${own} doesn't exist`)
-  const part = parts.find((p) => p.title === fm.group)
+  const part = unit
   if (part && !part.competencies.includes(fm.competency ?? '')) problems.push(`competency: "${fm.competency}" isn't listed for ${part.title} in src/course.ts`)
   return problems
 }
 
-/** Every guide page has a lesson at the same path under learn/, and every lesson a guide page. */
+/** Every guide (or project) page has a lesson at the same path under learn/, and every lesson a page. */
 export function pairProblems(pagesDir: string): string[] {
   const rel = (section: string) => mdUnder(join(pagesDir, section)).map((f) => f.slice(join(pagesDir, section).length))
-  const guide = new Set(rel('guide'))
+  const teaching = new Map([...rel('guide').map((f) => [f, 'guide'] as const), ...rel('projects').map((f) => [f, 'projects'] as const)])
   const learn = new Set(rel('learn'))
   return [
-    ...[...guide].filter((f) => !learn.has(f)).map((f) => `pair: guide${f} has no lesson learn${f}`),
-    ...[...learn].filter((f) => !guide.has(f)).map((f) => `pair: learn${f} has no guide page guide${f}`),
+    ...[...teaching].filter(([f]) => !learn.has(f)).map(([f, s]) => `pair: ${s}${f} has no lesson learn${f}`),
+    ...[...learn].filter((f) => !teaching.has(f)).map((f) => `pair: learn${f} has no guide or project page`),
   ]
 }
 
