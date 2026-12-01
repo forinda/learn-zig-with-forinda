@@ -1,0 +1,70 @@
+//! Courses from files: every `.txt` in a folder is a course, named after its file.
+
+const std = @import("std");
+
+const CoursePlan = @import("course.zig").CoursePlan;
+
+// #region load
+/// Every `.txt` file in `dir` as a course, in name order. Names and texts are allocated from `arena` and live as long
+/// as it does. `dir` must have been opened with `.iterate = true`.
+pub fn loadCourses(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ![]CoursePlan {
+    var found: std.ArrayList(CoursePlan) = .empty;
+    var entries = dir.iterate();
+    while (try entries.next(io)) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".txt")) continue;
+        const text = try dir.readFileAlloc(io, entry.name, arena, .limited(64 * 1024)); // a course is small
+        try found.append(arena, .{ .name = try courseName(arena, entry.name), .text = text });
+    }
+    // A folder lists its files in whatever order the system keeps them: sort, so the order is the same everywhere.
+    std.mem.sort(CoursePlan, found.items, {}, byName);
+    return found.items;
+}
+
+fn byName(_: void, a: CoursePlan, b: CoursePlan) bool {
+    return std.mem.lessThan(u8, a.name, b.name);
+}
+
+/// "route-planner.txt" becomes "Route Planner": no extension, dashes as spaces, each word capitalised.
+pub fn courseName(arena: std.mem.Allocator, file_name: []const u8) ![]u8 {
+    const stem = std.fs.path.stem(file_name); // "route-planner.txt" without its extension
+    const name = try arena.dupe(u8, stem);
+    for (name, 0..) |*c, i| {
+        if (c.* == '-') c.* = ' ';
+        if (i == 0 or name[i - 1] == ' ') c.* = std.ascii.toUpper(c.*);
+    }
+    return name;
+}
+// #endregion load
+
+// #region tests
+test "every .txt in the folder is a course, named by its file, in name order" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "linker-loop.txt", .data = "flat 5000\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "compile-pass.txt", .data = "flat 4000\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "notes.md", .data = "not a course" });
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const loaded = try loadCourses(arena.allocator(), io, tmp.dir);
+    try std.testing.expectEqual(@as(usize, 2), loaded.len);
+    try std.testing.expectEqualStrings("Compile Pass", loaded[0].name);
+    try std.testing.expectEqualStrings("flat 4000\n", loaded[0].text);
+    try std.testing.expectEqualStrings("Linker Loop", loaded[1].name);
+}
+
+test "a file name becomes a course name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqualStrings("Route Planner", try courseName(arena.allocator(), "route-planner.txt"));
+    try std.testing.expectEqualStrings("Heap Hill", try courseName(arena.allocator(), "heap-hill.txt"));
+}
+
+test "an empty folder has no courses" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqual(@as(usize, 0), (try loadCourses(arena.allocator(), std.testing.io, tmp.dir)).len);
+}
+// #endregion tests

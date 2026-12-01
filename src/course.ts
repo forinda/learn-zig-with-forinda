@@ -93,7 +93,7 @@ export const parts: Part[] = [
     summary: 'Files, readers and writers, JSON, versions and migrations, safe writes: a career that persists.',
     competencies: [
       'I can read and write files safely',
-      'I can save data as JSON and load older versions of it',
+      'I can save data in a file format of my own, text or binary',
     ],
   },
   {

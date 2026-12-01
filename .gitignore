@@ -6,3 +6,8 @@ dist/
 .superpowers/
 .zig-cache/
 zig-out/
+# Files the game writes while it runs (Part 8 on)
+code/steps/*/save.json
+code/steps/*/save.json.tmp
+code/steps/*/best.bin
+code/steps/*/best.bin.tmp

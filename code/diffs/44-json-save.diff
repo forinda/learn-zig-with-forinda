@@ -1,0 +1,199 @@
+diff --git src/course.zig src/course.zig
+--- src/course.zig
++++ src/course.zig
+@@ -115,10 +115,8 @@ pub fn parseCourse(gpa: std.mem.Allocator, name: []const u8, text: []const u8) P
+ }
+ 
+ /// A second course, flatter: the riders who are fastest on the flat should do better here.
+ /// A course to race: its name and its road as text.
+ pub const CoursePlan = struct { name: []const u8, text: []const u8 };
+ 
+ pub const linker_loop_text =
+     \\flat 5000
+diff --git src/course_files.zig src/course_files.zig
+--- src/course_files.zig
++++ src/course_files.zig
+@@ -4,7 +4,6 @@ const std = @import("std");
+ 
+ const CoursePlan = @import("course.zig").CoursePlan;
+ 
+ /// Every `.txt` file in `dir` as a course, in name order. Names and texts are allocated from `arena` and live as long
+ /// as it does. `dir` must have been opened with `.iterate = true`.
+ pub fn loadCourses(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ![]CoursePlan {
+@@ -34,9 +33,7 @@ pub fn courseName(arena: std.mem.Allocator, file_name: []const u8) ![]u8 {
+     }
+     return name;
+ }
+ 
+ test "every .txt in the folder is a course, named by its file, in name order" {
+     const io = std.testing.io;
+     var tmp = std.testing.tmpDir(.{ .iterate = true });
+@@ -67,4 +64,3 @@ test "an empty folder has no courses" {
+     defer arena.deinit();
+     try std.testing.expectEqual(@as(usize, 0), (try loadCourses(arena.allocator(), std.testing.io, tmp.dir)).len);
+ }
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -5,6 +5,7 @@ const std = @import("std");
+ const ClimbProfile = @import("course.zig").ClimbProfile;
+ const CoursePlan = @import("course.zig").CoursePlan;
+ const loadCourses = @import("course_files.zig").loadCourses;
++const save = @import("save.zig");
+ const Terrain = @import("course.zig").Terrain;
+ const compile_pass_text = @import("course.zig").compile_pass_text;
+ const course_name = @import("course.zig").course_name;
+@@ -65,6 +66,7 @@ test {
+     _ = @import("loop.zig");
+     _ = @import("sim.zig");
+     _ = @import("course_files.zig");
++    _ = @import("save.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -132,6 +134,25 @@ pub fn main(init: std.process.Init) !void {
+     // because each race's field (and the names in it) is freed when the race ends.
+     var standings: Standings = .empty;
+     defer freeStandings(gpa, &standings);
++    // Last time's season, if there is one: the standings carry on from where they were.
++    var races_done: u32 = 0;
++    const saved = save.loadSeason(init.arena.allocator(), init.io, std.Io.Dir.cwd()) catch |e| blk: {
++        try err.print("note: the save file can't be used ({s}); starting a new season\n", .{@errorName(e)});
++        try err.flush();
++        break :blk null;
++    };
++    if (saved) |season| {
++        races_done = season.races;
++        for (season.wins) |win| {
++            const key = try gpa.dupe(u8, win.name);
++            errdefer gpa.free(key);
++            try standings.put(gpa, key, win.wins);
++        }
++        try out.print("welcome back: {d} races so far\n", .{races_done});
++        try printStandings(gpa, out, &standings);
++    }
+ 
+     // A third course, planned on the map: the shortest route from the start to the finish.
+     var map = try CourseMap.init(gpa, &map_roads);
+@@ -147,7 +168,6 @@ pub fn main(init: std.process.Init) !void {
+     try out.print(" (fewest roads: ", .{});
+     try printRoute(out, fewest);
+     try out.print(")\n", .{});
+     // The courses come from the `courses` folder next to the game; without one, the two built in. They live until the
+     // program ends, so they go in `init.arena`, freed in one go at exit.
+     const arena = init.arena.allocator();
+@@ -164,7 +184,6 @@ pub fn main(init: std.process.Init) !void {
+     try plans.appendSlice(arena, if (from_files.len > 0) from_files else &courses);
+     try plans.append(arena, .{ .name = "Route Planner", .text = route_text });
+     const all_courses = plans.items;
+ 
+     // The season: courses unlock after others, and a topological sort of those rules gives the order.
+     const course_names = try arena.alloc([]const u8, all_courses.len);
+@@ -218,6 +237,10 @@ pub fn main(init: std.process.Init) !void {
+         try out.print("\nrace {d}: {s}\n", .{ race_no + 1, plan.name });
+         try playRace(gpa, out, &standings, plan, you_index, live, seed +% race_no); // each race its own seed
+         try printStandings(gpa, out, &standings);
++        races_done += 1;
++        try saveStandings(gpa, init.io, &standings, races_done);
+         const again = askLine(in, out, "Race again? (y/n) ") catch |e| switch (e) {
+             error.StreamTooLong => null, // an answer that long isn't "y"
+             else => return e,
+@@ -530,6 +553,17 @@ fn printStandings(gpa: std.mem.Allocator, w: *std.Io.Writer, standings: *const S
+     for (rows.items) |row| try w.print("  {d}  {s}\n", .{ row.wins, row.name });
+ }
+ 
++/// The season so far, written to the save file.
++fn saveStandings(gpa: std.mem.Allocator, io: std.Io, standings: *const Standings, races: u32) !void {
++    var wins: std.ArrayList(save.Win) = .empty;
++    defer wins.deinit(gpa);
++    var entries = standings.iterator();
++    while (entries.next()) |entry| try wins.append(gpa, .{ .name = entry.key_ptr.*, .wins = entry.value_ptr.* });
++    try save.saveSeason(gpa, io, std.Io.Dir.cwd(), .{ .races = races, .wins = wins.items });
++}
++
+ /// Does this answer mean "yes, race again"? Anything starting with y or Y does.
+ fn wantsMore(answer: ?[]const u8) bool {
+     const text = answer orelse return false;
+diff --git src/save.zig src/save.zig
+new file mode 100644
+--- /dev/null
++++ src/save.zig
+@@ -0,0 +1,86 @@
++//! The season on disk: what's been raced and who's won, as JSON, written so a crash can't lose it.
++
++const std = @import("std");
++
++/// The save format's version: raised whenever the format changes, so an older game can refuse a newer save.
++pub const version = 1;
++pub const save_file = "save.json";
++
++/// A rider's wins so far.
++pub const Win = struct { name: []const u8, wins: u32 };
++
++/// Everything about a season that outlives the program: how many races, and who won what.
++pub const Season = struct { version: u32 = version, races: u32, wins: []const Win };
++
++/// Writes `season` to the save file, safely: the JSON goes to a temporary file first, then that file is renamed over
++/// the save. A rename replaces the whole file at once, so a crash halfway through writing leaves the old save whole.
++pub fn saveSeason(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, season: Season) !void {
++    var json: std.Io.Writer.Allocating = .init(gpa);
++    defer json.deinit();
++    try std.json.Stringify.value(season, .{ .whitespace = .indent_2 }, &json.writer);
++    try dir.writeFile(io, .{ .sub_path = save_file ++ ".tmp", .data = json.written() });
++    try dir.rename(save_file ++ ".tmp", dir, save_file, io);
++}
++
++/// The saved season, or `null` if there's no save yet. Everything it returns is allocated from `arena`.
++pub fn loadSeason(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !?Season {
++    const text = dir.readFileAlloc(io, save_file, arena, .limited(1 << 20)) catch |e| switch (e) {
++        error.FileNotFound => return null, // a first season: nothing saved yet
++        else => return e,
++    };
++    // The version first, on its own: a save from a newer game should be refused with a clear reason, not fail
++    // somewhere in the middle over a field this game doesn't know.
++    const Header = struct { version: u32 };
++    const header = std.json.parseFromSliceLeaky(Header, arena, text, .{ .ignore_unknown_fields = true }) catch return error.BadSave;
++    if (header.version > version) return error.NewerSave;
++    return std.json.parseFromSliceLeaky(Season, arena, text, .{}) catch error.BadSave;
++}
++
++test "a season saved loads back the same" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const wins = [_]Win{ .{ .name = "Heap", .wins = 2 }, .{ .name = "Buffer", .wins = 1 } };
++    try saveSeason(std.testing.allocator, io, tmp.dir, .{ .races = 3, .wins = &wins });
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const loaded = (try loadSeason(arena.allocator(), io, tmp.dir)).?;
++    try std.testing.expectEqual(@as(u32, 3), loaded.races);
++    try std.testing.expectEqualDeep(@as([]const Win, &wins), loaded.wins);
++}
++
++test "no save file is no season, not an error" {
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    try std.testing.expect(try loadSeason(arena.allocator(), std.testing.io, tmp.dir) == null);
++}
++
++test "a save from a newer game, or not JSON at all, is refused" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    try tmp.dir.writeFile(io, .{ .sub_path = save_file, .data = "{\"version\":99,\"races\":1,\"wins\":[]}" });
++    try std.testing.expectError(error.NewerSave, loadSeason(arena.allocator(), io, tmp.dir));
++    try tmp.dir.writeFile(io, .{ .sub_path = save_file, .data = "races: 3" });
++    try std.testing.expectError(error.BadSave, loadSeason(arena.allocator(), io, tmp.dir));
++}
++
++test "saving leaves no temporary file behind" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try saveSeason(std.testing.allocator, io, tmp.dir, .{ .races = 1, .wins = &.{} });
++    try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(io, save_file ++ ".tmp", .{}));
++}
