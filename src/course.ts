@@ -161,6 +161,17 @@ export const projects: Project[] = [
       'I can design a storage engine and its API',
     ],
   },
+  {
+    slug: 'redis-server',
+    code: 'redis',
+    title: 'A Redis-compatible server',
+    summary: 'The protocol redis-cli speaks, commands, expiring keys, data kept in your own database, and pipelining: a server real clients use.',
+    buildsOn: ['networking', 'socket-io', 'memory'],
+    competencies: [
+      'I can implement a protocol that existing clients speak',
+      'I can build a server that keeps state for many clients',
+    ],
+  },
 ]
 
 /** The parts and the projects: every group a lesson can belong to. */
