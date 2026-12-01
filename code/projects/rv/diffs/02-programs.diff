@@ -303,3 +303,62 @@ diff --git src/main.zig src/main.zig
 +    _ = try run(ram, &console.writer, @embedFile("hello.elf"), 1_000_000);
 +    try std.testing.expectEqualStrings("Hello from RISC-V!\n3^10 = 59049\n", console.written());
  }
+diff --git guest/hello.zig guest/hello.zig
+new file mode 100644
+--- /dev/null
++++ guest/hello.zig
+@@ -0,0 +1,40 @@
++//! A program for the machine rv builds: no operating system, nothing but the CPU, memory and a serial port.
++
++/// The serial port (a 16550 UART, at QEMU's virt address): write a byte to it and it appears on the console.
++const uart: [*]volatile u8 = @ptrFromInt(0x1000_0000);
++
++/// The first instruction run: set the stack pointer (nothing has yet), call main, then stop. `naked`: no prologue,
++/// because there's no stack to save anything on until this sets one.
++export fn _start() linksection(".text.start") callconv(.naked) noreturn {
++    asm volatile (
++        \\ la sp, stack_top
++        \\ call main
++        \\ ecall
++    );
++}
++
++fn putc(c: u8) void {
++    while (uart[5] & 0x20 == 0) {} // the line status register: wait until it can take a byte
++    uart[0] = c;
++}
++
++export fn main() void {
++    for ("Hello from RISC-V!\n") |c| putc(c);
++    var n: u32 = 1;
++    for (0..10) |_| n *= 3; // no multiply instruction in RV32I: Zig calls its own software multiply
++    for ("3^10 = ") |c| putc(c);
++    var digits: [10]u8 = undefined;
++    var i: usize = digits.len;
++    while (true) {
++        i -= 1;
++        digits[i] = '0' + @as(u8, @intCast(n % 10));
++        n /= 10;
++        if (n == 0) break;
++    }
++    for (digits[i..]) |c| putc(c);
++    putc('\n');
++}
+diff --git guest/link.ld guest/link.ld
+new file mode 100644
+--- /dev/null
++++ guest/link.ld
+@@ -0,0 +1,13 @@
++/* Where everything goes in the machine's memory: code from the start of RAM (0x80000000, where QEMU's virt
++   machine jumps too), then constants, data and zeroed data, then 16 KB for the stack. */
++ENTRY(_start)
++SECTIONS {
++    . = 0x80000000;
++    .text : { *(.text.start) *(.text*) }
++    .rodata : { *(.rodata*) *(.srodata*) }
++    .data : { *(.data*) *(.sdata*) }
++    .bss : { *(.bss*) *(.sbss*) }
++    . = ALIGN(16);
++    . += 16 * 1024;
++    stack_top = .;
++}

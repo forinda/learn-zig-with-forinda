@@ -29,3 +29,206 @@ diff --git src/main.zig src/main.zig
 +        \\
 +    , console.written());
  }
+diff --git guest/kernel.zig guest/kernel.zig
+--- guest/kernel.zig
++++ guest/kernel.zig
+@@ -20,9 +20,17 @@ export fn _start() linksection(".text.start") callconv(.naked) noreturn {
+     );
+ }
+ 
++var last_printed: u8 = '\n';
++
+ fn putc(c: u8) void {
+     while (uart[5] & 0x20 == 0) {}
+     uart[0] = c;
++    last_printed = c;
++}
++
++/// Starts a new line unless the console is already at the start of one.
++fn newLine() void {
++    if (last_printed != '\n') putc('\n');
+ }
+ 
+ fn print(text: []const u8) void {
+@@ -46,10 +54,24 @@ fn powerOff() noreturn {
+ /// The program's registers, saved on a trap so the kernel can use the CPU and then put them all back: x1 to x31 at
+ /// 4 bytes each (x0 is always zero; its place is unused).
+-const Frame = extern struct { x: [32]u32 };
+-var frame: Frame = undefined;
++const Frame = extern struct { x: [32]u32 = @splat(0) };
+ 
++/// A process: its saved registers, where it was (pc), whether it has exited, and a name for the console.
++const Process = struct {
++    frame: Frame = .{},
++    pc: u32,
++    done: bool = false,
++    name: u8,
++};
++
++var stacks: [2][4096]u8 align(16) = undefined;
++var processes = [_]Process{ .{ .pc = 0, .name = 'A' }, .{ .pc = 0, .name = 'B' } };
++var current: usize = 0;
++var switches: u32 = 0;
++
+ /// "sw x1, 4(t6)" ... "sw x30, 120(t6)": written at compile time rather than by hand.
+ fn eachRegister(comptime op: []const u8) []const u8 {
+@@ -78,48 +100,54 @@ fn trapEntry() align(4) callconv(.naked) void {
+ }
+ 
+-var ticks: u32 = 0;
+-
+-/// The kernel's side of a trap. mcause says why: its top bit set means an interrupt (7: the timer), 8 is an `ecall`
+-/// from user mode (a system call), anything else is the program doing something it may not, and it's stopped.
++/// The kernel's side of a trap. A timer interrupt switches to the next process; a system call is served for the
++/// process that made it; anything else stops that process.
+ export fn handleTrap(f: *Frame) callconv(.c) void {
+     const cause = csrRead("mcause");
+     const at = csrRead("mepc");
+-    if (cause == 0x8000_0007) return timerTick(); // mepc is the instruction it interrupted: return to it
++    if (cause == 0x8000_0007) { // the timer: the running process has had its turn
++        mtimecmp.* = mtime.* + interval;
++        processes[current].pc = at;
++        return schedule();
++    }
+     if (cause == 8) {
+-        systemCall(f);
+         csrWrite("mepc", at + 4); // return after the ecall, not to it
+-        return;
++        return systemCall(f);
+     }
+-    print("kernel: the program was stopped: cause ");
++    print("kernel: process ");
++    putc(processes[current].name);
++    print(" was stopped: cause ");
+     printHex(cause);
+-    print(" at ");
+-    printHex(at);
+-    print(", mtval ");
+-    printHex(csrRead("mtval"));
+     print("\n");
+-    powerOff();
++    exitCurrent();
+ }
+ 
+-/// The timer went off: the kernel has the CPU back, whatever the program was doing. Set the next tick; after five,
+-/// say how far the program got, and stop.
+-fn timerTick() void {
+-    ticks += 1;
+-    print("kernel: tick ");
+-    putc('0' + @as(u8, @intCast(ticks)));
+-    print("\n");
+-    if (ticks == 5) {
+-        print("kernel: five ticks; the program's counter is at ");
+-        printHex(counter);
+-        print("\n");
+-        powerOff();
++/// Round robin: the next process that hasn't exited gets the CPU. Its frame becomes the one the trap code restores
++/// from (mscratch), and its pc where mret goes. If none is left, the machine switches off.
++fn schedule() void {
++    for (1..processes.len + 1) |n| {
++        const next = (current + n) % processes.len;
++        if (processes[next].done) continue;
++        if (next != current) switches += 1;
++        current = next;
++        csrWrite("mscratch", @intFromPtr(&processes[next].frame));
++        csrWrite("mepc", processes[next].pc);
++        return;
+     }
+-    mtimecmp.* = mtime.* + interval;
++    print("kernel: every process has exited, after ");
++    printHex(switches);
++    print(" switches\n");
++    powerOff();
++}
++
++fn exitCurrent() void {
++    processes[current].done = true;
++    schedule();
+ }
+ 
+ /// The system call number in a7, arguments in a0 to a2, the result back in a0: Linux's convention on RISC-V, and
+@@ -133,10 +161,13 @@ fn systemCall(f: *Frame) void {
+             f.x[10] = f.x[12];
+         },
+         93 => { // exit(code)
+-            print("kernel: the program exited with ");
++            newLine(); // the processes' letters share the line
++            print("kernel: process ");
++            putc(processes[current].name);
++            print(" exited with ");
+             printHex(a0);
+             print("\n");
+-            powerOff();
++            exitCurrent();
+         },
+         else => f.x[10] = @bitCast(@as(i32, -38)), // ENOSYS: no such system call
+     }
+@@ -160,20 +191,23 @@ var user_stack: [4096]u8 align(16) = undefined;
+ 
+ export fn kmain() noreturn {
+-    print("kernel: starting the program in user mode\n");
++    print("kernel: starting two processes\n");
++    processes[0].pc = @intFromPtr(&programA);
++    processes[1].pc = @intFromPtr(&programB);
++    for (&processes, &stacks) |*p, *stack| p.frame.x[2] = @intFromPtr(stack) + stack.len; // x2 is sp
+     csrWrite("pmpaddr0", 0xffff_ffff); // QEMU checks memory protection for user mode: allow everything
+-    csrWrite("pmpcfg0", 0x1f); //         (read, write, execute; one region covering all addresses)
+-    csrWrite("mscratch", @intFromPtr(&frame));
++    csrWrite("pmpcfg0", 0x1f);
+     csrWrite("mtvec", @intFromPtr(&trapEntry));
+-    mtimecmp.* = mtime.* + interval; // the first tick
+-    csrWrite("mie", 0x80); //           timer interrupts on (MTIE); they're taken in user mode
+-    csrWrite("mepc", @intFromPtr(&userMain)); // where mret goes
++    mtimecmp.* = mtime.* + interval;
++    csrWrite("mie", 0x80); // timer interrupts on
++    csrWrite("mscratch", @intFromPtr(&processes[0].frame));
++    csrWrite("mepc", processes[0].pc);
+     csrWrite("mstatus", 0); // MPP = 0: mret goes to user mode
+     asm volatile (
+         \\ mv sp, %[stack]
+         \\ mret
+         :
+-        : [stack] "r" (@intFromPtr(&user_stack) + user_stack.len),
++        : [stack] "r" (processes[0].frame.x[2]),
+     );
+     unreachable;
+ }
+@@ -192,13 +226,32 @@ fn write(text: []const u8) void {
+         : .{ .memory = true });
+ }
+ 
+-/// Counted by the program, read by the kernel: volatile, so every count is a real store to memory.
+-var counter: u32 = 0;
++fn exit(code: u32) noreturn {
++    asm volatile ("ecall"
++        :
++        : [n] "{a7}" (93),
++          [code] "{a0}" (code),
++    );
++    unreachable;
++}
++
++/// Each process prints its letter six times, with a stretch of busy work between (about a tick's worth), then exits.
++/// Neither ever gives the CPU away: the timer decides who runs.
++fn work(letter: []const u8) noreturn {
++    for (0..6) |_| {
++        write(letter);
++        var spin: u32 = 0;
++        const s: *volatile u32 = &spin;
++        while (s.* < 20_000) s.* += 1;
++    }
++    exit(0);
++}
++
++fn programA() callconv(.c) noreturn {
++    work("A");
++}
+ 
+-/// A program that never gives the CPU back: no system call, no end. Only the timer takes it away.
+-fn userMain() callconv(.c) noreturn {
+-    write("program: counting, and never stopping\n");
+-    const c: *volatile u32 = &counter;
+-    while (true) c.* += 1;
++fn programB() callconv(.c) noreturn {
++    work("B");
+ }

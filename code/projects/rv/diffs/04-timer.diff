@@ -101,3 +101,84 @@ diff --git src/main.zig src/main.zig
      ));
 -    try std.testing.expect(std.mem.indexOf(u8, out, "never printed") == null);
  }
+diff --git guest/kernel.zig guest/kernel.zig
+--- guest/kernel.zig
++++ guest/kernel.zig
+@@ -5,6 +5,13 @@ const std = @import("std");
+ 
+ const uart: [*]volatile u8 = @ptrFromInt(0x1000_0000);
+ const finisher: *volatile u32 = @ptrFromInt(0x0010_0000);
++/// The CLINT's timer, at QEMU virt's addresses: the time now, and when to interrupt.
++const mtime: *volatile u64 = @ptrFromInt(0x0200_bff8);
++const mtimecmp: *volatile u64 = @ptrFromInt(0x0200_4000);
++/// Between timer interrupts: 100 000 ticks (100 000 instructions on rv; 10 ms on QEMU's 10 MHz clock).
++const interval = 100_000;
+ 
+ export fn _start() linksection(".text.start") callconv(.naked) noreturn {
+     asm volatile (
+@@ -71,12 +78,15 @@ fn trapEntry() align(4) callconv(.naked) void {
+ }
+ 
++var ticks: u32 = 0;
++
+-/// The kernel's side of a trap. mcause says why: 8 is an `ecall` from user mode (a system call); anything else is
+-/// the program doing something it may not, and it's stopped.
++/// The kernel's side of a trap. mcause says why: its top bit set means an interrupt (7: the timer), 8 is an `ecall`
++/// from user mode (a system call), anything else is the program doing something it may not, and it's stopped.
+ export fn handleTrap(f: *Frame) callconv(.c) void {
+     const cause = csrRead("mcause");
+     const at = csrRead("mepc");
++    if (cause == 0x8000_0007) return timerTick(); // mepc is the instruction it interrupted: return to it
+     if (cause == 8) {
+         systemCall(f);
+         csrWrite("mepc", at + 4); // return after the ecall, not to it
+@@ -93,6 +103,24 @@ export fn handleTrap(f: *Frame) callconv(.c) void {
+ }
+ 
++/// The timer went off: the kernel has the CPU back, whatever the program was doing. Set the next tick; after five,
++/// say how far the program got, and stop.
++fn timerTick() void {
++    ticks += 1;
++    print("kernel: tick ");
++    putc('0' + @as(u8, @intCast(ticks)));
++    print("\n");
++    if (ticks == 5) {
++        print("kernel: five ticks; the program's counter is at ");
++        printHex(counter);
++        print("\n");
++        powerOff();
++    }
++    mtimecmp.* = mtime.* + interval;
++}
++
+ /// The system call number in a7, arguments in a0 to a2, the result back in a0: Linux's convention on RISC-V, and
+ /// Linux's numbers for write (64) and exit (93).
+@@ -137,6 +165,8 @@ export fn kmain() noreturn {
+     csrWrite("pmpcfg0", 0x1f); //         (read, write, execute; one region covering all addresses)
+     csrWrite("mscratch", @intFromPtr(&frame));
+     csrWrite("mtvec", @intFromPtr(&trapEntry));
++    mtimecmp.* = mtime.* + interval; // the first tick
++    csrWrite("mie", 0x80); //           timer interrupts on (MTIE); they're taken in user mode
+     csrWrite("mepc", @intFromPtr(&userMain)); // where mret goes
+     csrWrite("mstatus", 0); // MPP = 0: mret goes to user mode
+     asm volatile (
+@@ -162,13 +192,13 @@ fn write(text: []const u8) void {
+         : .{ .memory = true });
+ }
+ 
++/// Counted by the program, read by the kernel: volatile, so every count is a real store to memory.
++var counter: u32 = 0;
++
++/// A program that never gives the CPU back: no system call, no end. Only the timer takes it away.
+ fn userMain() callconv(.c) noreturn {
+-    write("program: hello from user mode\n");
+-    write("program: now reading a machine-mode register...\n");
+-    _ = asm volatile ("csrr %[v], mstatus"
+-        : [v] "=r" (-> u32),
+-    ); // not allowed in user mode: a trap
+-    write("program: (never printed)\n");
+-    while (true) {}
++    write("program: counting, and never stopping\n");
++    const c: *volatile u32 = &counter;
++    while (true) c.* += 1;
+ }
