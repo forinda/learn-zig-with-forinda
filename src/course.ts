@@ -139,7 +139,8 @@ export const parts: Part[] = [
     title: 'Shipping',
     summary: 'Profiling, making it faster where it matters, release builds for every system, and handing it over.',
     competencies: [
-      'I can measure and speed up a program, and ship it',
+      'I can measure a program and speed it up where it matters',
+      'I can ship a program for every system',
     ],
   },
 ]

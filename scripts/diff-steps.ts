@@ -11,7 +11,7 @@ import { listSteps, STEPS } from './check-steps.ts'
 
 export const DIFFS = fileURLToPath(new URL('../code/diffs/', import.meta.url))
 
-const FILES = ['build.zig', 'build.zig.zon', 'src', 'courses', 'tools', 'packages']
+const FILES = ['build.zig', 'build.zig.zon', 'src', 'courses', 'tools', 'packages', 'README.md', '.github']
 
 /** The diff from step folder `prev` to its sibling `cur`, with paths as the reader sees them (src/main.zig).
  * Only files git would keep are compared (never a local .zig-cache or zig-pkg): each step's kept files are copied into

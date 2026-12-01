@@ -1,0 +1,165 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -6,6 +6,11 @@ pub fn build(b: *std.Build) void {
+     const seed = b.option(u64, "seed", "Race every season with this seed (default: a fresh one each time)");
+     const options = b.addOptions();
+     options.addOption(?u64, "seed", seed);
++    // The version is written once, in build.zig.zon, and the program is told it while building: `tour --version`.
++    const version = @import("build.zig.zon").version;
++    options.addOption([]const u8, "version", version);
+ 
+     // The built-in courses, generated while building by a program built for this computer (see step 49).
+     const gen = b.addExecutable(.{
+@@ -70,10 +75,17 @@ pub fn build(b: *std.Build) void {
+         const for_system = b.resolveTargetQuery(system.query);
+         const release_bars = b.dependency("bars", .{ .target = for_system, .optimize = .ReleaseSafe }).module("bars");
+         const built = addPrograms(b, for_system, .ReleaseSafe, options, generated, release_bars);
+-        const install = b.addInstallArtifact(built.tour, .{
+-            .dest_dir = .{ .override = .{ .custom = b.fmt("release/{s}", .{system.name}) } },
+-        });
++        built.tour.root_module.strip = true; // no debug info: a player doesn't need it, and it's most of the size
++        // zig-out/release/tour-0.1.0-x86_64-linux/: the program, the courses it reads, and how to use it.
++        const folder = b.fmt("release/tour-{s}-{s}", .{ version, system.name });
++        const install = b.addInstallArtifact(built.tour, .{ .dest_dir = .{ .override = .{ .custom = folder } } });
++        const courses = b.addInstallDirectory(.{ .source_dir = b.path("courses"), .install_dir = .prefix, .install_subdir = b.fmt("{s}/courses", .{folder}) });
++        const readme = b.addInstallFile(b.path("README.md"), b.fmt("{s}/README.md", .{folder}));
+         release.dependOn(&install.step);
++        release.dependOn(&courses.step);
++        release.dependOn(&readme.step);
+     }
+ }
+ 
+diff --git src/help.txt src/help.txt
+--- src/help.txt
++++ src/help.txt
+@@ -2,6 +2,7 @@ Tour: a cycling race in your terminal.
+ 
+   zig build run                 play a season
+   zig build run -- --help       this help
++  zig build run -- --version    which version this is
+   zig build run -Dseed=42       every season with seed 42, to replay it
+   zig build stats -- 500        simulate 500 races and count the wins
+ 
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -80,6 +80,12 @@ pub fn main(init: std.process.Init) !void {
+         try out.writeAll(help);
+         return out.flush();
+     }
++    if (args.len > 1 and std.mem.eql(u8, args[1], "--version")) {
++        try out.print("tour {s}\n", .{build_options.version});
++        return out.flush();
++    }
+ 
+     // What the player types comes in through a reader, with its own buffer: one answer at a time.
+     var in_buffer: [64]u8 = undefined;
+@@ -747,3 +753,8 @@ test "the help is built into the game, and every built-in course reads" {
+     try std.testing.expectEqual(@as(usize, 2), plans.len);
+     try std.testing.expectEqualStrings("Compile Pass", plans[0].name);
+ }
++
++test "the version is a real version number, from build.zig.zon" {
++    const version = try std.SemanticVersion.parse(build_options.version);
++    try std.testing.expect(version.major > 0 or version.minor > 0 or version.patch > 0);
++}
+diff --git README.md README.md
+new file mode 100644
+--- /dev/null
++++ README.md
+@@ -0,0 +1,46 @@
++# Tour
++
++A cycling race in your terminal. Eight riders, a season of courses, chance, and computer riders who pace themselves
++and attack on the climbs. You ride one of them.
++
++## Play
++
++Download the archive for your system from the releases page, unpack it, and run `tour` (`tour.exe` on Windows) from
++the unpacked folder, in a terminal:
++
++```sh
++./tour            # play a season
++./tour --help     # what else it can do
++./tour --version  # which version this is
++```
++
++In a race:
++
++| Key | Does |
++|---|---|
++| Up / Down | ride harder / easier (effort 1 to 5; above 3 spends energy) |
++| Space | pause |
++| + / - | speed the clock up / slow it down |
++| q | leave the race |
++
++Your season is saved in `save.json` and the best times in `best.bin`, next to where you run it.
++
++## Courses
++
++The courses are the `.txt` files in `courses/`. Copy one, change it, and it's in the next season.
++
++## Build it yourself
++
++You need [Zig](https://ziglang.org/download/) 0.17.0.
++
++```sh
++zig build run              # play
++zig build test             # every test
++zig build stats -- 500     # 500 races simulated, and who won them
++zig build board            # the results server: open http://127.0.0.1:8080/
++zig build release          # the game for Linux, Windows and macOS, in zig-out/release/
++```
++
++## How it was made
++
++Tour is built step by step in the course *Zero to Hero in Zig*: every file here is explained there.
+diff --git .github/workflows/release.yml .github/workflows/release.yml
+new file mode 100644
+--- /dev/null
++++ .github/workflows/release.yml
+@@ -0,0 +1,43 @@
++# A release, made by GitHub when you push a version tag:
++#   git tag v0.1.0 && git push origin v0.1.0
++# One Linux machine builds the game for all three systems (Zig cross-compiles), checks it first, packs each folder
++# in zig-out/release/ into an archive, and attaches the archives to a GitHub release named after the tag.
++name: Release
++
++on:
++  push:
++    tags: ["v*"]
++
++permissions:
++  contents: write # to create the release and upload to it
++
++jobs:
++  release:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v5
++      - uses: mlugg/setup-zig@v2
++        with:
++          version: 0.17.0
++      - name: The tag matches build.zig.zon
++        run: |
++          zig build run -- --version | grep -qx "tour ${GITHUB_REF_NAME#v}" \
++            || { echo "tag $GITHUB_REF_NAME, but build.zig.zon says $(zig build run -- --version)"; exit 1; }
++      - name: Test
++        run: zig build test
++      - name: Build for every system
++        run: zig build release
++      - name: Pack
++        working-directory: zig-out/release
++        run: |
++          for dir in tour-*; do
++            case "$dir" in
++              *windows*) zip -qr "$dir.zip" "$dir" ;;
++              *) tar -czf "$dir.tar.gz" "$dir" ;;
++            esac
++          done
++          ls -l
++      - name: Publish
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: gh release create "$GITHUB_REF_NAME" --generate-notes zig-out/release/*.tar.gz zig-out/release/*.zip
