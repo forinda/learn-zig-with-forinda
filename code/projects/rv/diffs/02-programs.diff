@@ -1,0 +1,364 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -3,16 +3,41 @@ const std = @import("std");
+ pub fn build(b: *std.Build) void {
+     const target = b.standardTargetOptions(.{});
+     const optimize = b.standardOptimizeOption(.{});
++
++    // The guest: a program for the machine rv builds, compiled for RISC-V. 32-bit, the base instructions only
++    // (generic_rv32: no multiply, no compressed instructions), no operating system ("freestanding").
++    const riscv = b.resolveTargetQuery(.{
++        .cpu_arch = .riscv32,
++        .os_tag = .freestanding,
++        .cpu_model = .{ .explicit = &std.Target.riscv.cpu.generic_rv32 },
++    });
++    const hello = b.addExecutable(.{
++        .name = "hello",
++        .root_module = b.createModule(.{ .root_source_file = b.path("guest/hello.zig"), .target = riscv, .optimize = .ReleaseSmall }),
++    });
++    hello.setLinkerScript(b.path("guest/link.ld"));
++    hello.entry = .disabled; // the linker script names it
++    b.getInstallStep().dependOn(&b.addInstallArtifact(hello, .{ .dest_dir = .{ .override = .{ .custom = "guest" } } }).step);
++
+     const exe = b.addExecutable(.{
+         .name = "rv",
+         .root_module = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize }),
+     });
++    exe.root_module.addAnonymousImport("hello.elf", .{ .root_source_file = hello.getEmittedBin() }); // for the tests
+     b.installArtifact(exe);
+ 
+     const run = b.addRunArtifact(exe);
+-    run.addPassthruArgs(); // zig build run -- demo
++    run.addPassthruArgs(); // zig build run -- run zig-out/guest/hello
+     b.step("run", "Run rv").dependOn(&run.step);
+ 
++    // `zig build hello`: the guest, on the emulator.
++    const run_hello = b.addRunArtifact(exe);
++    run_hello.addArg("run");
++    run_hello.addFileArg(hello.getEmittedBin());
++    b.step("hello", "Run the hello guest on the emulator").dependOn(&run_hello.step);
++
+     const tests = b.addTest(.{ .root_module = exe.root_module });
+     b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+ }
+diff --git src/bus.zig src/bus.zig
+new file mode 100644
+--- /dev/null
++++ src/bus.zig
+@@ -0,0 +1,44 @@
++//! The bus: every load and store goes here, and the address decides where it lands. RAM is one range; a device is
++//! another, and reading or writing its addresses talks to the device. That's memory-mapped I/O, and it's how a
++//! program with no operating system reaches the outside world.
++
++const std = @import("std");
++
++/// QEMU's "virt" machine's addresses, so a program built for one runs on the other.
++pub const ram_base: u32 = 0x8000_0000;
++pub const uart_base: u32 = 0x1000_0000;
++
++pub const Bus = struct {
++    ram: []u8,
++    /// Where the serial port's output goes (the terminal, or a buffer in the tests).
++    console: *std.Io.Writer,
++
++    pub fn load(bus: *Bus, comptime T: type, addr: u32) !T {
++        if (addr >= ram_base) return std.mem.readInt(T, (try bus.ramSlice(addr, @sizeOf(T)))[0..@sizeOf(T)], .little);
++        if (addr >= uart_base and addr < uart_base + 8) {
++            // The line status register (offset 5): bit 5 "ready to send", bit 6 "all sent". Always ready here.
++            return if (addr - uart_base == 5) 0x60 else 0;
++        }
++        return error.AccessFault;
++    }
++
++    pub fn store(bus: *Bus, comptime T: type, addr: u32, value: T) !void {
++        if (addr >= ram_base) return std.mem.writeInt(T, (try bus.ramSlice(addr, @sizeOf(T)))[0..@sizeOf(T)], value, .little);
++        if (addr == uart_base) { // the transmit register: a byte written here is a byte sent
++            bus.console.writeByte(@truncate(value)) catch return error.AccessFault;
++            if (value == '\n') bus.console.flush() catch {};
++            return;
++        }
++        if (addr > uart_base and addr < uart_base + 8) return; // the UART's other registers: settings, ignored
++        return error.AccessFault;
++    }
++
++    fn ramSlice(bus: *Bus, addr: u32, len: u32) ![]u8 {
++        if (addr - ram_base > bus.ram.len - len) return error.AccessFault;
++        return bus.ram[addr - ram_base ..][0..len];
++    }
++};
+diff --git src/cpu.zig src/cpu.zig
+--- src/cpu.zig
++++ src/cpu.zig
+@@ -3,34 +3,15 @@
+ 
+ const std = @import("std");
+ 
+-/// RAM, where QEMU's "virt" machine has it: from 0x8000_0000. (Other addresses come in step 02.)
+-pub const ram_base: u32 = 0x8000_0000;
+-
+-pub const Memory = struct {
+-    ram: []u8,
+-
+-    fn slice(m: *Memory, addr: u32, len: u32) ![]u8 {
+-        if (addr < ram_base or addr - ram_base > m.ram.len - len) return error.AccessFault;
+-        return m.ram[addr - ram_base ..][0..len];
+-    }
+-
+-    pub fn load(m: *Memory, comptime T: type, addr: u32) !T {
+-        return std.mem.readInt(T, (try m.slice(addr, @sizeOf(T)))[0..@sizeOf(T)], .little); // RISC-V is little-endian
+-    }
+-
+-    pub fn store(m: *Memory, comptime T: type, addr: u32, value: T) !void {
+-        std.mem.writeInt(T, (try m.slice(addr, @sizeOf(T)))[0..@sizeOf(T)], value, .little);
+-    }
+-};
++const Bus = @import("bus.zig").Bus;
++pub const ram_base = @import("bus.zig").ram_base;
+ 
+ pub const Cpu = struct {
+     /// x0 to x31. x0 is always zero: writes to it are dropped.
+     x: [32]u32 = @splat(0),
+     pc: u32 = ram_base,
+-    memory: *Memory,
++    bus: *Bus,
+     /// Set by `ecall` (for now: step 03 turns it into a trap into the kernel).
+     halted: bool = false,
+@@ -42,7 +23,7 @@ pub const Cpu = struct {
+     /// Runs one instruction.
+     pub fn step(cpu: *Cpu) !void {
+-        const inst = try cpu.memory.load(u32, cpu.pc);
++        const inst = try cpu.bus.load(u32, cpu.pc);
+         const d: Decoded = .from(inst);
+         var next = cpu.pc +% 4;
+         switch (d.opcode) {
+@@ -74,20 +55,20 @@ pub const Cpu = struct {
+ 
+     fn loadValue(cpu: *Cpu, funct3: u3, addr: u32) !u32 {
+         return switch (funct3) {
+-            0 => @bitCast(@as(i32, try cpu.memory.load(i8, addr))), // lb: sign-extended
+-            1 => @bitCast(@as(i32, try cpu.memory.load(i16, addr))), // lh
+-            2 => try cpu.memory.load(u32, addr), // lw
+-            4 => try cpu.memory.load(u8, addr), // lbu: zero-extended
+-            5 => try cpu.memory.load(u16, addr), // lhu
++            0 => @bitCast(@as(i32, try cpu.bus.load(i8, addr))), // lb: sign-extended
++            1 => @bitCast(@as(i32, try cpu.bus.load(i16, addr))), // lh
++            2 => try cpu.bus.load(u32, addr), // lw
++            4 => try cpu.bus.load(u8, addr), // lbu: zero-extended
++            5 => try cpu.bus.load(u16, addr), // lhu
+             else => error.IllegalInstruction,
+         };
+     }
+ 
+     fn storeValue(cpu: *Cpu, funct3: u3, addr: u32, value: u32) !void {
+         switch (funct3) {
+-            0 => try cpu.memory.store(u8, addr, @truncate(value)), // sb
+-            1 => try cpu.memory.store(u16, addr, @truncate(value)), // sh
+-            2 => try cpu.memory.store(u32, addr, value), // sw
++            0 => try cpu.bus.store(u8, addr, @truncate(value)), // sb
++            1 => try cpu.bus.store(u16, addr, @truncate(value)), // sh
++            2 => try cpu.bus.store(u32, addr, value), // sw
+             else => return error.IllegalInstruction,
+         }
+     }
+@@ -206,12 +187,14 @@ pub const enc = struct {
+ };
+ 
++var test_console: std.Io.Writer = .fixed(&.{});
++
+ /// Runs `program` from the start of RAM until it halts, at most `limit` instructions.
+ fn runProgram(program: []const u32, ram: []u8, limit: usize) !Cpu {
+     @memset(ram, 0);
+     for (program, 0..) |word, n| std.mem.writeInt(u32, ram[n * 4 ..][0..4], word, .little);
+-    var memory: Memory = .{ .ram = ram };
+-    var cpu: Cpu = .{ .memory = &memory };
++    var bus: Bus = .{ .ram = ram, .console = &test_console };
++    var cpu: Cpu = .{ .bus = &bus };
+     for (0..limit) |_| {
+         try cpu.step();
+         if (cpu.halted) return cpu;
+diff --git src/elf.zig src/elf.zig
+new file mode 100644
+--- /dev/null
++++ src/elf.zig
+@@ -0,0 +1,38 @@
++//! ELF, the file format compilers write programs in: a header, then "program headers" saying which bytes of the
++//! file go where in memory. Loading a program is copying those bytes there, then starting at the entry address.
++
++const std = @import("std");
++const Bus = @import("bus.zig").Bus;
++
++/// Copies each loadable segment of a 32-bit little-endian RISC-V ELF file into the machine's memory (zeroing the
++/// part the file doesn't have: zeroed variables), and returns the address to start at.
++pub fn load(bus: *Bus, file: []const u8) !u32 {
++    if (file.len < 52 or !std.mem.eql(u8, file[0..4], "\x7fELF")) return error.NotElf;
++    if (file[4] != 1 or file[5] != 1) return error.Not32BitLittleEndian; // ELFCLASS32, ELFDATA2LSB
++    if (read(u16, file, 18) != 243) return error.NotRiscV; // e_machine: EM_RISCV
++    const entry = read(u32, file, 24);
++    const ph_offset = read(u32, file, 28);
++    const ph_size = read(u16, file, 42);
++    const ph_count = read(u16, file, 44);
++    for (0..ph_count) |n| {
++        const ph = ph_offset + n * ph_size;
++        if (ph + 32 > file.len) return error.BadElf;
++        if (read(u32, file, ph) != 1) continue; // only PT_LOAD segments go into memory
++        const offset = read(u32, file, ph + 4);
++        const vaddr = read(u32, file, ph + 8);
++        const file_size = read(u32, file, ph + 16);
++        const mem_size = read(u32, file, ph + 20);
++        if (@as(u64, offset) + file_size > file.len or file_size > mem_size) return error.BadElf;
++        for (0..mem_size) |i| { // byte by byte through the bus: a segment outside RAM is an error, not a crash
++            const byte: u8 = if (i < file_size) file[offset + i] else 0;
++            try bus.store(u8, vaddr + @as(u32, @intCast(i)), byte);
++        }
++    }
++    return entry;
++}
++
++fn read(comptime T: type, file: []const u8, at: usize) T {
++    return std.mem.readInt(T, file[at..][0..@sizeOf(T)], .little);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,49 +1,53 @@
+ //! rv: a RISC-V computer in Zig, and (by step 05) a small kernel running on it.
+ //!
+-//!     zig build run -- demo
++//!     zig build hello                          the guest program, built for RISC-V and run here
++//!     zig build run -- run zig-out/guest/hello
+ 
+ const std = @import("std");
+-const cpu_ = @import("cpu.zig");
+-const enc = cpu_.enc;
++const Cpu = @import("cpu.zig").Cpu;
++const Bus = @import("bus.zig").Bus;
++const elf = @import("elf.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
++    const io = init.io;
+     var buffer: [1024]u8 = undefined;
+-    var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
++    var stdout: std.Io.File.Writer = .init(.stdout(), io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len != 2 or !std.mem.eql(u8, args[1], "demo")) return out.writeAll("usage: rv demo\n");
++    if (args.len != 3 or !std.mem.eql(u8, args[1], "run")) return out.writeAll("usage: rv run <program.elf>\n");
++    const file = try std.Io.Dir.cwd().readFileAlloc(io, args[2], init.gpa, .limited(64 << 20));
++    defer init.gpa.free(file);
++    const ram = try init.gpa.alloc(u8, 16 << 20); // 16 MB
++    defer init.gpa.free(ram);
++    const instructions = try run(ram, out, file, 100_000_000);
++    std.debug.print("({d} instructions)\n", .{instructions});
++}
+ 
+-    // Fibonacci numbers below 1000, in a loop, each one stored to memory as it's made.
+-    const program = [_]u32{
+-        enc.addi(10, 0, 0), //            a0 = 0          (one number)
+-        enc.addi(11, 0, 1), //            a1 = 1          (the next)
+-        enc.i(0b0010011, 0, 12, 0, 0x400), // a2 = 0x400  (where to store them, from the start of RAM)
+-        enc.addi(13, 0, 1000), //         a3 = 1000       (stop at)
+-        enc.lui(14, 0x80000), //          a4 = 0x80000000 (the start of RAM)
+-        enc.add(12, 12, 14), //           a2 = RAM + 0x400
+-        enc.s(2, 12, 10, 0), // loop:     sw a0, 0(a2)
+-        enc.addi(12, 12, 4), //           a2 += 4
+-        enc.add(15, 10, 11), //           a5 = a0 + a1
+-        enc.addi(10, 11, 0), //           a0 = a1
+-        enc.addi(11, 15, 0), //           a1 = a5
+-        enc.b(4, 10, 13, -20), //         blt a0, a3, loop
+-        enc.ecall,
+-    };
+-    var ram: [4096]u8 = @splat(0);
+-    for (program, 0..) |word, n| std.mem.writeInt(u32, ram[n * 4 ..][0..4], word, .little);
+-    var memory: cpu_.Memory = .{ .ram = &ram };
+-    var cpu: cpu_.Cpu = .{ .memory = &memory };
+-    var count: usize = 0;
+-    while (!cpu.halted) : (count += 1) try cpu.step();
+-    try out.print("{d} instructions; in memory from 0x80000400:", .{count});
+-    var addr: u32 = 0x8000_0400;
+-    while (addr < cpu.x[12]) : (addr += 4) try out.print(" {d}", .{try memory.load(u32, addr)});
+-    try out.writeAll("\n");
++/// Loads a program and runs it until it stops (`ecall`), or for `limit` instructions; how many it ran.
++pub fn run(ram: []u8, console: *std.Io.Writer, program: []const u8, limit: u64) !u64 {
++    @memset(ram, 0);
++    var bus: Bus = .{ .ram = ram, .console = console };
++    var cpu: Cpu = .{ .bus = &bus, .pc = try elf.load(&bus, program) };
++    var count: u64 = 0;
++    while (!cpu.halted and count < limit) : (count += 1) try cpu.step();
++    try console.flush();
++    return count;
+ }
+ 
+ test {
+-    _ = cpu_;
++    _ = @import("cpu.zig");
++}
++
++test "a program Zig compiled for RISC-V runs, and prints through the serial port" {
++    const ram = try std.testing.allocator.alloc(u8, 1 << 20);
++    defer std.testing.allocator.free(ram);
++    var console: std.Io.Writer.Allocating = .init(std.testing.allocator);
++    defer console.deinit();
++    _ = try run(ram, &console.writer, @embedFile("hello.elf"), 1_000_000);
++    try std.testing.expectEqualStrings("Hello from RISC-V!\n3^10 = 59049\n", console.written());
+ }
+diff --git guest/hello.zig guest/hello.zig
+new file mode 100644
+--- /dev/null
++++ guest/hello.zig
+@@ -0,0 +1,40 @@
++//! A program for the machine rv builds: no operating system, nothing but the CPU, memory and a serial port.
++
++/// The serial port (a 16550 UART, at QEMU's virt address): write a byte to it and it appears on the console.
++const uart: [*]volatile u8 = @ptrFromInt(0x1000_0000);
++
++/// The first instruction run: set the stack pointer (nothing has yet), call main, then stop. `naked`: no prologue,
++/// because there's no stack to save anything on until this sets one.
++export fn _start() linksection(".text.start") callconv(.naked) noreturn {
++    asm volatile (
++        \\ la sp, stack_top
++        \\ call main
++        \\ ecall
++    );
++}
++
++fn putc(c: u8) void {
++    while (uart[5] & 0x20 == 0) {} // the line status register: wait until it can take a byte
++    uart[0] = c;
++}
++
++export fn main() void {
++    for ("Hello from RISC-V!\n") |c| putc(c);
++    var n: u32 = 1;
++    for (0..10) |_| n *= 3; // no multiply instruction in RV32I: Zig calls its own software multiply
++    for ("3^10 = ") |c| putc(c);
++    var digits: [10]u8 = undefined;
++    var i: usize = digits.len;
++    while (true) {
++        i -= 1;
++        digits[i] = '0' + @as(u8, @intCast(n % 10));
++        n /= 10;
++        if (n == 0) break;
++    }
++    for (digits[i..]) |c| putc(c);
++    putc('\n');
++}
+diff --git guest/link.ld guest/link.ld
+new file mode 100644
+--- /dev/null
++++ guest/link.ld
+@@ -0,0 +1,13 @@
++/* Where everything goes in the machine's memory: code from the start of RAM (0x80000000, where QEMU's virt
++   machine jumps too), then constants, data and zeroed data, then 16 KB for the stack. */
++ENTRY(_start)
++SECTIONS {
++    . = 0x80000000;
++    .text : { *(.text.start) *(.text*) }
++    .rodata : { *(.rodata*) *(.srodata*) }
++    .data : { *(.data*) *(.sdata*) }
++    .bss : { *(.bss*) *(.sbss*) }
++    . = ALIGN(16);
++    . += 16 * 1024;
++    stack_top = .;
++}

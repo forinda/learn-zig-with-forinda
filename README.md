@@ -40,7 +40,9 @@ with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Windows.
 
 After the parts come projects, built the same way: first **a key-value database** (a log, an index, crash recovery
 and compaction), then **a Redis-compatible server** that real `redis-cli` and `redis-benchmark` talk to, then **an
-interpreter** for `ride`, a Python-looking language for computer riders' tactics.
+interpreter** for `ride`, a Python-looking language for computer riders' tactics, then **version control**: `zit`, which keeps
+history in a `.git` folder exactly as git does, then **an emulator and a kernel**: a RISC-V computer and the
+kernel that runs on it, both in Zig.
 
 ## Running a step
 

@@ -183,6 +183,28 @@ export const projects: Project[] = [
       'I can make an interpreter fast and safe to embed',
     ],
   },
+  {
+    slug: 'version-control',
+    code: 'zit',
+    title: 'Version control',
+    summary: 'zit keeps history the way git does: objects named by their hashes, trees, commits, branches, diffs and packfiles, in a .git folder git itself reads.',
+    buildsOn: ['file-io', 'data-structures', 'memory'],
+    competencies: [
+      'I can store data so that its name proves its contents',
+      'I can read and write a real tool\'s file formats',
+    ],
+  },
+  {
+    slug: 'emulator-and-kernel',
+    code: 'rv',
+    title: 'An emulator and a kernel',
+    summary: 'A RISC-V computer in Zig, then a kernel for it written in Zig: instructions, memory-mapped devices, traps, a timer and processes taking turns, checked on QEMU too.',
+    buildsOn: ['structure', 'file-io', 'build-system', 'socket-io'],
+    competencies: [
+      'I can build a computer in software, instruction by instruction',
+      'I can write code that runs with no operating system beneath it',
+    ],
+  },
 ]
 
 /** The parts and the projects: every group a lesson can belong to. */

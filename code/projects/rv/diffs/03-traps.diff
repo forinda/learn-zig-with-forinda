@@ -1,0 +1,512 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -20,12 +20,20 @@ pub fn build(b: *std.Build) void {
+     hello.entry = .disabled; // the linker script names it
+     b.getInstallStep().dependOn(&b.addInstallArtifact(hello, .{ .dest_dir = .{ .override = .{ .custom = "guest" } } }).step);
++    const kernel = b.addExecutable(.{
++        .name = "kernel",
++        .root_module = b.createModule(.{ .root_source_file = b.path("guest/kernel.zig"), .target = riscv, .optimize = .ReleaseSmall }),
++    });
++    kernel.setLinkerScript(b.path("guest/link.ld"));
++    kernel.entry = .disabled;
++    b.getInstallStep().dependOn(&b.addInstallArtifact(kernel, .{ .dest_dir = .{ .override = .{ .custom = "guest" } } }).step);
+ 
+     const exe = b.addExecutable(.{
+         .name = "rv",
+         .root_module = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize }),
+     });
+     exe.root_module.addAnonymousImport("hello.elf", .{ .root_source_file = hello.getEmittedBin() }); // for the tests
++    exe.root_module.addAnonymousImport("kernel.elf", .{ .root_source_file = kernel.getEmittedBin() });
+     b.installArtifact(exe);
+ 
+     const run = b.addRunArtifact(exe);
+@@ -38,6 +46,12 @@ pub fn build(b: *std.Build) void {
+     run_hello.addFileArg(hello.getEmittedBin());
+     b.step("hello", "Run the hello guest on the emulator").dependOn(&run_hello.step);
+ 
++    // `zig build kernel`: the kernel and its program, on the emulator.
++    const run_kernel = b.addRunArtifact(exe);
++    run_kernel.addArg("run");
++    run_kernel.addFileArg(kernel.getEmittedBin());
++    b.step("kernel", "Run the kernel on the emulator").dependOn(&run_kernel.step);
++
+     const tests = b.addTest(.{ .root_module = exe.root_module });
+     b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+ }
+diff --git src/bus.zig src/bus.zig
+--- src/bus.zig
++++ src/bus.zig
+@@ -8,12 +8,17 @@ const std = @import("std");
+ /// QEMU's "virt" machine's addresses, so a program built for one runs on the other.
+ pub const ram_base: u32 = 0x8000_0000;
+ pub const uart_base: u32 = 0x1000_0000;
++/// QEMU virt's "test finisher": write 0x5555 to switch the machine off (0x3333 with an exit code in the top half
++/// for a failure). The same file stops itself on QEMU and here.
++pub const finisher: u32 = 0x0010_0000;
+ 
+ pub const Bus = struct {
+     ram: []u8,
+     /// Where the serial port's output goes (the terminal, or a buffer in the tests).
+     console: *std.Io.Writer,
++    /// Set when the machine is switched off: 0 for 0x5555 (success), or the code given with 0x3333.
++    exit_code: ?u16 = null,
+ 
+     pub fn load(bus: *Bus, comptime T: type, addr: u32) !T {
+@@ -27,6 +32,11 @@ pub const Bus = struct {
+ 
+     pub fn store(bus: *Bus, comptime T: type, addr: u32, value: T) !void {
++        if (addr == finisher and T == u32) {
++            const v: u32 = value;
++            bus.exit_code = if (v & 0xffff == 0x5555) 0 else @truncate(v >> 16);
++            return error.Halt;
++        }
+         if (addr >= ram_base) return std.mem.writeInt(T, (try bus.ramSlice(addr, @sizeOf(T)))[0..@sizeOf(T)], value, .little);
+         if (addr == uart_base) { // the transmit register: a byte written here is a byte sent
+             bus.console.writeByte(@truncate(value)) catch return error.AccessFault;
+diff --git src/cpu.zig src/cpu.zig
+--- src/cpu.zig
++++ src/cpu.zig
+@@ -6,14 +6,50 @@ const std = @import("std");
+ const Bus = @import("bus.zig").Bus;
+ pub const ram_base = @import("bus.zig").ram_base;
+ 
++/// Why an instruction couldn't run. Each becomes a trap with its own cause number, except Halt: the machine was
++/// switched off.
++pub const Fault = error{ InstructionFault, IllegalInstruction, Breakpoint, LoadFault, StoreFault, EnvironmentCall, Halt };
++
++pub const Mode = enum(u2) { user = 0, machine = 3 };
++
++/// The control and status registers a machine-mode kernel uses: where traps go (mtvec), why one happened (mcause,
++/// mtval), where it happened (mepc), the interrupt switches (mstatus, mie, mip), and a spare for the kernel
++/// (mscratch). The memory-protection registers are kept (a kernel writes them for QEMU) but not enforced.
++pub const Csrs = struct {
++    mstatus: u32 = 0,
++    mtvec: u32 = 0,
++    mepc: u32 = 0,
++    mcause: u32 = 0,
++    mtval: u32 = 0,
++    mscratch: u32 = 0,
++    mie: u32 = 0,
++    mip: u32 = 0,
++    pmp: [20]u32 = @splat(0), // pmpcfg0-3 and pmpaddr0-15
++
++    fn at(c: *Csrs, number: u12) ?*u32 {
++        return switch (number) {
++            0x300 => &c.mstatus, 0x304 => &c.mie,   0x305 => &c.mtvec,  0x340 => &c.mscratch,
++            0x341 => &c.mepc,    0x342 => &c.mcause, 0x343 => &c.mtval, 0x344 => &c.mip,
++            0x3a0...0x3a3 => &c.pmp[number - 0x3a0], 0x3b0...0x3bf => &c.pmp[4 + number - 0x3b0],
++            else => null,
++        };
++    }
++};
++
+ pub const Cpu = struct {
+     /// x0 to x31. x0 is always zero: writes to it are dropped.
+     x: [32]u32 = @splat(0),
+     pc: u32 = ram_base,
+     bus: *Bus,
+-    /// Set by `ecall` (for now: step 03 turns it into a trap into the kernel).
+-    halted: bool = false,
++    /// Machine mode (3) runs the kernel, with every privilege; user mode (0) runs programs, which can't touch the
++    /// control registers. The machine starts in machine mode.
++    mode: Mode = .machine,
++    csr: Csrs = .{},
++    /// The address a load or store faulted on, for mtval.
++    fault_addr: u32 = 0,
+ 
+     fn set(cpu: *Cpu, rd: u5, value: u32) void {
+@@ -21,9 +57,50 @@ pub const Cpu = struct {
+     }
+ 
+-    /// Runs one instruction.
++    /// Runs one instruction. If it can't be run (a bad address, an instruction that doesn't exist or isn't allowed
++    /// here, an `ecall`), that's a trap: the CPU jumps to the kernel's handler instead. The host only hears about
++    /// it if there's no handler yet.
+     pub fn step(cpu: *Cpu) !void {
+-        const inst = try cpu.bus.load(u32, cpu.pc);
++        cpu.execute() catch |err| {
++            const cause: u32, const value: u32 = switch (err) {
++                error.InstructionFault => .{ 1, cpu.pc },
++                error.IllegalInstruction => .{ 2, cpu.bus.load(u32, cpu.pc) catch 0 },
++                error.Breakpoint => .{ 3, cpu.pc },
++                error.LoadFault => .{ 5, cpu.fault_addr },
++                error.StoreFault => .{ 7, cpu.fault_addr },
++                error.EnvironmentCall => .{ if (cpu.mode == .user) 8 else 11, 0 },
++                error.Halt => return error.Halt,
++            };
++            if (cpu.csr.mtvec == 0) return err; // nowhere to go: no kernel has set a handler
++            cpu.trap(cause, value);
++        };
++    }
++
++    /// Into the kernel: remember where (mepc), why (mcause, mtval) and from which mode (mstatus.MPP), turn interrupts
++    /// off, switch to machine mode, and jump to the handler (mtvec).
++    pub fn trap(cpu: *Cpu, cause: u32, value: u32) void {
++        cpu.csr.mepc = cpu.pc;
++        cpu.csr.mcause = cause;
++        cpu.csr.mtval = value;
++        const mie = cpu.csr.mstatus >> 3 & 1;
++        cpu.csr.mstatus = (cpu.csr.mstatus & ~@as(u32, 0x1888)) | mie << 7 | @as(u32, @intFromEnum(cpu.mode)) << 11; // MPIE = MIE, MIE = 0, MPP = mode
++        cpu.mode = .machine;
++        cpu.pc = cpu.csr.mtvec & ~@as(u32, 3);
++    }
++
++    /// `mret`: back out of a trap, to mepc, in the mode it came from, with interrupts as they were.
++    fn mret(cpu: *Cpu) u32 {
++        const mpie = cpu.csr.mstatus >> 7 & 1;
++        cpu.mode = @enumFromInt(@as(u2, @truncate(cpu.csr.mstatus >> 11)));
++        cpu.csr.mstatus = (cpu.csr.mstatus & ~@as(u32, 0x1888)) | mpie << 3 | 1 << 7; // MIE = MPIE, MPIE = 1, MPP = user
++        return cpu.csr.mepc;
++    }
++
++    fn execute(cpu: *Cpu) Fault!void {
++        const inst = cpu.bus.load(u32, cpu.pc) catch return error.InstructionFault;
+         const d: Decoded = .from(inst);
+         var next = cpu.pc +% 4;
+         switch (d.opcode) {
+@@ -46,32 +123,61 @@ pub const Cpu = struct {
+             0b0010011 => cpu.set(d.rd, try alu(d.funct3, d.funct7, true, cpu.x[d.rs1], d.immI())),
+             0b0110011 => cpu.set(d.rd, try alu(d.funct3, d.funct7, false, cpu.x[d.rs1], cpu.x[d.rs2])),
+             0b0001111 => {}, // fence: one CPU, no caches to order
+-            0b1110011 => cpu.halted = true, // ecall, ebreak: stop, for now
++            0b1110011 => if (d.funct3 == 0) switch (d.inst >> 20) {
++                0x000 => return error.EnvironmentCall, // ecall: a request to the kernel
++                0x001 => return error.Breakpoint, // ebreak
++                0x302 => next = if (cpu.mode == .machine) cpu.mret() else return error.IllegalInstruction, // mret
++                0x105 => {}, // wfi: wait for an interrupt; carrying on is a correct way to wait
++                else => return error.IllegalInstruction,
++            } else cpu.set(d.rd, try cpu.csrInstruction(d)),
+             else => return error.IllegalInstruction,
+         }
+         cpu.pc = next;
+     }
+ 
+-    fn loadValue(cpu: *Cpu, funct3: u3, addr: u32) !u32 {
++    fn loadValue(cpu: *Cpu, funct3: u3, addr: u32) Fault!u32 {
++        cpu.fault_addr = addr;
+         return switch (funct3) {
+-            0 => @bitCast(@as(i32, try cpu.bus.load(i8, addr))), // lb: sign-extended
+-            1 => @bitCast(@as(i32, try cpu.bus.load(i16, addr))), // lh
+-            2 => try cpu.bus.load(u32, addr), // lw
+-            4 => try cpu.bus.load(u8, addr), // lbu: zero-extended
+-            5 => try cpu.bus.load(u16, addr), // lhu
++            0 => @bitCast(@as(i32, cpu.bus.load(i8, addr) catch return error.LoadFault)), // lb: sign-extended
++            1 => @bitCast(@as(i32, cpu.bus.load(i16, addr) catch return error.LoadFault)), // lh
++            2 => cpu.bus.load(u32, addr) catch error.LoadFault, // lw
++            4 => cpu.bus.load(u8, addr) catch error.LoadFault, // lbu: zero-extended
++            5 => cpu.bus.load(u16, addr) catch error.LoadFault, // lhu
+             else => error.IllegalInstruction,
+         };
+     }
+ 
+-    fn storeValue(cpu: *Cpu, funct3: u3, addr: u32, value: u32) !void {
+-        switch (funct3) {
+-            0 => try cpu.bus.store(u8, addr, @truncate(value)), // sb
+-            1 => try cpu.bus.store(u16, addr, @truncate(value)), // sh
+-            2 => try cpu.bus.store(u32, addr, value), // sw
++    fn storeValue(cpu: *Cpu, funct3: u3, addr: u32, value: u32) Fault!void {
++        cpu.fault_addr = addr;
++        const stored = switch (funct3) {
++            0 => cpu.bus.store(u8, addr, @truncate(value)), // sb
++            1 => cpu.bus.store(u16, addr, @truncate(value)), // sh
++            2 => cpu.bus.store(u32, addr, value), // sw
+             else => return error.IllegalInstruction,
+-        }
++        };
++        stored catch |err| return if (err == error.Halt) error.Halt else error.StoreFault;
++    }
++
++    /// csrrw, csrrs, csrrc and their immediate forms: read a control register into rd, and write, set bits in or
++    /// clear bits in it. Only machine mode may; from user mode it's an illegal instruction (a trap).
++    fn csrInstruction(cpu: *Cpu, d: Decoded) Fault!u32 {
++        if (cpu.mode != .machine) return error.IllegalInstruction;
++        const number: u12 = @truncate(d.inst >> 20);
++        if (number == 0xf14) return 0; // mhartid: this is CPU number 0, read-only
++        const reg = cpu.csr.at(number) orelse return error.IllegalInstruction;
++        const old = reg.*;
++        const operand: u32 = if (d.funct3 >= 5) d.rs1 else cpu.x[d.rs1]; // the immediate forms use rs1's 5 bits
++        reg.* = switch (@as(u2, @truncate(d.funct3))) {
++            1 => operand, // write
++            2 => if (d.rs1 == 0) old else old | operand, // set bits (rs1 = x0: just read)
++            3 => if (d.rs1 == 0) old else old & ~operand, // clear bits
++            0 => return error.IllegalInstruction,
++        };
++        return old;
+     }
+ };
+ 
+@@ -124,7 +230,7 @@ pub const Decoded = struct {
+ /// The arithmetic and logic: `imm` for the forms with a constant (addi...), where there's no `sub` and the shift
+ /// amount is the constant's low 5 bits.
+-fn alu(funct3: u3, funct7: u7, imm: bool, a: u32, b: u32) !u32 {
++fn alu(funct3: u3, funct7: u7, imm: bool, a: u32, b: u32) Fault!u32 {
+     const alt = funct7 == 0b0100000; // sub instead of add, arithmetic instead of logical shift right
+     return switch (funct3) {
+         0 => if (alt and !imm) a -% b else a +% b, // add, sub, addi
+@@ -139,7 +245,7 @@ fn alu(funct3: u3, funct7: u7, imm: bool, a: u32, b: u32) !u32 {
+ }
+ 
+-fn branch(funct3: u3, a: u32, b: u32) !bool {
++fn branch(funct3: u3, a: u32, b: u32) Fault!bool {
+     const sa: i32 = @bitCast(a);
+     const sb: i32 = @bitCast(b);
+     return switch (funct3) {
+@@ -196,8 +302,7 @@ fn runProgram(program: []const u32, ram: []u8, limit: usize) !Cpu {
+     var bus: Bus = .{ .ram = ram, .console = &test_console };
+     var cpu: Cpu = .{ .bus = &bus };
+     for (0..limit) |_| {
+-        try cpu.step();
+-        if (cpu.halted) return cpu;
++        cpu.step() catch |err| return if (err == error.EnvironmentCall) cpu else err; // no kernel: ecall ends it
+     }
+     return error.TooLong;
+ }
+@@ -247,9 +352,9 @@ test "signed and unsigned: slt and sltu, sra and srl, lb and lbu" {
+     try std.testing.expectEqual(@as(u32, 255), cpu.x[18]);
+ }
+ 
+-test "an address that isn't RAM is an access fault, not a crash" {
++test "an address that isn't RAM is a store fault, not a crash" {
+     var ram: [64]u8 = undefined;
+-    try std.testing.expectError(error.AccessFault, runProgram(&.{ enc.s(2, 0, 0, 0x100), enc.ecall }, &ram, 10));
++    try std.testing.expectError(error.StoreFault, runProgram(&.{ enc.s(2, 0, 0, 0x100), enc.ecall }, &ram, 10));
+ }
+ 
+ test "calls and returns: jal saves where to come back to, jalr goes back" {
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,6 +1,7 @@
+ //! rv: a RISC-V computer in Zig, and (by step 05) a small kernel running on it.
+ //!
+ //!     zig build hello                          the guest program, built for RISC-V and run here
++//!     zig build kernel                         a kernel, and a program it runs in user mode
+ //!     zig build run -- run zig-out/guest/hello
+ 
+ const std = @import("std");
+@@ -31,7 +32,16 @@ pub fn run(ram: []u8, console: *std.Io.Writer, program: []const u8, limit: u64)
+     var bus: Bus = .{ .ram = ram, .console = console };
+     var cpu: Cpu = .{ .bus = &bus, .pc = try elf.load(&bus, program) };
+     var count: u64 = 0;
+-    while (!cpu.halted and count < limit) : (count += 1) try cpu.step();
++    while (count < limit) : (count += 1) {
++        cpu.step() catch |err| switch (err) {
++            error.Halt => break, // the program switched the machine off
++            else => { // a fault with no handler: no kernel to send it to
++                try console.flush();
++                std.debug.print("rv: {s} at 0x{x} with no trap handler\n", .{ @errorName(err), cpu.pc });
++                return err;
++            },
++        };
++    }
+     try console.flush();
+     return count;
+ }
+@@ -51,3 +61,21 @@ test "a program Zig compiled for RISC-V runs, and prints through the serial port
+     try std.testing.expectEqualStrings("Hello from RISC-V!\n3^10 = 59049\n", console.written());
+ }
++
++test "the kernel runs a program in user mode, serves its system calls, and stops it when it oversteps" {
++    const ram = try std.testing.allocator.alloc(u8, 1 << 20);
++    defer std.testing.allocator.free(ram);
++    var console: std.Io.Writer.Allocating = .init(std.testing.allocator);
++    defer console.deinit();
++    _ = try run(ram, &console.writer, @embedFile("kernel.elf"), 1_000_000);
++    const out = console.written();
++    try std.testing.expect(std.mem.startsWith(u8, out,
++        \\kernel: starting the program in user mode
++        \\program: hello from user mode
++        \\program: now reading a machine-mode register...
++        \\kernel: the program was stopped: cause 0x00000002 at
++    ));
++    try std.testing.expect(std.mem.indexOf(u8, out, "never printed") == null);
++}
+diff --git guest/hello.zig guest/hello.zig
+--- guest/hello.zig
++++ guest/hello.zig
+@@ -4,13 +4,16 @@
+ const uart: [*]volatile u8 = @ptrFromInt(0x1000_0000);
+ 
+-/// The first instruction run: set the stack pointer (nothing has yet), call main, then stop. `naked`: no prologue,
+-/// because there's no stack to save anything on until this sets one.
++/// The first instruction run: set the stack pointer (nothing has yet), call main, then switch the machine off by
++/// writing 0x5555 to QEMU's test finisher. `naked`: no prologue, because there's no stack until this sets one.
+ export fn _start() linksection(".text.start") callconv(.naked) noreturn {
+     asm volatile (
+         \\ la sp, stack_top
+         \\ call main
+-        \\ ecall
++        \\ li t0, 0x100000
++        \\ li t1, 0x5555
++        \\ sw t1, 0(t0)
++        \\ 1: j 1b
+     );
+ }
+diff --git guest/kernel.zig guest/kernel.zig
+new file mode 100644
+--- /dev/null
++++ guest/kernel.zig
+@@ -0,0 +1,174 @@
++//! A kernel: it runs in machine mode, starts a program in user mode, and from then on runs only when a trap brings
++//! it back: a system call (`ecall`), or the program doing something it may not.
++
++const std = @import("std");
++
++const uart: [*]volatile u8 = @ptrFromInt(0x1000_0000);
++const finisher: *volatile u32 = @ptrFromInt(0x0010_0000);
++
++export fn _start() linksection(".text.start") callconv(.naked) noreturn {
++    asm volatile (
++        \\ la sp, stack_top
++        \\ call kmain
++    );
++}
++
++fn putc(c: u8) void {
++    while (uart[5] & 0x20 == 0) {}
++    uart[0] = c;
++}
++
++fn print(text: []const u8) void {
++    for (text) |c| putc(c);
++}
++
++fn printHex(n: u32) void {
++    print("0x");
++    var shift: u5 = 28;
++    while (true) : (shift -= 4) {
++        putc("0123456789abcdef"[n >> shift & 0xf]);
++        if (shift == 0) break;
++    }
++}
++
++fn powerOff() noreturn {
++    finisher.* = 0x5555;
++    while (true) {}
++}
++
++/// The program's registers, saved on a trap so the kernel can use the CPU and then put them all back: x1 to x31 at
++/// 4 bytes each (x0 is always zero; its place is unused).
++const Frame = extern struct { x: [32]u32 };
++var frame: Frame = undefined;
++
++/// "sw x1, 4(t6)" ... "sw x30, 120(t6)": written at compile time rather than by hand.
++fn eachRegister(comptime op: []const u8) []const u8 {
++    @setEvalBranchQuota(100_000); // formatting 30 lines at compile time takes more steps than the default allows
++    comptime var text: []const u8 = "";
++    inline for (1..31) |r| text = text ++ std.fmt.comptimePrint("{s} x{d}, {d}(t6)\n", .{ op, r, r * 4 });
++    return text;
++}
++
++/// Where every trap lands. t6 is swapped with mscratch (which holds the frame's address), so there's one free
++/// register to save the others through; then the kernel's handler runs on the kernel's stack; then everything is
++/// put back and `mret` returns to the program as if nothing had happened.
++fn trapEntry() align(4) callconv(.naked) void {
++    asm volatile ("csrrw t6, mscratch, t6\n" ++ eachRegister("sw") ++
++            \\ csrr t5, mscratch
++            \\ sw t5, 124(t6)
++            \\ csrw mscratch, t6
++            \\ la sp, stack_top
++            \\ mv a0, t6
++            \\ call handleTrap
++            \\ csrr t6, mscratch
++        ++ "\n" ++ eachRegister("lw") ++
++            \\ lw t6, 124(t6)
++            \\ mret
++    );
++}
++
++/// The kernel's side of a trap. mcause says why: 8 is an `ecall` from user mode (a system call); anything else is
++/// the program doing something it may not, and it's stopped.
++export fn handleTrap(f: *Frame) callconv(.c) void {
++    const cause = csrRead("mcause");
++    const at = csrRead("mepc");
++    if (cause == 8) {
++        systemCall(f);
++        csrWrite("mepc", at + 4); // return after the ecall, not to it
++        return;
++    }
++    print("kernel: the program was stopped: cause ");
++    printHex(cause);
++    print(" at ");
++    printHex(at);
++    print(", mtval ");
++    printHex(csrRead("mtval"));
++    print("\n");
++    powerOff();
++}
++
++/// The system call number in a7, arguments in a0 to a2, the result back in a0: Linux's convention on RISC-V, and
++/// Linux's numbers for write (64) and exit (93).
++fn systemCall(f: *Frame) void {
++    const a0 = f.x[10];
++    switch (f.x[17]) {
++        64 => { // write(fd, buffer, length): the program's bytes, to the serial port
++            const bytes: [*]const u8 = @ptrFromInt(f.x[11]);
++            print(bytes[0..f.x[12]]);
++            f.x[10] = f.x[12];
++        },
++        93 => { // exit(code)
++            print("kernel: the program exited with ");
++            printHex(a0);
++            print("\n");
++            powerOff();
++        },
++        else => f.x[10] = @bitCast(@as(i32, -38)), // ENOSYS: no such system call
++    }
++}
++
++fn csrRead(comptime name: []const u8) u32 {
++    return asm volatile ("csrr %[v], " ++ name
++        : [v] "=r" (-> u32),
++    );
++}
++
++fn csrWrite(comptime name: []const u8, value: u32) void {
++    asm volatile ("csrw " ++ name ++ ", %[v]"
++        :
++        : [v] "r" (value),
++    );
++}
++
++var user_stack: [4096]u8 align(16) = undefined;
++
++export fn kmain() noreturn {
++    print("kernel: starting the program in user mode\n");
++    csrWrite("pmpaddr0", 0xffff_ffff); // QEMU checks memory protection for user mode: allow everything
++    csrWrite("pmpcfg0", 0x1f); //         (read, write, execute; one region covering all addresses)
++    csrWrite("mscratch", @intFromPtr(&frame));
++    csrWrite("mtvec", @intFromPtr(&trapEntry));
++    csrWrite("mepc", @intFromPtr(&userMain)); // where mret goes
++    csrWrite("mstatus", 0); // MPP = 0: mret goes to user mode
++    asm volatile (
++        \\ mv sp, %[stack]
++        \\ mret
++        :
++        : [stack] "r" (@intFromPtr(&user_stack) + user_stack.len),
++    );
++    unreachable;
++}
++
++/// The program, in user mode. It can't touch the serial port's settings or the control registers: everything goes
++/// through system calls.
++fn write(text: []const u8) void {
++    _ = asm volatile ("ecall"
++        : [ret] "={a0}" (-> u32),
++        : [n] "{a7}" (64),
++          [fd] "{a0}" (1),
++          [buf] "{a1}" (@intFromPtr(text.ptr)),
++          [len] "{a2}" (text.len),
++        : .{ .memory = true });
++}
++
++fn userMain() callconv(.c) noreturn {
++    write("program: hello from user mode\n");
++    write("program: now reading a machine-mode register...\n");
++    _ = asm volatile ("csrr %[v], mstatus"
++        : [v] "=r" (-> u32),
++    ); // not allowed in user mode: a trap
++    write("program: (never printed)\n");
++    while (true) {}
++}

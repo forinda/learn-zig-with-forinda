@@ -48,3 +48,7 @@ complete code for every step, and lessons. Each starts from what the course taug
 - **[An interpreter](/projects/interpreter/01-a-lexer)**: `ride`, a small language that looks like Python, for writing
   computer riders' tactics: a lexer, a parser, a checker, a tree-walker and a bytecode machine, then scripts racing
   in Tour.
+- **[Version control](/projects/version-control/01-objects)**: `zit`, which keeps history exactly as git does (objects,
+  trees, commits, branches, diffs and packfiles) in a `.git` folder git itself reads.
+- **[An emulator and a kernel](/projects/emulator-and-kernel/01-a-cpu)**: a RISC-V computer in Zig, then a kernel for
+  it written in Zig: instructions, devices, traps, a timer and processes taking turns, checked on QEMU too.

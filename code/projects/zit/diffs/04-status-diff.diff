@@ -1,0 +1,477 @@
+diff --git src/diff.zig src/diff.zig
+new file mode 100644
+--- /dev/null
++++ src/diff.zig
+@@ -0,0 +1,209 @@
++//! Line diffs: the fewest lines to delete and insert to turn one text into another (Myers' algorithm, git's default),
++//! printed as a unified diff with three lines of context around each change, as `git diff` prints it.
++
++const std = @import("std");
++const Io = std.Io;
++const Allocator = std.mem.Allocator;
++
++pub const Edit = enum { same, delete, insert };
++
++/// A text's lines, without their line ends. `ends_with_newline` says whether the last line had one.
++pub const Lines = struct {
++    lines: []const []const u8,
++    ends_with_newline: bool,
++
++    pub fn split(gpa: Allocator, text: []const u8) !Lines {
++        var list: std.ArrayList([]const u8) = .empty;
++        var it = std.mem.splitScalar(u8, text, '\n');
++        while (it.next()) |line| try list.append(gpa, line);
++        const ends = text.len > 0 and text[text.len - 1] == '\n';
++        if (ends or text.len == 0) _ = list.pop(); // the empty piece after the last newline isn't a line
++        return .{ .lines = try list.toOwnedSlice(gpa), .ends_with_newline = ends or text.len == 0 };
++    }
++};
++
++/// The edits turning `a` into `b`, as few as possible. Myers: for d = 0, 1, 2... edits, find how far along each
++/// diagonal k (k = x - y) a path with d edits can reach, taking free diagonal moves (equal lines) as far as they go.
++/// The first d that reaches the end is the shortest; walking back through the saved rounds gives the edits.
++pub fn myers(gpa: Allocator, a: []const []const u8, b: []const []const u8) ![]Edit {
++    const n: isize = @intCast(a.len);
++    const m: isize = @intCast(b.len);
++    const max: usize = a.len + b.len;
++    const offset: isize = @intCast(max + 1);
++    var v = try gpa.alloc(isize, 2 * max + 3); // v[k + offset]: the furthest x reached on diagonal k
++    defer gpa.free(v);
++    @memset(v, 0);
++    var trace: std.ArrayList([]isize) = .empty; // v as it was before each round, to walk back through
++    defer {
++        for (trace.items) |t| gpa.free(t);
++        trace.deinit(gpa);
++    }
++    var d: isize = 0;
++    outer: while (d <= max) : (d += 1) {
++        try trace.append(gpa, try gpa.dupe(isize, v));
++        var k: isize = -d;
++        while (k <= d) : (k += 2) {
++            const down = k == -d or (k != d and v[@intCast(k - 1 + offset)] < v[@intCast(k + 1 + offset)]);
++            var x: isize = if (down) v[@intCast(k + 1 + offset)] else v[@intCast(k - 1 + offset)] + 1;
++            var y = x - k;
++            while (x < n and y < m and std.mem.eql(u8, a[@intCast(x)], b[@intCast(y)])) : ({
++                x += 1;
++                y += 1;
++            }) {}
++            v[@intCast(k + offset)] = x;
++            if (x >= n and y >= m) break :outer;
++        }
++    }
++    return backtrack(gpa, trace.items, n, m, offset);
++}
++
++/// From the end back to the start, one round at a time: which neighbour diagonal each step came from says whether it
++/// was a delete or an insert; the diagonal run before it is equal lines.
++fn backtrack(gpa: Allocator, trace: []const []isize, n: isize, m: isize, offset: isize) ![]Edit {
++    var edits: std.ArrayList(Edit) = .empty;
++    var x = n;
++    var y = m;
++    var d: isize = @intCast(trace.len - 1);
++    while (d >= 0) : (d -= 1) {
++        const v = trace[@intCast(d)];
++        const k = x - y;
++        const down = k == -d or (k != d and v[@intCast(k - 1 + offset)] < v[@intCast(k + 1 + offset)]);
++        const prev_k = if (down) k + 1 else k - 1;
++        const prev_x = v[@intCast(prev_k + offset)];
++        const prev_y = prev_x - prev_k;
++        while (x > prev_x and y > prev_y) {
++            try edits.append(gpa, .same);
++            x -= 1;
++            y -= 1;
++        }
++        if (d > 0) try edits.append(gpa, if (down) .insert else .delete);
++        x = prev_x;
++        y = prev_y;
++    }
++    std.mem.reverse(Edit, edits.items);
++    return edits.toOwnedSlice(gpa);
++}
++
++/// The edits as hunks: runs of changes with up to three equal lines on each side, as `git diff` prints them.
++pub fn writeUnified(w: *Io.Writer, gpa: Allocator, a: Lines, b: Lines) !void {
++    const edits = try myers(gpa, a.lines, b.lines);
++    defer gpa.free(edits);
++    const context = 3;
++    var i: usize = 0;
++    while (i < edits.len) {
++        if (edits[i] == .same) {
++            i += 1;
++            continue;
++        }
++        // A hunk starts up to 3 lines before this change, and ends when 7 equal lines in a row (3 + 3 + 1) separate
++        // it from the next change, or at the end.
++        const start = i -| context;
++        var end = i;
++        var same_run: usize = 0;
++        while (end < edits.len) : (end += 1) {
++            same_run = if (edits[end] == .same) same_run + 1 else 0;
++            if (same_run > 2 * context) {
++                same_run -= 1; // the 7th equal line isn't in the hunk: `end` points at it
++                break;
++            }
++        }
++        end -= same_run -| context; // keep 3 trailing lines of context
++        try writeHunk(w, a, b, edits, start, end);
++        i = end;
++    }
++}
++
++fn writeHunk(w: *Io.Writer, a: Lines, b: Lines, edits: []const Edit, start: usize, end: usize) !void {
++    var ai: usize = 0; // where `start` is in a and b
++    var bi: usize = 0;
++    for (edits[0..start]) |e| {
++        if (e != .insert) ai += 1;
++        if (e != .delete) bi += 1;
++    }
++    var a_count: usize = 0;
++    var b_count: usize = 0;
++    for (edits[start..end]) |e| {
++        if (e != .insert) a_count += 1;
++        if (e != .delete) b_count += 1;
++    }
++    try w.writeAll("@@ -");
++    try writeRange(w, ai, a_count);
++    try w.writeAll(" +");
++    try writeRange(w, bi, b_count);
++    try w.writeAll(" @@");
++    if (functionLine(a.lines[0..ai])) |line| try w.print(" {s}", .{line});
++    try w.writeAll("\n");
++    var x = ai;
++    var y = bi;
++    for (edits[start..end]) |e| switch (e) {
++        .same => {
++            try writeLine(w, ' ', a, x);
++            x += 1;
++            y += 1;
++        },
++        .delete => {
++            try writeLine(w, '-', a, x);
++            x += 1;
++        },
++        .insert => {
++            try writeLine(w, '+', b, y);
++            y += 1;
++        },
++    };
++}
++
++/// "1,6" for six lines from line 1; "1" alone for one line; "0,0" for none (git's form for an empty side).
++fn writeRange(w: *Io.Writer, start: usize, count: usize) !void {
++    if (count == 1) return w.print("{d}", .{start + 1});
++    try w.print("{d},{d}", .{ if (count == 0) start else start + 1, count });
++}
++
++fn writeLine(w: *Io.Writer, mark: u8, text: Lines, index: usize) !void {
++    try w.print("{c}{s}\n", .{ mark, text.lines[index] });
++    if (index == text.lines.len - 1 and !text.ends_with_newline) try w.writeAll("\\ No newline at end of file\n");
++}
++
++/// git shows, after a hunk's header, the nearest line above it that looks like the start of a function: by default,
++/// any line starting with a letter, `_` or `$`. A guess, made for C, and right surprisingly often.
++fn functionLine(above: []const []const u8) ?[]const u8 {
++    var i = above.len;
++    while (i > 0) {
++        i -= 1;
++        const line = above[i];
++        if (line.len > 0 and (std.ascii.isAlphabetic(line[0]) or line[0] == '_' or line[0] == '$')) return line[0..@min(line.len, 80)];
++    }
++    return null;
++}
++
++test "the shortest edits, and what they are" {
++    const gpa = std.testing.allocator;
++    const a = [_][]const u8{ "keep", "drop me", "keep too" };
++    const b = [_][]const u8{ "keep", "keep too", "new last" };
++    const edits = try myers(gpa, &a, &b);
++    defer gpa.free(edits);
++    try std.testing.expectEqualSlices(Edit, &.{ .same, .delete, .same, .insert }, edits);
++}
++
++test "unified output, hunk headers and the no-newline mark, as git prints them" {
++    const gpa = std.testing.allocator;
++    var arena: std.heap.ArenaAllocator = .init(gpa);
++    defer arena.deinit();
++    var out: Io.Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try writeUnified(&out.writer, gpa, try .split(arena.allocator(), "keep\ndrop me\nkeep too\n"), try .split(arena.allocator(), "keep\nkeep too\nnew last"));
++    try std.testing.expectEqualStrings(
++        \\@@ -1,3 +1,3 @@
++        \\ keep
++        \\-drop me
++        \\ keep too
++        \\+new last
++        \\\ No newline at end of file
++        \\
++    , out.written());
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -10,6 +10,7 @@ const object = @import("object.zig");
+ const tree = @import("tree.zig");
+ const commit = @import("commit.zig");
+ const refs = @import("refs.zig");
++const worktree = @import("worktree.zig");
+ 
+ const usage =
+     \\usage: zit init
+@@ -19,6 +20,8 @@ const usage =
+     \\       zit ls-tree <id>
+     \\       zit commit -m <message>
+     \\       zit log
++    \\       zit status
++    \\       zit diff
+     \\
+ ;
+ 
+@@ -62,6 +65,8 @@ pub fn main(init: std.process.Init) !void {
+         var head_buffer: [256]u8 = undefined;
+         const head = try refs.read(io, git_dir, try refs.headBranch(io, git_dir, &head_buffer)) orelse return out.writeAll("no commits yet\n");
+         try commit.log(io, gpa, git_dir, out, head);
++    } else if (std.mem.eql(u8, args[1], "status") or std.mem.eql(u8, args[1], "diff")) {
++        try statusOrDiff(io, gpa, out, cwd, std.mem.eql(u8, args[1], "diff"));
+     } else try out.writeAll(usage);
+ }
+@@ -91,6 +96,26 @@ fn commitAll(io: std.Io, gpa: std.mem.Allocator, out: *std.Io.Writer, env: *std.
+ }
+ 
++/// The working folder against the branch's last commit: `zit status` lists what changed, `zit diff` shows how.
++fn statusOrDiff(io: std.Io, gpa: std.mem.Allocator, out: *std.Io.Writer, cwd: std.Io.Dir, show_diff: bool) !void {
++    var arena_state: std.heap.ArenaAllocator = .init(gpa);
++    defer arena_state.deinit();
++    const arena = arena_state.allocator();
++    const git_dir = try gitDir(io, cwd);
++    var buffer: [256]u8 = undefined;
++    var old: std.ArrayList(worktree.File) = .empty;
++    if (try refs.read(io, git_dir, try refs.headBranch(io, git_dir, &buffer))) |head| {
++        const c = try object.read(io, arena, git_dir, head);
++        try worktree.committed(io, arena, git_dir, (try commit.decode(c.content)).tree, "", &old);
++    }
++    var dir = try cwd.openDir(io, ".", .{ .iterate = true });
++    defer dir.close(io);
++    var new: std.ArrayList(worktree.File) = .empty;
++    try worktree.working(io, arena, dir, "", &new);
++    const changes = try worktree.compare(arena, old.items, new.items);
++    if (show_diff) try worktree.writeDiff(io, arena, out, git_dir, dir, changes) else try worktree.writeStatus(out, changes);
++}
++
+ /// A tree's entries as `git ls-tree` prints them: the mode (six digits), the kind, the id, a tab, the name.
+ fn lsTree(io: std.Io, gpa: std.mem.Allocator, out: *std.Io.Writer, git_dir: std.Io.Dir, id: object.Id) !void {
+@@ -124,4 +149,6 @@ test {
+     _ = tree;
+     _ = commit;
+     _ = refs;
++    _ = worktree;
++    _ = @import("diff.zig");
+ }
+diff --git src/tree.zig src/tree.zig
+--- src/tree.zig
++++ src/tree.zig
+@@ -108,7 +108,7 @@ pub fn writeTree(io: Io, gpa: Allocator, git_dir: Io.Dir, dir: Io.Dir) !?object.
+ 
+ /// A file is executable if its owner may run it (git keeps only that one bit). Windows has no such bit.
+-fn fileMode(io: Io, dir: Io.Dir, name: []const u8) !Mode {
++pub fn fileMode(io: Io, dir: Io.Dir, name: []const u8) !Mode {
+     if (!Io.File.Permissions.has_executable_bit) return .file;
+     const stat = try dir.statFile(io, name, .{});
+     return if (stat.permissions.toMode() & 0o100 != 0) .executable else .file;
+diff --git src/worktree.zig src/worktree.zig
+new file mode 100644
+--- /dev/null
++++ src/worktree.zig
+@@ -0,0 +1,203 @@
++//! The working folder against the last commit: which files changed, were deleted or are new (status), and how
++//! (diff). Both sides are flattened into lists of paths with their ids, sorted, and walked side by side.
++
++const std = @import("std");
++const object = @import("object.zig");
++const tree = @import("tree.zig");
++const diff = @import("diff.zig");
++const Io = std.Io;
++const Allocator = std.mem.Allocator;
++
++/// One file, by its path from the top ("src/main.zig"), with its mode and its blob's id.
++pub const File = struct { path: []const u8, mode: tree.Mode, id: object.Id };
++
++fn lessThan(_: void, a: File, b: File) bool {
++    return std.mem.lessThan(u8, a.path, b.path);
++}
++
++/// Every file in a committed tree, recursively, sorted by path. Paths are in `arena`.
++pub fn committed(io: Io, arena: Allocator, git_dir: Io.Dir, id: object.Id, prefix: []const u8, files: *std.ArrayList(File)) !void {
++    const o = try object.read(io, arena, git_dir, id);
++    for (try tree.decode(arena, o.content)) |e| {
++        const path = if (prefix.len == 0) e.name else try std.fmt.allocPrint(arena, "{s}/{s}", .{ prefix, e.name });
++        if (e.mode == .tree) try committed(io, arena, git_dir, e.id, path, files) else try files.append(arena, .{ .path = path, .mode = e.mode, .id = e.id });
++    }
++}
++
++/// Every file in the working folder, with the id it would have (hashed, not stored), recursively.
++pub fn working(io: Io, arena: Allocator, dir: Io.Dir, prefix: []const u8, files: *std.ArrayList(File)) !void {
++    var it = dir.iterate();
++    while (try it.next(io)) |e| {
++        if (std.mem.eql(u8, e.name, ".git")) continue;
++        const path = if (prefix.len == 0) try arena.dupe(u8, e.name) else try std.fmt.allocPrint(arena, "{s}/{s}", .{ prefix, e.name });
++        switch (e.kind) {
++            .file => {
++                const content = try dir.readFileAlloc(io, e.name, arena, .limited(1 << 30));
++                try files.append(arena, .{ .path = path, .mode = try tree.fileMode(io, dir, e.name), .id = object.hash(.blob, content) });
++            },
++            .directory => {
++                var sub = try dir.openDir(io, e.name, .{ .iterate = true });
++                defer sub.close(io);
++                try working(io, arena, sub, path, files);
++            },
++            else => {},
++        }
++    }
++}
++
++pub const Change = struct { kind: enum { modified, deleted, added }, old: ?File, new: ?File };
++
++/// The two sorted lists, walked side by side like a merge: a path on one side only was deleted or added, a path on
++/// both with different ids (or modes) was modified.
++pub fn compare(arena: Allocator, old: []File, new: []File) ![]Change {
++    std.mem.sort(File, old, {}, lessThan);
++    std.mem.sort(File, new, {}, lessThan);
++    var changes: std.ArrayList(Change) = .empty;
++    var i: usize = 0;
++    var j: usize = 0;
++    while (i < old.len or j < new.len) {
++        const order: std.math.Order = if (i == old.len) .gt else if (j == new.len) .lt else std.mem.order(u8, old[i].path, new[j].path);
++        switch (order) {
++            .lt => {
++                try changes.append(arena, .{ .kind = .deleted, .old = old[i], .new = null });
++                i += 1;
++            },
++            .gt => {
++                try changes.append(arena, .{ .kind = .added, .old = null, .new = new[j] });
++                j += 1;
++            },
++            .eq => {
++                if (!std.mem.eql(u8, &old[i].id, &new[j].id) or old[i].mode != new[j].mode) {
++                    try changes.append(arena, .{ .kind = .modified, .old = old[i], .new = new[j] });
++                }
++                i += 1;
++                j += 1;
++            },
++        }
++    }
++    return changes.items;
++}
++
++/// `git status --short`, for a repository with no staging area: changes to tracked files, then new files.
++pub fn writeStatus(w: *Io.Writer, changes: []const Change) !void {
++    for (changes) |c| switch (c.kind) {
++        .modified => try w.print(" M {s}\n", .{c.new.?.path}),
++        .deleted => try w.print(" D {s}\n", .{c.old.?.path}),
++        .added => {},
++    };
++    for (changes) |c| if (c.kind == .added) try w.print("?? {s}\n", .{c.new.?.path});
++}
++
++/// `git diff` for the changed and deleted files (new files aren't tracked yet, so git leaves them out too).
++pub fn writeDiff(io: Io, arena: Allocator, w: *Io.Writer, git_dir: Io.Dir, dir: Io.Dir, changes: []const Change) !void {
++    for (changes) |c| {
++        if (c.kind == .added) continue;
++        const old = c.old.?;
++        const before = try object.read(io, arena, git_dir, old.id);
++        try w.print("diff --git a/{s} b/{s}\n", .{ old.path, old.path });
++        if (c.kind == .deleted) {
++            try w.print("deleted file mode {s}\nindex {s}..0000000\n--- a/{s}\n+++ /dev/null\n", .{ old.mode.text(), object.hex(old.id)[0..7], old.path });
++            try diff.writeUnified(w, arena, try .split(arena, before.content), try .split(arena, ""));
++        } else {
++            const after = try dir.readFileAlloc(io, old.path, arena, .limited(1 << 30));
++            try w.print("index {s}..{s} {s}\n--- a/{s}\n+++ b/{s}\n", .{ object.hex(old.id)[0..7], object.hex(c.new.?.id)[0..7], old.mode.text(), old.path, old.path });
++            try diff.writeUnified(w, arena, try .split(arena, before.content), try .split(arena, after));
++        }
++    }
++}
++
++test "status and diff give git's output for the same changes" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var arena_state: std.heap.ArenaAllocator = .init(gpa);
++    defer arena_state.deinit();
++    const arena = arena_state.allocator();
++    var tmp = std.testing.tmpDir(.{ .iterate = true });
++    defer tmp.cleanup();
++    try tmp.dir.createDirPath(io, ".git/objects");
++    var git_dir = try tmp.dir.openDir(io, ".git", .{});
++    defer git_dir.close(io);
++    var numbers: Io.Writer.Allocating = .init(arena);
++    for (1..21) |n| try numbers.writer.print("line {d}\n", .{n});
++    try tmp.dir.writeFile(io, .{ .sub_path = "README.md", .data = "# Tour\n" });
++    try tmp.dir.writeFile(io, .{ .sub_path = "numbers.txt", .data = numbers.written() });
++    try tmp.dir.writeFile(io, .{ .sub_path = "list.txt", .data = "keep\ndrop me\nkeep too\n" });
++    try tmp.dir.writeFile(io, .{ .sub_path = "old.txt", .data = "gone\n" });
++    const head = (try tree.writeTree(io, gpa, git_dir, tmp.dir)).?;
++    // The changes `git diff` was shown:
++    try tmp.dir.writeFile(io, .{ .sub_path = "README.md", .data = "# Tour\nA cycling race.\n" });
++    const changed = try std.mem.replaceOwned(u8, arena, numbers.written(), "line 3\n", "line three\n");
++    try tmp.dir.writeFile(io, .{ .sub_path = "numbers.txt", .data = try std.mem.replaceOwned(u8, arena, changed, "line 18\n", "line eighteen\n") });
++    try tmp.dir.writeFile(io, .{ .sub_path = "list.txt", .data = "keep\nkeep too\nnew last" });
++    try tmp.dir.deleteFile(io, "old.txt");
++    try tmp.dir.writeFile(io, .{ .sub_path = "new.txt", .data = "hi\n" });
++
++    var old: std.ArrayList(File) = .empty;
++    try committed(io, arena, git_dir, head, "", &old);
++    var new: std.ArrayList(File) = .empty;
++    try working(io, arena, tmp.dir, "", &new);
++    const changes = try compare(arena, old.items, new.items);
++    var out: Io.Writer.Allocating = .init(arena);
++    try writeStatus(&out.writer, changes);
++    try std.testing.expectEqualStrings(" M README.md\n M list.txt\n M numbers.txt\n D old.txt\n?? new.txt\n", out.written());
++    out.clearRetainingCapacity();
++    try writeDiff(io, arena, &out.writer, git_dir, tmp.dir, changes);
++    // `git diff`'s output, for the same changes, pasted:
++    try std.testing.expectEqualStrings(
++        \\diff --git a/README.md b/README.md
++        \\index 3457e8a..628e4ff 100644
++        \\--- a/README.md
++        \\+++ b/README.md
++        \\@@ -1 +1,2 @@
++        \\ # Tour
++        \\+A cycling race.
++        \\diff --git a/list.txt b/list.txt
++        \\index 1bf3f67..5e1b1d6 100644
++        \\--- a/list.txt
++        \\+++ b/list.txt
++        \\@@ -1,3 +1,3 @@
++        \\ keep
++        \\-drop me
++        \\ keep too
++        \\+new last
++        \\\ No newline at end of file
++        \\diff --git a/numbers.txt b/numbers.txt
++        \\index c4352f8..31086c6 100644
++        \\--- a/numbers.txt
++        \\+++ b/numbers.txt
++        \\@@ -1,6 +1,6 @@
++        \\ line 1
++        \\ line 2
++        \\-line 3
++        \\+line three
++        \\ line 4
++        \\ line 5
++        \\ line 6
++        \\@@ -15,6 +15,6 @@ line 14
++        \\ line 15
++        \\ line 16
++        \\ line 17
++        \\-line 18
++        \\+line eighteen
++        \\ line 19
++        \\ line 20
++        \\diff --git a/old.txt b/old.txt
++        \\deleted file mode 100644
++        \\index 286c5f5..0000000
++        \\--- a/old.txt
++        \\+++ /dev/null
++        \\@@ -1 +0,0 @@
++        \\-gone
++        \\
++    , out.written());
++}
