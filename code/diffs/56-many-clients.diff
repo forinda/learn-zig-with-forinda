@@ -66,10 +66,7 @@ diff --git src/board/main.zig src/board/main.zig
  
  const Options = struct { port: u16 = 7171, db: [:0]const u8 = "tour.db" };
  
-@@ -52,11 +67,10 @@ fn parseArgs(args: []const [:0]const u8) !Options {
-     return options;
- }
- 
+@@ -56,7 +71,7 @@ fn parseArgs(args: []const [:0]const u8) !Options {
  const greeting = "tour board: one command per line; try help\n";
  
  /// One client, from connecting to leaving. Errors end this connection only: the server carries on.
@@ -78,7 +75,7 @@ diff --git src/board/main.zig src/board/main.zig
      defer stream.close(io);
      var read_buf: [256]u8 = undefined; // also the longest line a client may send
      var write_buf: [1024]u8 = undefined;
-@@ -67,30 +81,56 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, db: results.Db, stream: n
+@@ -67,25 +82,52 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, db: results.Db, stream: n
      out.writeAll(greeting) catch return;
      out.flush() catch return;
      while (true) {
@@ -135,11 +132,7 @@ diff --git src/board/main.zig src/board/main.zig
  test {
      _ = protocol;
  }
- 
- /// A test client: connects, then sends lines and reads replies.
- const TestClient = struct {
-     stream: net.Stream,
-@@ -108,21 +148,41 @@ const TestClient = struct {
+@@ -108,21 +150,41 @@ const TestClient = struct {
      }
  };
  
@@ -195,7 +188,7 @@ diff --git src/board/main.zig src/board/main.zig
      try client.send("wins\r\n"); // a line ending from Windows, or from telnet, is fine too
      try std.testing.expectEqualStrings("Heap 1", try client.line());
      try std.testing.expectEqualStrings(".", try client.line());
-@@ -130,7 +190,30 @@ test "a client connects, asks, and is answered over a real connection" {
+@@ -130,7 +192,30 @@ test "a client connects, asks, and is answered over a real connection" {
      try std.testing.expectEqualStrings("bye", try client.line());
  }
  

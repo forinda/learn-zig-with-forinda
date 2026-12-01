@@ -67,6 +67,7 @@ fn parseArgs(args: []const [:0]const u8) !Options {
     return options;
 }
 
+// #region client
 const greeting = "tour board: one command per line; try help\n";
 
 /// One client, from connecting to leaving. Errors end this connection only: the server carries on.
@@ -131,6 +132,7 @@ test {
     _ = protocol;
 }
 
+// #region tests
 /// A test client: connects, then sends lines and reads replies.
 const TestClient = struct {
     stream: net.Stream,

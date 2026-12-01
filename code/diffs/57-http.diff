@@ -177,14 +177,21 @@ diff --git src/board/main.zig src/board/main.zig
          } else if (std.mem.eql(u8, args[i], "--db")) {
              options.db = args[i + 1];
          } else return error.Usage;
-@@ -91,7 +106,6 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream:
+@@ -67,7 +82,6 @@ fn parseArgs(args: []const [:0]const u8) !Options {
+     return options;
+ }
+ 
+ const greeting = "tour board: one command per line; try help\n";
+ 
+ /// One client, from connecting to leaving. Errors end this connection only: the server carries on.
+@@ -92,7 +106,6 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream:
              return;
          } orelse return; // the client closed the connection
          const line = std.mem.trimEnd(u8, raw, "\r");
          // One task at a time in the database: Io.Threaded runs clients on threads, and SQLite was built without
          // locks of its own (THREADSAFE=0). Lock, use it, unlock, whatever happens in between.
          shared.mutex.lock(io) catch return; // error.Canceled: the server is stopping
-@@ -100,14 +114,11 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream:
+@@ -101,14 +114,11 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream:
              break :blk .more;
          };
          shared.mutex.unlock(io);
@@ -196,7 +203,7 @@ diff --git src/board/main.zig src/board/main.zig
  /// The next line from the client, or error.Idle if none comes within `idle`. Two tasks race, reading and sleeping, and
  /// whichever finishes first wins; the other is cancelled.
  fn nextLine(io: std.Io, in: *std.Io.Reader, idle: std.Io.Duration) !?[]u8 {
-@@ -125,10 +136,11 @@ fn nextLine(io: std.Io, in: *std.Io.Reader, idle: std.Io.Duration) !?[]u8 {
+@@ -126,13 +136,13 @@ fn nextLine(io: std.Io, in: *std.Io.Reader, idle: std.Io.Duration) !?[]u8 {
          .timeout => error.Idle,
      };
  }
@@ -208,7 +215,9 @@ diff --git src/board/main.zig src/board/main.zig
  }
  
  /// A test client: connects, then sends lines and reads replies.
-@@ -153,18 +165,38 @@ const TestServer = struct {
+ const TestClient = struct {
+     stream: net.Stream,
+@@ -155,18 +165,38 @@ const TestServer = struct {
      server: net.Server,
      shared: Shared,
      serving: std.Io.Future(net.Server.AcceptError!void),
@@ -248,7 +257,7 @@ diff --git src/board/main.zig src/board/main.zig
          results.close(&t.shared.db);
      }
      fn connect(t: *TestServer, client: *TestClient) !void {
-@@ -216,4 +248,20 @@ test "a client that says nothing is dropped after the idle time" {
+@@ -218,4 +248,20 @@ test "a client that says nothing is dropped after the idle time" {
      try std.testing.expectEqualStrings("bye: idle for too long", try client.line());
      try std.testing.expectError(error.EndOfStream, client.line()); // and the connection is closed
  }
