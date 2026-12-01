@@ -45,4 +45,6 @@ complete code for every step, and lessons. Each starts from what the course taug
   compaction. What goes on inside a database, small enough to read.
 - **[A Redis-compatible server](/projects/redis-server/01-resp)**: the protocol `redis-cli` speaks, commands,
   expiring keys, data kept in the database you built, and pipelining, measured against Redis itself.
-- **An interpreter** (next): a lexer, a parser, a tree-walking evaluator, then bytecode.
+- **[An interpreter](/projects/interpreter/01-a-lexer)**: `ride`, a small language that looks like Python, for writing
+  computer riders' tactics: a lexer, a parser, a checker, a tree-walker and a bytecode machine, then scripts racing
+  in Tour.
