@@ -38,7 +38,8 @@ with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Windows.
 12. **Socket.IO and a web server**: Engine.IO and Socket.IO built in Zig, served by a web server of your own: the race, live, in a browser.
 13. **Shipping**: Profiling, making it faster where it matters, release builds for every system, and handing it over.
 
-More projects follow the thirteen parts, built the same way.
+After the parts come projects, built the same way: first **a key-value database** (a log, an index, crash recovery
+and compaction), then a Redis-compatible server and an interpreter.
 
 ## Running a step
 
@@ -66,9 +67,11 @@ pnpm diffs         # regenerate each step's "what changed" diff
 | Folder | Holds |
 |---|---|
 | `src/pages/guide/` | the Guide's pages, one folder per part |
+| `src/pages/projects/` | the projects' pages, one folder per project |
 | `src/pages/learn/` | the Course's lessons, the same names |
-| `src/course.ts` | the parts, in order, and the "I can" competencies |
+| `src/course.ts` | the parts and projects, in order, and the "I can" competencies |
 | `code/steps/` | every step of the game, complete |
+| `code/projects/<name>/steps/` | every step of each project, complete (its diffs in `code/projects/<name>/diffs/`) |
 | `code/diffs/` | generated: what changed from each step to the next |
 | `public/art/` | Agama, the course's mascot, hand-drawn SVG |
 | `scripts/` | checking steps, generating diffs, carrying a fix through later steps |

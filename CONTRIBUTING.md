@@ -9,8 +9,8 @@ on it before you write it.
 - **Zig 0.17.0, and everything is run.** Every snippet, error message, program output and timing on the site comes
   from running real code with Zig 0.17.0, quoted exactly. Don't write an output you haven't seen. If you change code,
   run it again and update what the page quotes.
-- **Steps are complete projects.** `code/steps/NN-slug/` must build and pass `zig build test` on its own, on Linux,
-  macOS and Windows. A step changes the one before it by the lesson's concept, and nothing else.
+- **Steps are complete projects.** `code/steps/NN-slug/` (and a project's `code/projects/<name>/steps/NN-slug/`) must
+  build and pass `zig build test` on its own, on Linux, macOS and Windows. A step changes the one before it by the lesson's concept, and nothing else.
 - **A fix flows forward.** A bug in step 20 is usually also in steps 21 to 67. Fix it in the first step that has it,
   then carry it through the rest (below).
 - **Keep the game light.** Tour teaches; it isn't trying to be a full cycling simulator. Prefer the smallest change
@@ -41,6 +41,8 @@ git diff --no-prefix --relative=code/steps/20-some-step > fix.patch
 node scripts/carry.ts 20-some-step fix.patch
 ```
 
+For a project's steps, name the step with its project: `node scripts/carry.ts kv/02-index fix.patch`.
+
 Then regenerate the "what changed" diffs, since they're made from the steps:
 
 ```sh
@@ -49,8 +51,9 @@ pnpm diffs
 
 ## Writing a page
 
-Each topic has a Guide page (`src/pages/guide/<part>/NN-name.md`) and a lesson with the same name
-(`src/pages/learn/<part>/NN-name.md`). Open a page next to the one you're writing and follow its shape:
+Each topic has a Guide page (`src/pages/guide/<part>/NN-name.md`, or `src/pages/projects/<project>/NN-name.md` for a
+project) and a lesson with the same name (`src/pages/learn/<part or project>/NN-name.md`). A project's pages end with
+`## In the project` instead of `## In the game`. Open a page next to the one you're writing and follow its shape:
 
 - **Guide pages** teach the concept first. Headings name the concept, examples cover its variations, and
   `## In the game` comes last, with the step's code included from the step folder (`<<< @/code/steps/...#region`),
