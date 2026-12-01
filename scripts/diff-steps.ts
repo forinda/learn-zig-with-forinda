@@ -10,7 +10,7 @@ import { listSteps, STEPS } from './check-steps.ts'
 
 export const DIFFS = fileURLToPath(new URL('../code/diffs/', import.meta.url))
 
-const FILES = ['build.zig', 'build.zig.zon', 'src', 'courses']
+const FILES = ['build.zig', 'build.zig.zon', 'src', 'courses', 'tools', 'packages']
 
 /** The diff from step folder `prev` to its sibling `cur`, with paths as the reader sees them (src/main.zig). */
 export function diffStep(prev: string, cur: string): string {
