@@ -224,7 +224,8 @@ const live_view =
     \\<h2>Watch a race</h2>
     \\<form id=pick>Seed <input id=seed value=7 size=8> <button>Watch</button> <span id=status></span></form>
     \\<div id=live style="font:14px monospace"></div>
-    \\<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    \\<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"
+    \\  integrity="sha384-mkQ3/7FUtcGyoppY6bz/PORYoGqOl7/aSUMn2ymDOJcapfS6PHqxhRTMh1RR0Q6+" crossorigin="anonymous"></script>
     \\<script>
     \\const socket = io({ transports: ["websocket"] });
     \\const $ = (id) => document.getElementById(id);

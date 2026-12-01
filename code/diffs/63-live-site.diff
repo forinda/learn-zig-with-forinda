@@ -8,8 +8,7 @@ diff --git src/board/events.zig src/board/events.zig
 +const Board = @import("web.zig").Board;
  
  pub const Events = struct {
-     /// Wins per rider, most first.
-@@ -36,6 +37,21 @@ pub const Events = struct {
+@@ -37,6 +38,21 @@ pub const Events = struct {
          return .{ .room = room, .seed = seed };
      }
  
@@ -31,7 +30,7 @@ diff --git src/board/events.zig src/board/events.zig
      /// The five fastest wins on `course`.
      pub fn top(socket: *Socket, course: []const u8) ![]const results.Time {
          const shared = app(socket);
-@@ -47,6 +63,35 @@ pub const Events = struct {
+@@ -49,6 +65,35 @@ pub const Events = struct {
  
  pub const Watching = struct { room: []const u8, seed: u64 };
  
@@ -224,7 +223,7 @@ diff --git src/board/web.zig src/board/web.zig
          for (board.wins) |row| {
              try w.writeAll("<tr><td>");
              try writeEscaped(w, row.rider); // a rider's name comes from a player: never trust it as HTML
-@@ -213,25 +213,50 @@ const Board = struct {
+@@ -213,25 +213,51 @@ const Board = struct {
              }
              try w.writeAll("</ol>\n");
          }
@@ -240,7 +239,8 @@ diff --git src/board/web.zig src/board/web.zig
 +    \\<h2>Watch a race</h2>
 +    \\<form id=pick>Seed <input id=seed value=7 size=8> <button>Watch</button> <span id=status></span></form>
 +    \\<div id=live style="font:14px monospace"></div>
-+    \\<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
++    \\<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"
++    \\  integrity="sha384-mkQ3/7FUtcGyoppY6bz/PORYoGqOl7/aSUMn2ymDOJcapfS6PHqxhRTMh1RR0Q6+" crossorigin="anonymous"></script>
      \\<script>
 -    \\const live = document.getElementById("live");
 -    \\const socket = new WebSocket(`ws://${location.host}/live`);

@@ -10,6 +10,7 @@ const Shared = @import("main.zig").Shared;
 const races = @import("races.zig");
 const Board = @import("web.zig").Board;
 
+// #region events
 pub const Events = struct {
     /// Wins per rider, most first.
     pub fn wins(socket: *Socket) ![]const results.Wins {
@@ -60,6 +61,7 @@ pub const Events = struct {
         return results.fastest(shared.db, socket.arena, course, 5);
     }
 };
+// #endregion events
 
 pub const Watching = struct { room: []const u8, seed: u64 };
 
