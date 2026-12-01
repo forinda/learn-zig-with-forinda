@@ -1,0 +1,283 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -13,6 +13,13 @@ pub fn build(b: *std.Build) void {
+     run.addPassthruArgs(); // zig build run -- set colour blue
+     b.step("run", "Run kv").dependOn(&run.step);
+ 
++    // `zig build bench -Doptimize=ReleaseFast`: a get by scanning the log, and through the index.
++    const bench = b.addExecutable(.{
++        .name = "bench",
++        .root_module = b.createModule(.{ .root_source_file = b.path("src/bench.zig"), .target = target, .optimize = optimize }),
++    });
++    b.step("bench", "Time a get, by scanning and through the index").dependOn(&b.addRunArtifact(bench).step);
++
+     const tests = b.addTest(.{ .root_module = exe.root_module });
+     b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+ }
+diff --git src/bench.zig src/bench.zig
+new file mode 100644
+--- /dev/null
++++ src/bench.zig
+@@ -0,0 +1,47 @@
++//! Reading a key by scanning the whole log, against reading it through the index:
++//! `zig build bench -Doptimize=ReleaseFast` (it writes bench.kv in this folder, and deletes it after).
++
++const std = @import("std");
++const log = @import("log.zig");
++const Db = @import("db.zig").Db;
++
++const keys = 100_000;
++
++pub fn main(init: std.process.Init) !void {
++    const io = init.io;
++    const gpa = init.gpa;
++    const dir = std.Io.Dir.cwd();
++    defer dir.deleteFile(io, "bench.kv") catch {};
++    var db: Db = try .open(io, gpa, dir, "bench.kv");
++    defer db.close();
++    var key: [16]u8 = undefined;
++    var value: [32]u8 = undefined;
++    for (0..keys) |i| try db.put(try std.fmt.bufPrint(&key, "user:{d}", .{i}), try std.fmt.bufPrint(&value, "{d} points", .{i * 7}));
++    std.debug.print("{d} keys, a {d} KB log\n", .{ keys, db.end / 1000 });
++
++    var prng: std.Random.DefaultPrng = .init(1);
++    const scans = 20;
++    var start = std.Io.Timestamp.now(io, .awake);
++    for (0..scans) |_| {
++        var buffer: [64 * 1024]u8 = undefined;
++        var reader = db.file.reader(io, &buffer);
++        const found = try log.find(&reader.interface, gpa, try std.fmt.bufPrint(&key, "user:{d}", .{prng.random().uintLessThan(u32, keys)}));
++        gpa.free(found.?);
++    }
++    const scan_ns = @divTrunc(start.untilNow(io, .awake).toNanoseconds(), scans);
++    const lookups = 100_000;
++    start = std.Io.Timestamp.now(io, .awake);
++    for (0..lookups) |_| {
++        const found = try db.get(gpa, try std.fmt.bufPrint(&key, "user:{d}", .{prng.random().uintLessThan(u32, keys)}));
++        gpa.free(found.?);
++    }
++    const index_ns = @divTrunc(start.untilNow(io, .awake).toNanoseconds(), lookups);
++    std.debug.print("one get, reading the whole log: {d} us\n", .{@divTrunc(scan_ns, 1000)});
++    std.debug.print("one get, through the index:     {d} ns\n", .{index_ns});
++    start = std.Io.Timestamp.now(io, .awake);
++    var again: Db = try .open(io, gpa, dir, "bench.kv");
++    again.close();
++    std.debug.print("opening it (building the index): {d} ms\n", .{@divTrunc(start.untilNow(io, .awake).toNanoseconds(), 1_000_000)});
++}
+diff --git src/db.zig src/db.zig
+new file mode 100644
+--- /dev/null
++++ src/db.zig
+@@ -0,0 +1,140 @@
++//! The database: the log on disk, and an index in memory saying where each key's value is.
++
++const std = @import("std");
++const log = @import("log.zig");
++const Io = std.Io;
++const Allocator = std.mem.Allocator;
++
++/// Where a value is in the log: its first byte, and how many bytes.
++pub const Location = struct { offset: u64, len: u32 };
++
++pub const Db = struct {
++    io: Io,
++    gpa: Allocator,
++    file: Io.File,
++    /// Every live key (the index owns a copy of each), and where its value is.
++    index: std.StringHashMapUnmanaged(Location) = .empty,
++    /// Where the next record goes: the end of the log.
++    end: u64 = 0,
++
++    /// Opens (or creates) the log at `path`, and reads it once, start to end, to build the index.
++    pub fn open(io: Io, gpa: Allocator, dir: Io.Dir, path: []const u8) !Db {
++        const file = try dir.createFile(io, path, .{ .truncate = false, .read = true });
++        var db: Db = .{ .io = io, .gpa = gpa, .file = file };
++        errdefer db.close();
++        var buffer: [4096]u8 = undefined;
++        var reader = file.reader(io, &buffer);
++        while (try log.next(&reader.interface, gpa)) |record| {
++            defer record.deinit(gpa);
++            const value_at = db.end + log.header_len + record.key.len;
++            try db.remember(record.key, if (record.value) |v| .{ .offset = value_at, .len = @intCast(v.len) } else null);
++            db.end = value_at + if (record.value) |v| v.len else 0;
++        }
++        return db;
++    }
++
++    pub fn close(db: *Db) void {
++        var keys = db.index.keyIterator();
++        while (keys.next()) |key| db.gpa.free(key.*);
++        db.index.deinit(db.gpa);
++        db.file.close(db.io);
++    }
++
++    /// The value of `key`, or null: one look in the index, one read from the file. The caller frees it.
++    pub fn get(db: *Db, gpa: Allocator, key: []const u8) !?[]u8 {
++        const at = db.index.get(key) orelse return null;
++        const value = try gpa.alloc(u8, at.len);
++        errdefer gpa.free(value);
++        if (try db.file.readPositionalAll(db.io, value, at.offset) != at.len) return error.Truncated;
++        return value;
++    }
++
++    pub fn put(db: *Db, key: []const u8, value: []const u8) !void {
++        try db.append(key, value);
++    }
++
++    pub fn delete(db: *Db, key: []const u8) !void {
++        try db.append(key, null);
++    }
++
++    /// One record at the end of the log, then the index updated to match.
++    fn append(db: *Db, key: []const u8, value: ?[]const u8) !void {
++        var record: Io.Writer.Allocating = .init(db.gpa);
++        defer record.deinit();
++        try log.write(&record.writer, key, value);
++        try db.file.writePositionalAll(db.io, record.written(), db.end);
++        const value_at = db.end + log.header_len + key.len;
++        db.end += record.written().len;
++        try db.remember(key, if (value) |v| .{ .offset = value_at, .len = @intCast(v.len) } else null);
++    }
++
++    /// The index after one record: the key now at `at`, or (null) gone.
++    fn remember(db: *Db, key: []const u8, at: ?Location) !void {
++        if (at) |location| {
++            const entry = try db.index.getOrPut(db.gpa, key);
++            if (!entry.found_existing) entry.key_ptr.* = db.gpa.dupe(u8, key) catch |err| {
++                db.index.removeByPtr(entry.key_ptr);
++                return err;
++            };
++            entry.value_ptr.* = location;
++        } else if (db.index.fetchRemove(key)) |gone| db.gpa.free(gone.key);
++    }
++};
++
++test "the index finds what the log says, and survives closing and opening again" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    {
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv");
++        defer db.close();
++        try db.put("colour", "blue");
++        try db.put("size", "large");
++        try db.put("colour", "green");
++        try db.delete("size");
++    }
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv");
++    defer db.close();
++    const colour = (try db.get(gpa, "colour")).?;
++    defer gpa.free(colour);
++    try std.testing.expectEqualStrings("green", colour);
++    try std.testing.expectEqual(@as(?[]u8, null), try db.get(gpa, "size"));
++    try std.testing.expectEqual(@as(u32, 1), db.index.count());
++}
++
++test "the index agrees with reading the whole log, for every key" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv");
++    defer db.close();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const r = prng.random();
++    for (0..500) |_| {
++        var key: [8]u8 = undefined;
++        const k = std.fmt.bufPrint(&key, "k{d}", .{r.uintLessThan(u8, 40)}) catch unreachable;
++        var value: [12]u8 = undefined;
++        if (r.uintLessThan(u8, 5) == 0) try db.delete(k) else try db.put(k, std.fmt.bufPrint(&value, "v{d}", .{r.int(u32)}) catch unreachable);
++    }
++    var buffer: [4096]u8 = undefined;
++    for (0..40) |i| {
++        var key: [8]u8 = undefined;
++        const k = std.fmt.bufPrint(&key, "k{d}", .{i}) catch unreachable;
++        var reader = db.file.reader(io, &buffer);
++        const scanned = try log.find(&reader.interface, gpa, k);
++        defer if (scanned) |s| gpa.free(s);
++        const indexed = try db.get(gpa, k);
++        defer if (indexed) |s| gpa.free(s);
++        try std.testing.expectEqualDeep(scanned, indexed);
++    }
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -5,7 +5,7 @@
+ //!     kv del colour
+ 
+ const std = @import("std");
+-const log = @import("log.zig");
++const Db = @import("db.zig").Db;
+ 
+ const path = "data.kv";
+ const usage = "usage: kv set <key> <value> | kv get <key> | kv del <key>\n";
+@@ -17,18 +17,17 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const dir = std.Io.Dir.cwd();
++    if (args.len < 3) return out.writeAll(usage);
++    var db: Db = try .open(io, init.gpa, std.Io.Dir.cwd(), path);
++    defer db.close();
+ 
+     if (args.len == 4 and std.mem.eql(u8, args[1], "set")) {
+-        try append(io, dir, args[2], args[3]);
++        try db.put(args[2], args[3]);
+     } else if (args.len == 3 and std.mem.eql(u8, args[1], "del")) {
+-        try append(io, dir, args[2], null);
++        try db.delete(args[2]);
+     } else if (args.len == 3 and std.mem.eql(u8, args[1], "get")) {
+-        const value = try get(io, init.gpa, dir, args[2]) orelse {
+-            try out.writeAll("(not found)\n");
+-            return;
+-        };
++        const value = try db.get(init.gpa, args[2]) orelse return out.writeAll("(not found)\n");
+         defer init.gpa.free(value);
+         try out.print("{s}\n", .{value});
+     } else {
+@@ -37,45 +36,7 @@ pub fn main(init: std.process.Init) !void {
+ }
+ 
+-/// Adds one record to the end of the log (creating the file the first time). Nothing already written changes.
+-fn append(io: std.Io, dir: std.Io.Dir, key: []const u8, value: ?[]const u8) !void {
+-    const file = try dir.createFile(io, path, .{ .truncate = false });
+-    defer file.close(io);
+-    var buffer: [4096]u8 = undefined;
+-    var writer = file.writer(io, &buffer);
+-    try writer.seekTo(try file.length(io)); // after the last record
+-    try log.write(&writer.interface, key, value);
+-    try writer.interface.flush();
+-}
+-
+-/// The value of `key`, from the whole log; null if it isn't there (or no log has been written yet).
+-fn get(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, key: []const u8) !?[]u8 {
+-    const file = dir.openFile(io, path, .{}) catch |err| return if (err == error.FileNotFound) null else err;
+-    defer file.close(io);
+-    var buffer: [4096]u8 = undefined;
+-    var reader = file.reader(io, &buffer);
+-    return log.find(&reader.interface, gpa, key);
+-}
+-
+ test {
+-    _ = log;
+-}
+-
+-test "set, get, overwrite and delete, in a real file" {
+-    const io = std.testing.io;
+-    const gpa = std.testing.allocator;
+-    var tmp = std.testing.tmpDir(.{});
+-    defer tmp.cleanup();
+-    try std.testing.expectEqual(@as(?[]u8, null), try get(io, gpa, tmp.dir, "colour")); // no file yet
+-    try append(io, tmp.dir, "colour", "blue");
+-    try append(io, tmp.dir, "colour", "green");
+-    const colour = (try get(io, gpa, tmp.dir, "colour")).?;
+-    defer gpa.free(colour);
+-    try std.testing.expectEqualStrings("green", colour);
+-    try append(io, tmp.dir, "colour", null);
+-    try std.testing.expectEqual(@as(?[]u8, null), try get(io, gpa, tmp.dir, "colour"));
++    _ = @import("db.zig");
++    _ = @import("log.zig");
+ }

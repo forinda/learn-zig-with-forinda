@@ -1,13 +1,28 @@
 // Builds, tests and runs every lesson step with Zig 0.17: `node scripts/check-steps.ts [filter]` (CI runs it on
 // Linux, macOS and Windows). Running it checks the real terminal output path too: the program must exit cleanly and
-// print something. One line per step, exit 1 when any fails. `filter` keeps steps whose name contains it.
+// print something. One line per step, exit 1 when any fails. `filter` keeps steps whose name contains it (a
+// project's steps are named with its folder: kv/01-log).
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const ZIG_VERSION = '0.17.0'
-export const STEPS = fileURLToPath(new URL('../code/steps/', import.meta.url))
+export const CODE = fileURLToPath(new URL('../code/', import.meta.url))
+export const STEPS = join(CODE, 'steps')
+
+/** Where steps live: the course's (code/steps, diffs in code/diffs) and each project's (code/projects/<name>/steps,
+ * diffs in code/projects/<name>/diffs). `name` prefixes a project's steps in output ("kv/01-log"). */
+export type StepRoot = { name: string; steps: string; diffs: string }
+
+export function stepRoots(code = CODE): StepRoot[] {
+  const projects = join(code, 'projects')
+  const own = existsSync(projects) ? readdirSync(projects).filter((p) => existsSync(join(projects, p, 'steps'))).sort() : []
+  return [
+    { name: '', steps: join(code, 'steps'), diffs: join(code, 'diffs') },
+    ...own.map((p) => ({ name: `${p}/`, steps: join(projects, p, 'steps'), diffs: join(projects, p, 'diffs') })),
+  ]
+}
 
 /** Step folders (NN-slug) under `dir`, sorted. */
 export function listSteps(dir: string): string[] {
@@ -34,11 +49,13 @@ function main(): void {
   }
   const filter = process.argv[2] ?? ''
   let failed = 0
-  for (const step of listSteps(STEPS).filter((s) => s.includes(filter))) {
-    const dir = join(STEPS, step)
-    const error = zig(dir, ['build']) ?? zig(dir, ['build', 'test']) ?? zig(dir, ['build', 'run'], true)
-    console.log(error ? `FAIL ${step}: ${error}` : `ok ${step}`)
-    if (error) failed++
+  for (const root of stepRoots()) {
+    for (const step of listSteps(root.steps).filter((s) => (root.name + s).includes(filter))) {
+      const dir = join(root.steps, step)
+      const error = zig(dir, ['build']) ?? zig(dir, ['build', 'test']) ?? zig(dir, ['build', 'run'], true)
+      console.log(error ? `FAIL ${root.name}${step}: ${error}` : `ok ${root.name}${step}`)
+      if (error) failed++
+    }
   }
   if (failed) process.exit(1)
 }

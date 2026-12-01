@@ -43,6 +43,12 @@ const guidePage = (d: Data, issues: Issue[]) => {
   stepName(d, issues)
 }
 
+/** A project page: like a guide page, in the Projects section, paired with a step of its project. */
+const projectPage = (d: Data, issues: Issue[]) => {
+  page(groups.projects.map((g) => g.title))(d, issues)
+  stepName(d, issues)
+}
+
 /** A lesson: checks understanding, in the lesson layout, one `##` step at a time, paired with a code step. */
 const lesson = (d: Data, issues: Issue[]) => {
   coursePage(d, issues)
@@ -56,6 +62,7 @@ const lesson = (d: Data, issues: Issue[]) => {
 /** One schema per folder, keyed by the glob vite.config.ts applies it to (the first match wins). */
 export const schemas = {
   'guide/**/*.md': schema(guidePage),
+  'projects/**/*.md': schema(projectPage),
   'learn/**/*.md': schema(lesson),
   'start/**/*.md': schema(startPage),
   'index.md': schema(startPage),

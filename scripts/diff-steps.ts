@@ -1,13 +1,14 @@
 // Differences between lesson steps. `diffStep` is a patch (paths like src/main.zig) that `scripts/carry.ts` can apply;
 // `displayDiff` is the same without the `// #region` marker lines, for the collapsed "what changed" section at the end
-// of a guide page (code/diffs/NN-slug.diff, written by `pnpm diffs`, checked in CI with `--check`).
+// of a guide page (code/diffs/NN-slug.diff, a project's in code/projects/<name>/diffs/; written by `pnpm diffs`,
+// checked in CI with `--check`).
 // `node scripts/diff-steps.ts <from> <to>` prints the patch between two steps.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { listSteps, STEPS } from './check-steps.ts'
+import { listSteps, STEPS, stepRoots } from './check-steps.ts'
 
 export const DIFFS = fileURLToPath(new URL('../code/diffs/', import.meta.url))
 
@@ -86,14 +87,20 @@ export function staleDiffs(steps: string, diffs: string): string[] {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
+  const shown = (root: { diffs: string }, f: string) => relative(join(STEPS, '..', '..'), join(root.diffs, f))
   if (args[0] === '--check') {
-    const stale = staleDiffs(STEPS, DIFFS)
-    for (const f of stale) console.error(`stale: code/diffs/${f} (run pnpm diffs)`)
-    if (stale.length) process.exit(1)
+    let stale = 0
+    for (const root of stepRoots()) {
+      for (const f of staleDiffs(root.steps, root.diffs)) {
+        console.error(`stale: ${shown(root, f)} (run pnpm diffs)`)
+        stale++
+      }
+    }
+    if (stale) process.exit(1)
   } else if (args.length === 2) {
     process.stdout.write(diffStep(join(STEPS, args[0]!), join(STEPS, args[1]!)))
   } else if (args.length === 0) {
-    for (const f of writeDiffs(STEPS, DIFFS)) console.log(`wrote code/diffs/${f}`)
+    for (const root of stepRoots()) for (const f of writeDiffs(root.steps, root.diffs)) console.log(`wrote ${shown(root, f)}`)
   } else {
     console.error('usage: node scripts/diff-steps.ts [--check | <fromStep> <toStep>]')
     process.exit(2)

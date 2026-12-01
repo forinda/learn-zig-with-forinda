@@ -281,3 +281,13 @@ web server are the first of them. New projects reuse the parts' foundations and 
 
 Part 11 opens with the layers (OSI and TCP/IP), packet flow, IP addresses, subnets and ports, and why programming at
 these levels matters, before any socket code: a page of its own with a subnet calculator and an IPv4 header decoder.
+
+## Decided (Felix, 2026-12-01): the first projects after the parts
+
+Three projects, in this order: **a key-value database** (a write-ahead log, crash recovery, an index, compaction:
+what goes on inside SQLite), **a Redis-compatible server** (RESP, many clients, expiring keys, checked against the
+real `redis-cli`; it stores its data in the learner's own key-value database), and **an interpreter for a small
+language** (lexer, parser, tree-walking evaluator, then bytecode). Each is its own small program, not more of Tour:
+code in `code/projects/<slug>/steps/NN-name/` (complete programs, checked on three systems like the steps), pages in a
+**Projects** section of the site (concept pages ending with "In the project"), lessons in the Course under a group per
+project, links back to the parts each builds on, and a Stretch that may connect back to Tour. About 5–7 steps each.

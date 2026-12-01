@@ -35,3 +35,14 @@ races with your friends over the network.
 ## The course
 
 <courseMap />
+
+## Projects
+
+After the thirteen parts, the site keeps going: projects that build real software the same way, with concept pages,
+complete code for every step, and lessons. Each starts from what the course taught and teaches what's new to it.
+
+- **[A key-value database](/projects/kv-database/01-a-log)**: an append-only log, an index, crash recovery and
+  compaction. What goes on inside a database, small enough to read.
+- **A Redis-compatible server** (next): the RESP protocol and many clients, checked with the real `redis-cli`, storing
+  its data in the database you built.
+- **An interpreter** (after that): a lexer, a parser, a tree-walking evaluator, then bytecode.

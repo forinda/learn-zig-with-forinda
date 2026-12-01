@@ -1,0 +1,261 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -3,9 +3,18 @@ const std = @import("std");
+ pub fn build(b: *std.Build) void {
+     const target = b.standardTargetOptions(.{});
+     const optimize = b.standardOptimizeOption(.{});
++    // The library, as a module other packages can use: b.dependency("kv", .{}).module("kv").
++    const kv = b.addModule("kv", .{ .root_source_file = b.path("src/kv.zig"), .target = target, .optimize = optimize });
+     const exe = b.addExecutable(.{
+         .name = "kv",
+-        .root_module = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize }),
++        .root_module = b.createModule(.{
++            .root_source_file = b.path("src/main.zig"),
++            .target = target,
++            .optimize = optimize,
++            .imports = &.{.{ .name = "kv", .module = kv }},
++        }),
+     });
+     b.installArtifact(exe);
+ 
+@@ -16,10 +25,18 @@ pub fn build(b: *std.Build) void {
+     // `zig build bench -Doptimize=ReleaseFast`: a get by scanning the log, and through the index.
+     const bench = b.addExecutable(.{
+         .name = "bench",
+-        .root_module = b.createModule(.{ .root_source_file = b.path("src/bench.zig"), .target = target, .optimize = optimize }),
++        .root_module = b.createModule(.{
++            .root_source_file = b.path("src/bench.zig"),
++            .target = target,
++            .optimize = optimize,
++            .imports = &.{.{ .name = "kv", .module = kv }},
++        }),
+     });
+     b.step("bench", "Time a get, by scanning and through the index").dependOn(&b.addRunArtifact(bench).step);
+ 
+-    const tests = b.addTest(.{ .root_module = exe.root_module });
+-    b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
++    // The library's tests, and the program's (which use the library only through its public API).
++    const test_step = b.step("test", "Run the tests");
++    for ([_]*std.Build.Module{ kv, exe.root_module }) |module| {
++        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = module })).step);
++    }
+ }
+diff --git src/bench.zig src/bench.zig
+--- src/bench.zig
++++ src/bench.zig
+@@ -2,7 +2,8 @@
+ //! `zig build bench -Doptimize=ReleaseFast` (it writes bench.kv in this folder, and deletes it after).
+ 
+ const std = @import("std");
+-const Db = @import("db.zig").Db;
++const kv = @import("kv");
++const Db = kv.Db;
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+diff --git src/db.zig src/db.zig
+--- src/db.zig
++++ src/db.zig
+@@ -15,6 +15,18 @@ pub const Options = struct {
+     sync: bool = true,
+ };
+ 
++/// The log, opened for reading and writing with an exclusive lock: a second program (or a second `open` in this one)
++/// gets `error.Locked` instead of two writers interleaving records in one file.
++fn lockedFile(io: Io, dir: Io.Dir, path: []const u8, create: bool) !Io.File {
++    const file = if (create)
++        dir.createFile(io, path, .{ .truncate = false, .read = true, .lock = .exclusive, .lock_nonblocking = true })
++    else
++        dir.openFile(io, path, .{ .mode = .read_write, .lock = .exclusive, .lock_nonblocking = true });
++    return file catch |err| return if (err == error.WouldBlock) error.Locked else err;
++}
++
+ pub const Db = struct {
+     io: Io,
+     gpa: Allocator,
+@@ -30,6 +42,8 @@ pub const Db = struct {
+     end: u64 = 0,
+     /// How many bytes at the end of the log were cut off when it was opened: a record a crash left unfinished.
+     recovered: u64 = 0,
++    /// Held by every public method: tasks in one program can share a `Db`, one change or read at a time.
++    mutex: Io.Mutex = .init,
+ 
+     /// Opens (or creates) the log at `path`, and reads it once, start to end, to build the index. A record that is
+@@ -41,7 +55,7 @@ pub const Db = struct {
+         errdefer gpa.free(own_path);
+         // A compaction that crashed before its rename: the log is still whole, so its half-written copy goes.
+         dir.deleteFile(io, tmp_path) catch |err| if (err != error.FileNotFound) return err;
+-        const file = try dir.createFile(io, path, .{ .truncate = false, .read = true });
++        const file = try lockedFile(io, dir, path, true);
+         var db: Db = .{ .io = io, .gpa = gpa, .file = file, .dir = dir, .path = own_path, .tmp_path = tmp_path, .options = options };
+         errdefer db.closeFile();
+         const size = try file.length(io);
+@@ -95,6 +109,8 @@ pub const Db = struct {
+     /// Rewrites the log with only what's live: every key's current value, once. The new log is written beside the
+     /// old one and renamed over it, so a crash at any moment leaves one whole log or the other.
+     pub fn compact(db: *Db) !void {
++        try db.mutex.lock(db.io);
++        defer db.mutex.unlock(db.io);
+         var index: std.StringHashMapUnmanaged(Location) = .empty; // the new log's (it shares db.index's keys)
+         errdefer index.deinit(db.gpa);
+         const end = blk: {
+@@ -106,7 +122,9 @@ pub const Db = struct {
+         };
+         db.file.close(db.io); // Windows can't rename over an open file
+         const renamed = db.dir.rename(db.tmp_path, db.dir, db.path, db.io);
+-        db.file = try db.dir.openFile(db.io, db.path, .{ .mode = .read_write }); // the new log, or the old if it failed
++        // ponytail: another program could take the lock between the close and here; a lock file beside the log
++        // (held the whole time) would close that gap.
++        db.file = try lockedFile(db.io, db.dir, db.path, false); // the new log, or the old if the rename failed
+         try renamed;
+         db.index.deinit(db.gpa); // the keys stay: they're `index`'s now
+         db.index = index;
+@@ -122,7 +140,7 @@ pub const Db = struct {
+         var end: u64 = 0;
+         var entries = db.index.iterator();
+         while (entries.next()) |e| {
+-            const value = (try db.get(db.gpa, e.key_ptr.*)).?;
++            const value = (try db.read(db.gpa, e.key_ptr.*)).?;
+             defer db.gpa.free(value);
+             try log.write(&writer.interface, e.key_ptr.*, value);
+             try index.put(db.gpa, e.key_ptr.*, .{ .offset = end + log.header_len + e.key_ptr.len, .len = e.value_ptr.len });
+@@ -136,13 +154,19 @@ pub const Db = struct {
+     /// The value of `key`, or null: one look in the index, one read from the file. The caller frees it.
+     pub fn get(db: *Db, gpa: Allocator, key: []const u8) !?[]u8 {
++        try db.mutex.lock(db.io);
++        defer db.mutex.unlock(db.io);
++        return db.read(gpa, key);
++    }
++
++    fn read(db: *Db, gpa: Allocator, key: []const u8) !?[]u8 {
+         const at = db.index.get(key) orelse return null;
+         const value = try gpa.alloc(u8, at.len);
+         errdefer gpa.free(value);
+         if (try db.file.readPositionalAll(db.io, value, at.offset) != at.len) return error.Truncated;
+         return value;
+     }
+ 
+     pub fn put(db: *Db, key: []const u8, value: []const u8) !void {
+         try db.append(&.{.{ .key = key, .value = value }});
+@@ -162,6 +186,8 @@ pub const Db = struct {
+     /// The records at the end of the log in one write, on the disk (if `sync`), then the index updated to match.
+     fn append(db: *Db, changes: []const log.Record) !void {
++        try db.mutex.lock(db.io);
++        defer db.mutex.unlock(db.io);
+         var records: Io.Writer.Allocating = .init(db.gpa);
+         defer records.deinit();
+         for (changes) |c| try log.write(&records.writer, c.key, c.value);
+@@ -356,3 +382,44 @@ test "a compaction that crashed before its rename: the old log is used, the copy
+     try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "data.kv.tmp", .{}));
+ }
+ 
++test "a second open of the same log gets error.Locked; after closing, it opens" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var first: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    try std.testing.expectError(error.Locked, Db.open(io, gpa, tmp.dir, "data.kv", .{ .sync = false }));
++    try first.compact(); // still locked after compaction reopens the file
++    try std.testing.expectError(error.Locked, Db.open(io, gpa, tmp.dir, "data.kv", .{ .sync = false }));
++    first.close();
++    var second: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    second.close();
++}
++
++fn writeKeys(db: *Db, prefix: []const u8) anyerror!void {
++    for (0..200) |i| {
++        var key: [16]u8 = undefined;
++        try db.put(try std.fmt.bufPrint(&key, "{s}{d}", .{ prefix, i }), "x");
++    }
++}
++
++test "two tasks writing to one Db at once: every record whole, every key there" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    {
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        var a = try io.concurrent(writeKeys, .{ &db, "a" });
++        var b = try io.concurrent(writeKeys, .{ &db, "b" });
++        try a.await(io);
++        try b.await(io);
++        try std.testing.expectEqual(@as(u32, 400), db.index.count());
++    }
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    try std.testing.expectEqual(@as(u64, 0), db.recovered);
++    try std.testing.expectEqual(@as(u32, 400), db.index.count());
++}
++
+diff --git src/kv.zig src/kv.zig
+new file mode 100644
+--- /dev/null
++++ src/kv.zig
+@@ -0,0 +1,19 @@
++//! kv as a library: what another program imports. A log on disk with an index in memory; changes are appended,
++//! checked when the log is opened, and compacted on request.
++//!
++//!     var db: kv.Db = try .open(io, gpa, dir, "data.kv", .{});
++//!     defer db.close();
++//!     try db.put("colour", "blue");
++//!     const value = try db.get(gpa, "colour"); // yours to free
++
++pub const Db = @import("db.zig").Db;
++pub const Options = @import("db.zig").Options;
++/// One change for `Db.putMany`: a key, and its new value (null deletes it).
++pub const Change = @import("log.zig").Record;
++
++test {
++    _ = @import("db.zig");
++    _ = @import("log.zig");
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -5,7 +5,8 @@
+ //!     kv del colour
+ 
+ const std = @import("std");
+-const Db = @import("db.zig").Db;
++const kv = @import("kv");
++const Db = kv.Db;
+ 
+ const path = "data.kv";
+ const usage = "usage: kv set <key> <value> | kv get <key> | kv del <key> | kv load <count> | kv compact\n";
+@@ -18,7 +19,13 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len < 2 or (args.len < 3 and !std.mem.eql(u8, args[1], "compact"))) return out.writeAll(usage);
+-    var db: Db = try .open(io, init.gpa, std.Io.Dir.cwd(), path, .{});
++    var db: Db = Db.open(io, init.gpa, std.Io.Dir.cwd(), path, .{}) catch |err| switch (err) {
++        error.Locked => {
++            std.debug.print("kv: {s} is open in another program\n", .{path});
++            std.process.exit(1);
++        },
++        else => return err,
++    };
+     defer db.close();
+     if (db.recovered > 0) std.debug.print("recovered: cut {d} bytes of an unfinished record off the end of the log\n", .{db.recovered});
+ 
+@@ -46,7 +53,17 @@ pub fn main(init: std.process.Init) !void {
+ }
+ 
+-test {
+-    _ = @import("db.zig");
+-    _ = @import("log.zig");
++test "the library from outside: only what kv.zig makes public" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var db: kv.Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    try db.putMany(&[_]kv.Change{ .{ .key = "colour", .value = "blue" }, .{ .key = "size", .value = null } });
++    const colour = (try db.get(gpa, "colour")).?;
++    defer gpa.free(colour);
++    try std.testing.expectEqualStrings("blue", colour);
+ }

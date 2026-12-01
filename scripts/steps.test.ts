@@ -1,12 +1,12 @@
 // The step tooling: listing steps, the patch between two, and carrying a fix forward. Run with `pnpm test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { listSteps } from './check-steps.ts'
+import { listSteps, stepRoots } from './check-steps.ts'
 import { diffStep, displayDiff, staleDiffs, writeDiffs } from './diff-steps.ts'
 import { carry } from './carry.ts'
 
@@ -67,4 +67,13 @@ test('carry applies inside a git repository too (where git apply resolves paths 
   const r = carry(steps, '00', patch, { test: false })
   assert.deepEqual(r.applied, ['01-a'])
   assert.match(readFileSync(join(steps, '01-a', 'src', 'main.zig'), 'utf8'), /return "X";/)
+})
+
+test('stepRoots: the course steps first, then each project with steps, with its own diffs folder', () => {
+  const code = mkdtempSync(join(tmpdir(), 'code-'))
+  for (const dir of ['steps/01-a', 'projects/kv/steps/01-log', 'projects/zz-empty']) mkdirSync(join(code, dir), { recursive: true })
+  assert.deepEqual(stepRoots(code), [
+    { name: '', steps: join(code, 'steps'), diffs: join(code, 'diffs') },
+    { name: 'kv/', steps: join(code, 'projects/kv/steps'), diffs: join(code, 'projects/kv/diffs') },
+  ])
 })
