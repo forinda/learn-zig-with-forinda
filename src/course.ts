@@ -172,6 +172,17 @@ export const projects: Project[] = [
       'I can build a server that keeps state for many clients',
     ],
   },
+  {
+    slug: 'interpreter',
+    code: 'ride',
+    title: 'An interpreter',
+    summary: 'A small language that looks like Python, for writing computer riders\' tactics: a lexer, a parser, a checker, a tree-walker and a bytecode machine, then scripts racing in Tour.',
+    buildsOn: ['file-io', 'structure', 'data-structures', 'chance-and-computer-riders'],
+    competencies: [
+      'I can turn text into a program a computer can run',
+      'I can make an interpreter fast and safe to embed',
+    ],
+  },
 ]
 
 /** The parts and the projects: every group a lesson can belong to. */

@@ -37,6 +37,7 @@ const parts = [
 const projects = [
   { title: 'A key-value database', icon: 'box' },
   { title: 'A Redis-compatible server', icon: 'message' },
+  { title: 'An interpreter', icon: 'code' },
 ] as const
 
 export const groups = {
