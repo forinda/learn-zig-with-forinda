@@ -1,0 +1,443 @@
+diff --git src/board/http.zig src/board/http.zig
+new file mode 100644
+--- /dev/null
++++ src/board/http.zig
+@@ -0,0 +1,96 @@
++//! HTTP/1.1 by hand: the request line and headers, as text. std.http.Server does this for the board; this file shows
++//! what it does, and the tests pin it down.
++//!
++//!     GET /leaderboard.json HTTP/1.1\r\n
++//!     Host: 127.0.0.1:8080\r\n
++//!     \r\n
++
++const std = @import("std");
++
++pub const RequestLine = struct { method: []const u8, target: []const u8, version: []const u8 };
++pub const Header = struct { name: []const u8, value: []const u8 };
++
++/// "GET /path HTTP/1.1": exactly three words, separated by single spaces.
++pub fn parseRequestLine(line: []const u8) error{BadRequestLine}!RequestLine {
++    var words = std.mem.splitScalar(u8, line, ' ');
++    const method = words.next() orelse return error.BadRequestLine;
++    const target = words.next() orelse return error.BadRequestLine;
++    const version = words.next() orelse return error.BadRequestLine;
++    if (words.next() != null or method.len == 0 or target.len == 0) return error.BadRequestLine;
++    if (!std.mem.startsWith(u8, version, "HTTP/")) return error.BadRequestLine;
++    return .{ .method = method, .target = target, .version = version };
++}
++
++/// "Name: value". Header names are case-insensitive (compare them with std.ascii.eqlIgnoreCase).
++pub fn parseHeader(line: []const u8) error{BadHeader}!Header {
++    const colon = std.mem.indexOfScalar(u8, line, ':') orelse return error.BadHeader;
++    if (colon == 0) return error.BadHeader;
++    return .{ .name = line[0..colon], .value = std.mem.trim(u8, line[colon + 1 ..], " \t") };
++}
++
++pub const Head = struct { line: RequestLine, headers: []Header };
++
++/// Reads a request's head from `r`: the request line, then one header per line until an empty line, each ending in
++/// "\r\n". The whole head is read into `r`'s buffer before any of it is sliced: a reader may move its buffered bytes
++/// when it reads more, and a slice taken before that would point at the wrong bytes. A head bigger than the buffer
++/// is error.StreamTooLong: refused, not grown.
++pub fn readHead(r: *std.Io.Reader, headers: []Header) !Head {
++    const end = while (true) {
++        if (std.mem.indexOf(u8, r.buffered(), "\r\n\r\n")) |i| break i + 4;
++        if (r.bufferedLen() == r.buffer.len) return error.StreamTooLong;
++        try r.fillMore();
++    };
++    const text = r.buffered()[0..end];
++    r.toss(end); // the head is ours now; what follows (a body) stays for the next reader
++    var lines = std.mem.splitSequence(u8, text[0 .. end - 4], "\r\n");
++    const line = try parseRequestLine(lines.first());
++    var count: usize = 0;
++    while (lines.next()) |header_line| {
++        if (count == headers.len) return error.TooManyHeaders;
++        headers[count] = try parseHeader(header_line);
++        count += 1;
++    }
++    return .{ .line = line, .headers = headers[0..count] };
++}
++
++test "a request line: method, target, version" {
++    const line = try parseRequestLine("GET /leaderboard.json HTTP/1.1");
++    try std.testing.expectEqualStrings("GET", line.method);
++    try std.testing.expectEqualStrings("/leaderboard.json", line.target);
++    try std.testing.expectEqualStrings("HTTP/1.1", line.version);
++}
++
++test "a request line that isn't one" {
++    try std.testing.expectError(error.BadRequestLine, parseRequestLine("GET /"));
++    try std.testing.expectError(error.BadRequestLine, parseRequestLine("hello there friend"));
++    try std.testing.expectError(error.BadRequestLine, parseRequestLine("GET / HTTP/1.1 extra"));
++}
++
++test "a header: a name, a colon, a value with its spaces trimmed" {
++    const header = try parseHeader("Content-Type:   text/html  ");
++    try std.testing.expectEqualStrings("Content-Type", header.name);
++    try std.testing.expectEqualStrings("text/html", header.value);
++    try std.testing.expectError(error.BadHeader, parseHeader("no colon here"));
++    try std.testing.expectError(error.BadHeader, parseHeader(": no name"));
++}
++
++test "a whole head: the request line, then headers until an empty line" {
++    var r: std.Io.Reader = .fixed("GET / HTTP/1.1\r\nHost: x\r\nAccept: */*\r\n\r\nbody");
++    var headers: [8]Header = undefined;
++    const head = try readHead(&r, &headers);
++    try std.testing.expectEqualStrings("/", head.line.target);
++    try std.testing.expectEqual(@as(usize, 2), head.headers.len);
++    try std.testing.expectEqualStrings("*/*", head.headers[1].value);
++    try std.testing.expectEqualStrings("body", try r.peek(4)); // the body is left for whoever reads it
++}
++
++test "a head that doesn't end within the buffer is refused, not grown" {
++    // A fixed reader's buffer is all it has: no blank line in it means the head is bigger than the buffer.
++    var r: std.Io.Reader = .fixed("GET / HTTP/1.1\r\nX-Big: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n");
++    var headers: [8]Header = undefined;
++    try std.testing.expectError(error.StreamTooLong, readHead(&r, &headers));
++}
+diff --git src/board/main.zig src/board/main.zig
+--- src/board/main.zig
++++ src/board/main.zig
+@@ -6,6 +6,7 @@ const std = @import("std");
+ const net = std.Io.net;
+ const results = @import("sim").results;
+ const protocol = @import("protocol.zig");
++const web = @import("web.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+@@ -14,22 +15,28 @@ pub fn main(init: std.process.Init) !void {
+     const log = &stderr.interface;
+ 
+     const options = parseArgs(try init.minimal.args.toSlice(init.arena.allocator())) catch {
+-        try log.writeAll("usage: board [--port N] [--db FILE]\n");
++        try log.writeAll("usage: board [--port N] [--http-port N] [--db FILE]\n");
+         return log.flush();
+     };
+     var shared: Shared = .{ .db = try results.open(options.db) };
+     defer results.close(&shared.db);
+ 
+     // Only this computer can connect (127.0.0.1): a server open to the network is a decision, not a default.
+-    const address = try net.IpAddress.parse("127.0.0.1", options.port);
+-    var server = try address.listen(io, .{ .reuse_address = true });
+-    defer server.deinit(io);
+-    try log.print("board listening on 127.0.0.1:{d}\n", .{options.port});
++    // Two sockets: the line protocol, and HTTP for browsers. Each has its own accept loop, the web one as a task of
++    // its own, so both serve at once.
++    var lines = try (try net.IpAddress.parse("127.0.0.1", options.port)).listen(io, .{ .reuse_address = true });
++    defer lines.deinit(io);
++    var http = try (try net.IpAddress.parse("127.0.0.1", options.http_port)).listen(io, .{ .reuse_address = true });
++    defer http.deinit(io);
++    try log.print("board listening on 127.0.0.1:{d} (lines) and http://127.0.0.1:{d}/\n", .{ options.port, options.http_port });
+     try log.flush();
+-    try serve(io, init.gpa, &server, &shared, .fromSeconds(30));
++    var serving_web = try io.concurrent(serve, .{ io, init.gpa, &http, &shared, .fromSeconds(30), .http });
++    defer serving_web.cancel(io) catch {};
++    try serve(io, init.gpa, &lines, &shared, .fromSeconds(30), .lines);
+ }
+ 
+ /// What every client's task shares: the database, and the mutex that lets one task use it at a time.
+ pub const Shared = struct {
+     db: results.Db,
+@@ -38,19 +45,25 @@ pub const Shared = struct {
+ 
+ /// Accepts clients until cancelled, each served by its own task in `clients`. Cancelling this cancels them all: the
+ /// group is cancelled on the way out, whichever way that is.
+-pub fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, shared: *Shared, idle: std.Io.Duration) net.Server.AcceptError!void {
++/// Which protocol a listening socket speaks.
++pub const Kind = enum { lines, http };
++
++pub fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, shared: *Shared, idle: std.Io.Duration, kind: Kind) net.Server.AcceptError!void {
+     var clients: std.Io.Group = .init;
+     defer clients.cancel(io);
+     while (true) {
+         const stream = try server.accept(io); // error.Canceled when the server is being stopped
+-        clients.concurrent(io, serveClient, .{ io, gpa, shared, stream, idle }) catch {
++        const started = switch (kind) { // each connection's task, by the protocol this socket speaks
++            .lines => clients.concurrent(io, serveClient, .{ io, gpa, shared, stream, idle }),
++            .http => clients.concurrent(io, web.serveHttp, .{ io, gpa, shared, stream, idle }),
++        };
++        started catch {
+             stream.close(io); // no room for another task: turn this client away rather than stop serving
+         };
+     }
+ }
+ 
+-const Options = struct { port: u16 = 7171, db: [:0]const u8 = "tour.db" };
++const Options = struct { port: u16 = 7171, http_port: u16 = 8080, db: [:0]const u8 = "tour.db" };
+ 
+ fn parseArgs(args: []const [:0]const u8) !Options {
+     var options: Options = .{};
+@@ -59,6 +72,8 @@ fn parseArgs(args: []const [:0]const u8) !Options {
+         if (i + 1 >= args.len) return error.Usage;
+         if (std.mem.eql(u8, args[i], "--port")) {
+             options.port = try std.fmt.parseInt(u16, args[i + 1], 10);
++        } else if (std.mem.eql(u8, args[i], "--http-port")) {
++            options.http_port = try std.fmt.parseInt(u16, args[i + 1], 10);
+         } else if (std.mem.eql(u8, args[i], "--db")) {
+             options.db = args[i + 1];
+         } else return error.Usage;
+@@ -91,7 +106,6 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream:
+             return;
+         } orelse return; // the client closed the connection
+         const line = std.mem.trimEnd(u8, raw, "\r");
+         // One task at a time in the database: Io.Threaded runs clients on threads, and SQLite was built without
+         // locks of its own (THREADSAFE=0). Lock, use it, unlock, whatever happens in between.
+         shared.mutex.lock(io) catch return; // error.Canceled: the server is stopping
+@@ -100,14 +114,11 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream:
+             break :blk .more;
+         };
+         shared.mutex.unlock(io);
+         out.flush() catch return;
+         if (next == .quit) return;
+     }
+ }
+ 
+ /// The next line from the client, or error.Idle if none comes within `idle`. Two tasks race, reading and sleeping, and
+ /// whichever finishes first wins; the other is cancelled.
+ fn nextLine(io: std.Io, in: *std.Io.Reader, idle: std.Io.Duration) !?[]u8 {
+@@ -125,10 +136,11 @@ fn nextLine(io: std.Io, in: *std.Io.Reader, idle: std.Io.Duration) !?[]u8 {
+         .timeout => error.Idle,
+     };
+ }
+ 
+ test {
+     _ = protocol;
++    _ = @import("http.zig");
++    _ = web;
+ }
+ 
+ /// A test client: connects, then sends lines and reads replies.
+@@ -153,18 +165,38 @@ const TestServer = struct {
+     server: net.Server,
+     shared: Shared,
+     serving: std.Io.Future(net.Server.AcceptError!void),
++    web_server: net.Server,
++    web_serving: std.Io.Future(net.Server.AcceptError!void),
++
++    /// Sends a raw HTTP request to the web port and returns the whole response (the server closes after it).
++    fn get(t: *TestServer, arena: std.mem.Allocator, request: []const u8) ![]u8 {
++        const io = std.testing.io;
++        const stream = try (try net.IpAddress.parse("127.0.0.1", t.web_server.socket.address.getPort())).connect(io, .{ .mode = .stream });
++        defer stream.close(io);
++        var wbuf: [512]u8 = undefined;
++        var w = stream.writer(io, &wbuf);
++        try w.interface.writeAll(request);
++        try w.interface.flush();
++        var rbuf: [4096]u8 = undefined;
++        var r = stream.reader(io, &rbuf);
++        return r.interface.allocRemaining(arena, .limited(1 << 20));
++    }
+ 
+     fn start(t: *TestServer, idle: std.Io.Duration) !void {
+         const io = std.testing.io;
+         t.shared = .{ .db = try results.open(":memory:") };
+         try results.add(t.shared.db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
+         t.server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
+-        t.serving = try io.concurrent(serve, .{ io, std.testing.allocator, &t.server, &t.shared, idle });
++        t.serving = try io.concurrent(serve, .{ io, std.testing.allocator, &t.server, &t.shared, idle, .lines });
++        t.web_server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
++        t.web_serving = try io.concurrent(serve, .{ io, std.testing.allocator, &t.web_server, &t.shared, idle, .http });
+     }
+     fn stop(t: *TestServer) void {
+         const io = std.testing.io;
+         t.serving.cancel(io) catch {}; // cancels the accept loop and every client still connected
++        t.web_serving.cancel(io) catch {};
+         t.server.deinit(io);
++        t.web_server.deinit(io);
+         results.close(&t.shared.db);
+     }
+     fn connect(t: *TestServer, client: *TestClient) !void {
+@@ -216,4 +248,20 @@ test "a client that says nothing is dropped after the idle time" {
+     try std.testing.expectEqualStrings("bye: idle for too long", try client.line());
+     try std.testing.expectError(error.EndOfStream, client.line()); // and the connection is closed
+ }
++
++test "the web side: the page, the JSON, a page that isn't there, and a request that isn't HTTP" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    const page = try t.get(arena.allocator(), "GET / HTTP/1.1\r\nHost: board\r\nConnection: close\r\n\r\n");
++    try std.testing.expect(std.mem.startsWith(u8, page, "HTTP/1.1 200 OK\r\n"));
++    try std.testing.expect(std.mem.indexOf(u8, page, "<td>Heap</td>") != null);
++    const json = try t.get(arena.allocator(), "GET /leaderboard.json HTTP/1.1\r\nConnection: close\r\n\r\n");
++    try std.testing.expect(std.mem.endsWith(u8, json, "{\"wins\":[{\"rider\":\"Heap\",\"wins\":1}],\"courses\":[{\"course\":\"Compile Pass\",\"fastest\":[{\"rider\":\"Heap\",\"time_s\":1270}]}]}"));
++    const missing = try t.get(arena.allocator(), "GET /nowhere HTTP/1.1\r\nConnection: close\r\n\r\n");
++    try std.testing.expect(std.mem.startsWith(u8, missing, "HTTP/1.1 404 Not Found\r\n"));
++    const garbage = try t.get(arena.allocator(), "HELLO\r\n\r\n");
++    try std.testing.expect(std.mem.startsWith(u8, garbage, "HTTP/1.1 400 Bad Request\r\n"));
++}
+diff --git src/board/web.zig src/board/web.zig
+new file mode 100644
+--- /dev/null
++++ src/board/web.zig
+@@ -0,0 +1,138 @@
++//! The board's web side: HTTP requests, answered with std.http.Server.
++
++const std = @import("std");
++const net = std.Io.net;
++const results = @import("sim").results;
++const Shared = @import("main.zig").Shared;
++
++/// One browser connection: requests, answered one after another until the browser closes or goes quiet.
++pub fn serveHttp(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream: net.Stream, idle: std.Io.Duration) void {
++    defer stream.close(io);
++    var read_buf: [4096]u8 = undefined; // the biggest request head we accept
++    var write_buf: [4096]u8 = undefined;
++    var reader = stream.reader(io, &read_buf);
++    var writer = stream.writer(io, &write_buf);
++    var http: std.http.Server = .init(&reader.interface, &writer.interface);
++    while (true) {
++        var request = receiveHead(io, &http, idle) catch |e| {
++            if (e == error.HttpHeadersInvalid) { // not HTTP at all: say so, the one thing we can still say
++                writer.interface.writeAll("HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n") catch {};
++                writer.interface.flush() catch {};
++            }
++            return; // closed, idle, too big, or the server is stopping
++        };
++        respond(gpa, io, shared, &request) catch return;
++        if (!request.head.keep_alive) return;
++    }
++}
++
++/// The next request's head, or error.Idle: the same race as the line protocol's, reading against sleeping.
++fn receiveHead(io: std.Io, http: *std.http.Server, idle: std.Io.Duration) !std.http.Server.Request {
++    const Race = union(enum) {
++        head: std.http.Server.ReceiveHeadError!std.http.Server.Request,
++        timeout: std.Io.Cancelable!void,
++    };
++    var buf: [2]Race = undefined;
++    var race: std.Io.Select(Race) = .init(io, &buf);
++    defer while (race.cancel()) |_| {};
++    race.async(.head, std.http.Server.receiveHead, .{http});
++    race.async(.timeout, std.Io.sleep, .{ io, idle, .awake });
++    return switch (try race.await()) {
++        .head => |head| head,
++        .timeout => error.Idle,
++    };
++}
++
++/// GET / is the leaderboard as a web page, GET /leaderboard.json the same as JSON; anything else is 404 or 405.
++fn respond(gpa: std.mem.Allocator, io: std.Io, shared: *Shared, request: *std.http.Server.Request) !void {
++    if (request.head.method != .GET) {
++        return request.respond("only GET here\n", .{ .status = .method_not_allowed, .keep_alive = false });
++    }
++    const path = request.head.target[0 .. std.mem.indexOfScalar(u8, request.head.target, '?') orelse request.head.target.len];
++    const Page = enum { html, json };
++    const page: Page = if (std.mem.eql(u8, path, "/")) .html else if (std.mem.eql(u8, path, "/leaderboard.json")) .json else {
++        return request.respond("not found\n", .{ .status = .not_found });
++    };
++    var arena_state: std.heap.ArenaAllocator = .init(gpa);
++    defer arena_state.deinit();
++    const arena = arena_state.allocator();
++    var body: std.Io.Writer.Allocating = .init(arena);
++    {
++        try shared.mutex.lock(io); // the database, one task at a time
++        defer shared.mutex.unlock(io);
++        const board = try Board.load(arena, shared.db);
++        switch (page) {
++            .html => try board.writeHtml(&body.writer),
++            .json => try std.json.Stringify.value(board, .{}, &body.writer),
++        }
++    }
++    const content_type = switch (page) {
++        .html => "text/html; charset=utf-8",
++        .json => "application/json",
++    };
++    try request.respond(body.written(), .{ .extra_headers = &.{.{ .name = "content-type", .value = content_type }} });
++}
++
++/// What the pages show: wins per rider, and each course's fastest five.
++const Board = struct {
++    wins: []const results.Wins,
++    courses: []const CourseTop,
++
++    const CourseTop = struct { course: []const u8, fastest: []const results.Time };
++
++    fn load(arena: std.mem.Allocator, db: results.Db) !Board {
++        const names = try results.courses(db, arena);
++        const tops = try arena.alloc(CourseTop, names.len);
++        for (tops, names) |*top, name| top.* = .{ .course = name, .fastest = try results.fastest(db, arena, name, 5) };
++        return .{ .wins = try results.winsPerRider(db, arena), .courses = tops };
++    }
++
++    fn writeHtml(board: Board, w: *std.Io.Writer) !void {
++        try w.writeAll("<!doctype html><meta charset=utf-8><title>Tour board</title><h1>Tour board</h1>\n");
++        try w.writeAll("<h2>Wins</h2><table>\n");
++        for (board.wins) |row| {
++            try w.writeAll("<tr><td>");
++            try writeEscaped(w, row.rider); // a rider's name comes from a player: never trust it as HTML
++            try w.print("</td><td>{d}</td></tr>\n", .{row.wins});
++        }
++        try w.writeAll("</table>\n");
++        for (board.courses) |top| {
++            try w.writeAll("<h2>");
++            try writeEscaped(w, top.course);
++            try w.writeAll("</h2><ol>\n");
++            for (top.fastest) |row| {
++                try w.print("<li>{d}:{d:0>2} ", .{ row.time_s / 60, row.time_s % 60 });
++                try writeEscaped(w, row.rider);
++                try w.writeAll("</li>\n");
++            }
++            try w.writeAll("</ol>\n");
++        }
++    }
++};
++
++/// Text as HTML: the five characters that mean something in HTML written as entities, so text is only ever text.
++pub fn writeEscaped(w: *std.Io.Writer, text: []const u8) !void {
++    for (text) |c| switch (c) {
++        '<' => try w.writeAll("&lt;"),
++        '>' => try w.writeAll("&gt;"),
++        '&' => try w.writeAll("&amp;"),
++        '"' => try w.writeAll("&quot;"),
++        '\'' => try w.writeAll("&#39;"),
++        else => try w.writeByte(c),
++    };
++}
++
++test "text from players is escaped in HTML" {
++    var buf: [128]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try writeEscaped(&w, "<script>alert('Heap & co')</script>");
++    try std.testing.expectEqualStrings("&lt;script&gt;alert(&#39;Heap &amp; co&#39;)&lt;/script&gt;", w.buffered());
++}
+diff --git src/sim/results.zig src/sim/results.zig
+--- src/sim/results.zig
++++ src/sim/results.zig
+@@ -103,6 +103,15 @@ pub fn personalBests(db: Db, arena: std.mem.Allocator, rider: []const u8) ![]Cou
+     return rows.items;
+ }
+ 
++/// Every course with a result, by name.
++pub fn courses(db: Db, arena: std.mem.Allocator) ![]const []const u8 {
++    var select = try db.prepare("select distinct course from results order by course");
++    defer select.finalize();
++    var rows: std.ArrayList([]const u8) = .empty;
++    while (try select.step()) try rows.append(arena, try select.text(arena, 0));
++    return rows.items;
++}
++
+ /// How many results there are.
+ pub fn count(db: Db) db_api.Error!i64 {
+     var select = try db.prepare("select count(*) from results");
+@@ -167,6 +176,17 @@ test "wins per rider, most first" {
+     try std.testing.expectEqual(@as(usize, 3), wins.len);
+ }
+ 
++test "every course with a result, once each, by name" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var db = try open(":memory:");
++    defer close(&db);
++    try sample(db);
++    const names = try courses(db, arena.allocator());
++    try std.testing.expectEqual(@as(usize, 2), names.len);
++    try std.testing.expectEqualStrings("Linker Loop", names[1]);
++}
++
+ test "a rider's best on each course" {
+     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+     defer arena.deinit();
