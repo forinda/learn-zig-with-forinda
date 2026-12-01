@@ -1,0 +1,1082 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -3,9 +3,16 @@ const std = @import("std");
+ pub fn build(b: *std.Build) void {
+     const target = b.standardTargetOptions(.{});
+     const optimize = b.standardOptimizeOption(.{});
++    // The key-value database from Project 1, as a package (build.zig.zon names it).
++    const kv = b.dependency("kv", .{ .target = target, .optimize = optimize }).module("kv");
+     const exe = b.addExecutable(.{
+         .name = "zedis",
+-        .root_module = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize }),
++        .root_module = b.createModule(.{
++            .root_source_file = b.path("src/main.zig"),
++            .target = target,
++            .optimize = optimize,
++            .imports = &.{.{ .name = "kv", .module = kv }},
++        }),
+     });
+     b.installArtifact(exe);
+ 
+@@ -13,6 +20,9 @@ pub fn build(b: *std.Build) void {
+     run.addPassthruArgs(); // zig build run -- --port 6380
+     b.step("run", "Run zedis").dependOn(&run.step);
+ 
+-    const tests = b.addTest(.{ .root_module = exe.root_module });
+-    b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
++    // zedis's tests, and the kv package's.
++    const test_step = b.step("test", "Run the tests");
++    for ([_]*std.Build.Module{ exe.root_module, kv }) |module| {
++        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = module })).step);
++    }
+ }
+diff --git build.zig.zon build.zig.zon
+--- build.zig.zon
++++ build.zig.zon
+@@ -2,7 +2,12 @@
+     .name = .zedis,
+     .version = "0.1.0",
+     .minimum_zig_version = "0.17.0",
+-    .paths = .{ "build.zig", "build.zig.zon", "src" },
+-    .dependencies = .{},
++    .paths = .{ "build.zig", "build.zig.zon", "src", "packages" },
++    // Project 1's key-value database, carried in this project as a package.
++    .dependencies = .{
++        .kv = .{ .path = "packages/kv" },
++    },
+     .fingerprint = 0x4b559bd61914369b,
+ }
+diff --git src/commands.zig src/commands.zig
+--- src/commands.zig
++++ src/commands.zig
+@@ -88,24 +88,24 @@ fn set(c: Ctx, args: Args) !void {
+ 
+ fn get(c: Ctx, args: Args) !void {
+-    try resp.bulk(c.reply, c.store.get(args[1], c.now));
++    try resp.bulk(c.reply, try c.store.get(args[1], c.now));
+ }
+ 
+ fn del(c: Ctx, args: Args) !void {
+     var removed: i64 = 0;
+-    for (args[1..]) |key| removed += @intFromBool(c.store.get(key, c.now) != null and c.store.remove(key));
++    for (args[1..]) |key| removed += @intFromBool(try c.store.get(key, c.now) != null and try c.store.remove(key));
+     try resp.int(c.reply, removed);
+ }
+ 
+ fn exists(c: Ctx, args: Args) !void {
+     var found: i64 = 0; // a key named twice counts twice, as in Redis
+-    for (args[1..]) |key| found += @intFromBool(c.store.get(key, c.now) != null);
++    for (args[1..]) |key| found += @intFromBool(try c.store.get(key, c.now) != null);
+     try resp.int(c.reply, found);
+ }
+ 
+ fn mget(c: Ctx, args: Args) !void {
+     try resp.array(c.reply, args.len - 1);
+-    for (args[1..]) |key| try resp.bulk(c.reply, c.store.get(key, c.now));
++    for (args[1..]) |key| try resp.bulk(c.reply, try c.store.get(key, c.now));
+ }
+ 
+ /// Enough for redis-cli, which asks for the list of commands when it starts: an empty list.
+@@ -133,7 +133,7 @@ fn decrby(c: Ctx, args: Args) !void {
+ /// The key's number plus `by`, stored back as text: Redis keeps numbers as strings, and counts in them. The key's
+ /// expiry (if it has one) stays.
+ fn addTo(c: Ctx, key: []const u8, by: i64) !void {
+-    const now = if (c.store.get(key, c.now)) |v| integer(v) orelse return resp.err(c.reply, "ERR value is not an integer or out of range") else 0;
++    const now = if (try c.store.get(key, c.now)) |v| integer(v) orelse return resp.err(c.reply, "ERR value is not an integer or out of range") else 0;
+     const sum, const overflow = @addWithOverflow(now, by);
+     if (overflow == 1) return resp.err(c.reply, "ERR increment or decrement would overflow");
+     var text: [20]u8 = undefined;
+@@ -165,14 +165,14 @@ fn expireIn(c: Ctx, args: Args, ms: i64) !void {
+ 
+ /// TTL rounds to the nearest second, as Redis does: 1.5 s left is 2, 1.38 s is 1.
+ fn ttl(c: Ctx, args: Args) !void {
+-    const left = c.store.ttl(args[1], c.now);
++    const left = try c.store.ttl(args[1], c.now);
+     try resp.int(c.reply, if (left < 0) left else @divFloor(left + 500, 1000));
+ }
+ fn pttl(c: Ctx, args: Args) !void {
+-    try resp.int(c.reply, c.store.ttl(args[1], c.now));
++    try resp.int(c.reply, try c.store.ttl(args[1], c.now));
+ }
+ fn persist(c: Ctx, args: Args) !void {
+-    try resp.int(c.reply, @intFromBool(c.store.persist(args[1], c.now)));
++    try resp.int(c.reply, @intFromBool(try c.store.persist(args[1], c.now)));
+ }
+ 
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,42 +1,88 @@
+-//! zedis: a server that speaks Redis's protocol, so redis-cli can talk to it.
++//! zedis: a server that speaks Redis's protocol, so redis-cli can talk to it. Its data is kept in zedis.kv.
+ //!
+ //!     zig build run -- --port 6380
+ //!     redis-cli -p 6380 PING
+ 
+ const std = @import("std");
+ const net = std.Io.net;
++const kv = @import("kv");
+ const resp = @import("resp.zig");
+ const commands = @import("commands.zig");
+ const Store = @import("store.zig").Store;
+ 
+ const usage =
+-    \\usage: zedis --port <port>
++    \\usage: zedis --port <port> [--appendfsync always|everysec|no] [--file zedis.kv]
+     \\  6379 is Redis's own port; to run beside a real Redis, try 6380.
+     \\
+ ;
+ 
++/// When a change reaches the disk, as Redis's appendfsync setting says it: before the reply (always), within a
++/// second (everysec, Redis's default), or whenever the operating system gets to it (no).
++const Fsync = enum { always, everysec, no };
++const Options = struct { port: u16, fsync: Fsync = .everysec, file: []const u8 = "zedis.kv" };
++
++fn parseArgs(args: []const [:0]const u8) !Options {
++    var port: ?u16 = null;
++    var options: Options = .{ .port = 0 };
++    var i: usize = 1;
++    while (i + 1 < args.len) : (i += 2) {
++        if (std.mem.eql(u8, args[i], "--port")) {
++            port = try std.fmt.parseInt(u16, args[i + 1], 10);
++        } else if (std.mem.eql(u8, args[i], "--appendfsync")) {
++            options.fsync = std.meta.stringToEnum(Fsync, args[i + 1]) orelse return error.Usage;
++        } else if (std.mem.eql(u8, args[i], "--file")) {
++            options.file = args[i + 1];
++        } else return error.Usage;
++    }
++    if (i != args.len) return error.Usage;
++    options.port = port orelse return error.Usage;
++    return options;
++}
++
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+     var buffer: [256]u8 = undefined;
+     var stderr: std.Io.File.Writer = .init(.stderr(), io, &buffer);
+     const log = &stderr.interface;
+     var stdout: std.Io.File.Writer = .init(.stdout(), io, &.{});
+-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len != 3 or !std.mem.eql(u8, args[1], "--port")) return stdout.interface.writeAll(usage);
+-    const port = std.fmt.parseInt(u16, args[2], 10) catch return stdout.interface.writeAll(usage);
++    const options = parseArgs(try init.minimal.args.toSlice(init.arena.allocator())) catch return stdout.interface.writeAll(usage);
++
++    var disk: kv.Db = try .open(io, init.gpa, std.Io.Dir.cwd(), options.file, .{ .sync = options.fsync == .always });
++    defer disk.close();
++    var store: Store = .{ .gpa = init.gpa };
++    defer store.deinit();
++    try store.load(&disk, now(io));
++    if (disk.garbage() > disk.end / 2) try disk.compact(); // mostly old values: start with a fresh log
++    try log.print("zedis: {d} keys from {s} (appendfsync {s})\n", .{ store.map.count(), options.file, @tagName(options.fsync) });
+ 
+     // Only this computer can connect: a database open to the network is a decision, not a default.
+-    var server = try (try net.IpAddress.parse("127.0.0.1", port)).listen(io, .{ .reuse_address = true });
++    var server = try (try net.IpAddress.parse("127.0.0.1", options.port)).listen(io, .{ .reuse_address = true });
+     defer server.deinit(io);
+-    try log.print("zedis listening on 127.0.0.1:{d}\n", .{port});
++    try log.print("zedis listening on 127.0.0.1:{d}\n", .{options.port});
+     try log.flush();
+-    var store: Store = .{ .gpa = init.gpa };
+-    defer store.deinit();
+     var sweeping = try io.concurrent(sweep, .{ io, &store });
+     defer sweeping.cancel(io) catch {};
++    var syncing = try io.concurrent(syncEverySecond, .{ io, &disk, options.fsync == .everysec });
++    defer syncing.cancel(io) catch {};
+     try serve(io, init.gpa, &server, &store);
+ }
+ 
++/// appendfsync everysec: once a second, everything written so far goes to the disk. A power cut loses at most about
++/// a second of changes, and no client waits for the disk.
++fn syncEverySecond(io: std.Io, disk: *kv.Db, on: bool) !void {
++    if (!on) return;
++    while (true) {
++        try io.sleep(.fromSeconds(1), .awake);
++        try disk.sync();
++    }
++}
++
+ /// Accepts clients until cancelled, each served by a task of its own.
+ fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, store: *Store) !void {
+@@ -49,8 +95,8 @@ fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, store: *Store)
+ }
+ 
+-/// The time, in milliseconds since 1970: the real clock, because expiry times are moments in the world (and from the
+-/// next step on, they're saved, and must mean the same after a restart).
++/// The time, in milliseconds since 1970: the real clock, because expiry times are moments in the world, saved to the
++/// disk, and must mean the same after a restart.
+ fn now(io: std.Io) i64 {
+     return @intCast(std.Io.Timestamp.now(io, .real).toMilliseconds());
+ }
+@@ -63,7 +109,7 @@ fn sweep(io: std.Io, store: *Store) !void {
+         try io.sleep(.fromMilliseconds(100), .awake);
+         try store.mutex.lock(io);
+         defer store.mutex.unlock(io);
+-        _ = store.sweep(now(io), prng.random());
++        _ = store.sweep(now(io), prng.random()) catch {}; // a disk error: the keys stay, and the next sweep tries again
+     }
+ }
+@@ -90,7 +136,11 @@ fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream, store: *S
+             return; // a protocol error closes the connection, as in Redis; anything else, it's already broken
+         } orelse return;
+         reply.clearRetainingCapacity();
+-        commands.run(io, store, &reply.writer, args, now(io)) catch return;
++        commands.run(io, store, &reply.writer, args, now(io)) catch |err| {
++            // Most likely the disk: the change wasn't made (memory is only changed after the disk), so say so.
++            reply.clearRetainingCapacity();
++            reply.writer.print("-ERR {s}\r\n", .{@errorName(err)}) catch return;
++        };
+         out.writeAll(reply.written()) catch return; // the store is unlocked again: a slow client only waits for itself
+         out.flush() catch return;
+     }
+diff --git src/store.zig src/store.zig
+--- src/store.zig
++++ src/store.zig
+@@ -1,8 +1,26 @@
+ //! The data: every key and its value, in memory, shared by every client; and when keys expire.
+ 
+ const std = @import("std");
++const kv = @import("kv");
+ const Allocator = std.mem.Allocator;
+ 
++/// On disk, in kv, a value is its expiry time (8 bytes, little-endian, milliseconds since 1970; 0 for none) followed
++/// by its bytes. Expiry is a moment, not a duration, so it means the same after a restart.
++fn encode(gpa: Allocator, value: []const u8, expires_at: ?i64) ![]u8 {
++    const bytes = try gpa.alloc(u8, 8 + value.len);
++    std.mem.writeInt(i64, bytes[0..8], expires_at orelse 0, .little);
++    @memcpy(bytes[8..], value);
++    return bytes;
++}
++
++fn decode(bytes: []const u8) !struct { value: []const u8, expires_at: ?i64 } {
++    if (bytes.len < 8) return error.BadValue;
++    const at = std.mem.readInt(i64, bytes[0..8], .little);
++    return .{ .value = bytes[8..], .expires_at = if (at == 0) null else at };
++}
++
+ pub const Store = struct {
+     gpa: Allocator,
+@@ -13,6 +31,9 @@ pub const Store = struct {
+     /// The keys that expire, and when (milliseconds since 1970). Its keys are the map's: it owns none of them.
+     /// An array hash map, so the sweep can pick entries at random by position.
+     expires: std.StringArrayHashMapUnmanaged(i64) = .empty,
++    /// Where every change is also written, so the data outlives the server (null: memory only, as in the tests
++    /// that don't need a disk).
++    disk: ?*kv.Db = null,
+ 
+     pub fn deinit(s: *Store) void {
+@@ -28,9 +49,9 @@ pub const Store = struct {
+     /// The value of `key` at time `now`. A key whose time has passed is deleted here, the moment anyone asks for
+     /// it: expired keys are never returned, whether or not the sweep has reached them yet.
+-    pub fn get(s: *Store, key: []const u8, now: i64) ?[]const u8 {
++    pub fn get(s: *Store, key: []const u8, now: i64) !?[]const u8 {
+         if (s.expires.get(key)) |at| if (at <= now) {
+-            _ = s.remove(key);
++            _ = try s.remove(key);
+             return null;
+         };
+         return s.map.get(key);
+@@ -39,6 +60,16 @@ pub const Store = struct {
+ 
+     /// Sets `key` to a copy of `value`, replacing any value (and any expiry) it had; `expires_at` null for none.
+     pub fn set(s: *Store, key: []const u8, value: []const u8, expires_at: ?i64) !void {
++        if (s.disk) |disk| { // the disk first: if it fails, memory still matches it
++            const bytes = try encode(s.gpa, value, expires_at);
++            defer s.gpa.free(bytes);
++            try disk.put(key, bytes);
++        }
++        try s.setInMemory(key, value, expires_at);
++    }
++
++    /// The memory side of `set`: loading from the disk uses it alone.
++    fn setInMemory(s: *Store, key: []const u8, value: []const u8, expires_at: ?i64) !void {
+         const copy = try s.gpa.dupe(u8, value);
+         errdefer s.gpa.free(copy);
+         const entry = try s.map.getOrPut(s.gpa, key);
+@@ -62,7 +93,9 @@ pub const Store = struct {
+     }
+ 
+     /// Removes `key`; whether it was there.
+-    pub fn remove(s: *Store, key: []const u8) bool {
++    pub fn remove(s: *Store, key: []const u8) !bool {
++        if (!s.map.contains(key)) return false;
++        if (s.disk) |disk| try disk.delete(key);
+         _ = s.expires.swapRemove(key); // before the key's memory goes: the two maps share it
+         const gone = s.map.fetchRemove(key) orelse return false;
+         s.gpa.free(gone.key);
+@@ -72,21 +105,23 @@ pub const Store = struct {
+ 
+     /// Gives a live key an expiry time (one already past deletes it now); whether the key was there.
+     pub fn expire(s: *Store, key: []const u8, at: i64, now: i64) !bool {
+-        _ = s.get(key, now) orelse return false;
++        const value = try s.get(key, now) orelse return false;
+         if (at <= now) return s.remove(key);
+-        try s.expires.put(s.gpa, s.map.getKey(key).?, at);
++        try s.set(key, value, at);
+         return true;
+     }
+ 
+     /// Takes a key's expiry away; whether it had one.
+-    pub fn persist(s: *Store, key: []const u8, now: i64) bool {
+-        _ = s.get(key, now) orelse return false;
+-        return s.expires.swapRemove(key);
++    pub fn persist(s: *Store, key: []const u8, now: i64) !bool {
++        const value = try s.get(key, now) orelse return false;
++        if (!s.expires.contains(key)) return false;
++        try s.set(key, value, null);
++        return true;
+     }
+ 
+     /// Milliseconds until `key` expires: -1 if it never does, -2 if there's no such key (Redis's answers).
+-    pub fn ttl(s: *Store, key: []const u8, now: i64) i64 {
+-        _ = s.get(key, now) orelse return -2;
++    pub fn ttl(s: *Store, key: []const u8, now: i64) !i64 {
++        _ = try s.get(key, now) orelse return -2;
+         const at = s.expires.get(key) orelse return -1;
+         return at - now;
+     }
+@@ -95,7 +130,7 @@ pub const Store = struct {
+     /// Deletes expired keys nobody is asking for, Redis's way: look at 20 keys that have an expiry, chosen at random,
+     /// delete the expired ones, and go again while more than a quarter of them were. Most of the time that's one
+     /// look; when many keys have expired at once, it keeps going. Returns how many it deleted.
+-    pub fn sweep(s: *Store, now: i64, random: std.Random) usize {
++    pub fn sweep(s: *Store, now: i64, random: std.Random) !usize {
+         var deleted: usize = 0;
+         for (0..16) |_| { // at most 16 rounds per call: one call never holds the lock for long
+             var expired: usize = 0;
+@@ -104,7 +139,7 @@ pub const Store = struct {
+                 if (s.expires.count() == 0) break;
+                 const i = random.uintLessThan(usize, s.expires.count());
+                 if (s.expires.values()[i] <= now) {
+-                    _ = s.remove(s.expires.keys()[i]);
++                    _ = try s.remove(s.expires.keys()[i]);
+                     expired += 1;
+                 }
+             }
+@@ -114,20 +149,43 @@ pub const Store = struct {
+         return deleted;
+     }
++
++    /// Reads every key back from the disk into memory, at startup. Keys whose time passed while the server was
++    /// down are deleted from the disk instead.
++    pub fn load(s: *Store, disk: *kv.Db, now: i64) !void {
++        var expired: std.ArrayList([]u8) = .empty;
++        defer {
++            for (expired.items) |key| s.gpa.free(key);
++            expired.deinit(s.gpa);
++        }
++        var keys = disk.keyIterator();
++        while (keys.next()) |key| {
++            const bytes = (try disk.get(s.gpa, key.*)).?;
++            defer s.gpa.free(bytes);
++            const v = try decode(bytes);
++            if (v.expires_at != null and v.expires_at.? <= now) {
++                try expired.append(s.gpa, try s.gpa.dupe(u8, key.*));
++            } else try s.setInMemory(key.*, v.value, v.expires_at);
++        }
++        for (expired.items) |key| try disk.delete(key); // after the loop: deleting changes what it walks
++        s.disk = disk;
++    }
+ };
+ 
+ test "an expired key is gone for every way of asking, before any sweep" {
+     var s: Store = .{ .gpa = std.testing.allocator };
+     defer s.deinit();
+     try s.set("k", "v", 1000);
+-    try std.testing.expectEqualStrings("v", s.get("k", 999).?);
+-    try std.testing.expectEqual(@as(i64, 1), s.ttl("k", 999));
+-    try std.testing.expectEqual(@as(?[]const u8, null), s.get("k", 1000));
+-    try std.testing.expectEqual(@as(i64, -2), s.ttl("k", 1000));
++    try std.testing.expectEqualStrings("v", (try s.get("k", 999)).?);
++    try std.testing.expectEqual(@as(i64, 1), try s.ttl("k", 999));
++    try std.testing.expectEqual(@as(?[]const u8, null), try s.get("k", 1000));
++    try std.testing.expectEqual(@as(i64, -2), try s.ttl("k", 1000));
+     try std.testing.expectEqual(@as(u32, 0), s.map.count()); // and its memory is freed
+     try s.set("k", "v", 1000);
+     try std.testing.expect(!try s.expire("k", 5000, 2000)); // gone by then: nothing to expire
+-    try std.testing.expect(!s.persist("k", 2000));
++    try std.testing.expect(!try s.persist("k", 2000));
+ }
+ 
+ test "SET clears an expiry, replace keeps it, persist takes it away" {
+@@ -135,14 +193,14 @@ test "SET clears an expiry, replace keeps it, persist takes it away" {
+     defer s.deinit();
+     try s.set("q", "5", 100_000);
+     try s.replace("q", "6");
+-    try std.testing.expectEqual(@as(i64, 100_000), s.ttl("q", 0));
++    try std.testing.expectEqual(@as(i64, 100_000), try s.ttl("q", 0));
+     try s.set("q", "7", null);
+-    try std.testing.expectEqual(@as(i64, -1), s.ttl("q", 0));
++    try std.testing.expectEqual(@as(i64, -1), try s.ttl("q", 0));
+     try std.testing.expect(try s.expire("q", 50, 0));
+-    try std.testing.expect(s.persist("q", 0));
+-    try std.testing.expect(!s.persist("q", 0));
++    try std.testing.expect(try s.persist("q", 0));
++    try std.testing.expect(!try s.persist("q", 0));
+     try std.testing.expect(try s.expire("q", -1, 0)); // a time already past: deleted now
+-    try std.testing.expectEqual(@as(?[]const u8, null), s.get("q", 0));
++    try std.testing.expectEqual(@as(?[]const u8, null), try s.get("q", 0));
+ }
+ 
+@@ -154,8 +212,39 @@ test "the sweep frees expired keys nobody asks for, and leaves the rest" {
+     for (0..1000) |i| try s.set(try std.fmt.bufPrint(&name, "gone{d}", .{i}), "x", 10); // all expired by time 10
+     for (0..100) |i| try s.set(try std.fmt.bufPrint(&name, "later{d}", .{i}), "x", 1_000_000);
+     for (0..100) |i| try s.set(try std.fmt.bufPrint(&name, "kept{d}", .{i}), "x", null);
+-    for (0..1000) |_| _ = s.sweep(20, prng.random()); // the sweep runs ten times a second, for ever
++    for (0..1000) |_| _ = try s.sweep(20, prng.random()); // the sweep runs ten times a second, for ever
+     try std.testing.expectEqual(@as(u32, 200), s.map.count());
+     try std.testing.expectEqual(@as(usize, 100), s.expires.count());
+ }
++
++test "a restart brings back every key and its expiry; a key that expired while down is gone" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    {
++        var disk: kv.Db = try .open(io, gpa, tmp.dir, "zedis.kv", .{ .sync = false });
++        defer disk.close();
++        var s: Store = .{ .gpa = gpa, .disk = &disk };
++        defer s.deinit();
++        try s.set("colour", "blue", null);
++        try s.set("session", "abc", 5_000);
++        try s.set("token", "xyz", 1_500);
++        try s.set("gone", "x", null);
++        _ = try s.remove("gone");
++    }
++    var disk: kv.Db = try .open(io, gpa, tmp.dir, "zedis.kv", .{ .sync = false });
++    defer disk.close();
++    var s: Store = .{ .gpa = gpa };
++    defer s.deinit();
++    try s.load(&disk, 2_000); // the server was down until time 2000: the token expired meanwhile
++    try std.testing.expectEqualStrings("blue", (try s.get("colour", 2_000)).?);
++    try std.testing.expectEqual(@as(i64, 3_000), try s.ttl("session", 2_000));
++    try std.testing.expectEqual(@as(?[]const u8, null), try s.get("token", 2_000));
++    try std.testing.expectEqual(@as(?[]const u8, null), try s.get("gone", 2_000));
++    try std.testing.expectEqual(@as(u32, 2), disk.index.count()); // and the expired one is deleted from the disk too
++}
++
+diff --git packages/kv/build.zig packages/kv/build.zig
+new file mode 100644
+--- /dev/null
++++ packages/kv/build.zig
+@@ -0,0 +1,10 @@
++//! kv as a package: Project 1's key-value database (step 05), with `keyIterator` and `sync` added for zedis.
++const std = @import("std");
++
++pub fn build(b: *std.Build) void {
++    const target = b.standardTargetOptions(.{});
++    const optimize = b.standardOptimizeOption(.{});
++    const kv = b.addModule("kv", .{ .root_source_file = b.path("src/kv.zig"), .target = target, .optimize = optimize });
++    const tests = b.addTest(.{ .root_module = kv });
++    b.step("test", "Run kv's tests").dependOn(&b.addRunArtifact(tests).step);
++}
+diff --git packages/kv/build.zig.zon packages/kv/build.zig.zon
+new file mode 100644
+--- /dev/null
++++ packages/kv/build.zig.zon
+@@ -0,0 +1,8 @@
++.{
++    .name = .kv,
++    .version = "0.1.0",
++    .minimum_zig_version = "0.17.0",
++    .paths = .{ "build.zig", "build.zig.zon", "src" },
++    .dependencies = .{},
++    .fingerprint = 0x7eb6749ac3dd56b1,
++}
+diff --git packages/kv/src/db.zig packages/kv/src/db.zig
+new file mode 100644
+--- /dev/null
++++ packages/kv/src/db.zig
+@@ -0,0 +1,441 @@
++//! The database: the log on disk, and an index in memory saying where each key's value is.
++
++const std = @import("std");
++const log = @import("log.zig");
++const Io = std.Io;
++const Allocator = std.mem.Allocator;
++
++/// Where a value is in the log: its first byte, and how many bytes.
++pub const Location = struct { offset: u64, len: u32 };
++
++pub const Options = struct {
++    /// Wait for each write to reach the disk (`fsync`) before returning. Slower, and a power cut can't lose it.
++    sync: bool = true,
++};
++
++/// The log, opened for reading and writing with an exclusive lock: a second program (or a second `open` in this one)
++/// gets `error.Locked` instead of two writers interleaving records in one file.
++fn lockedFile(io: Io, dir: Io.Dir, path: []const u8, create: bool) !Io.File {
++    const file = if (create)
++        dir.createFile(io, path, .{ .truncate = false, .read = true, .lock = .exclusive, .lock_nonblocking = true })
++    else
++        dir.openFile(io, path, .{ .mode = .read_write, .lock = .exclusive, .lock_nonblocking = true });
++    return file catch |err| return if (err == error.WouldBlock) error.Locked else err;
++}
++
++pub const Db = struct {
++    io: Io,
++    gpa: Allocator,
++    file: Io.File,
++    dir: Io.Dir,
++    /// The log's name in `dir`, and the name compaction writes to first (both the database's own copies).
++    path: []const u8,
++    tmp_path: []const u8,
++    options: Options,
++    /// Every live key (the index owns a copy of each), and where its value is.
++    index: std.StringHashMapUnmanaged(Location) = .empty,
++    /// Where the next record goes: the end of the log.
++    end: u64 = 0,
++    /// How many bytes at the end of the log were cut off when it was opened: a record a crash left unfinished.
++    recovered: u64 = 0,
++    /// Held by every public method: tasks in one program can share a `Db`, one change or read at a time.
++    mutex: Io.Mutex = .init,
++
++    /// Opens (or creates) the log at `path`, and reads it once, start to end, to build the index. A record that is
++    /// cut off or fails its checksum is where the log ends: it and anything after it are cut off the file.
++    pub fn open(io: Io, gpa: Allocator, dir: Io.Dir, path: []const u8, options: Options) !Db {
++        const tmp_path = try std.fmt.allocPrint(gpa, "{s}.tmp", .{path});
++        errdefer gpa.free(tmp_path);
++        const own_path = try gpa.dupe(u8, path);
++        errdefer gpa.free(own_path);
++        // A compaction that crashed before its rename: the log is still whole, so its half-written copy goes.
++        dir.deleteFile(io, tmp_path) catch |err| if (err != error.FileNotFound) return err;
++        const file = try lockedFile(io, dir, path, true);
++        var db: Db = .{ .io = io, .gpa = gpa, .file = file, .dir = dir, .path = own_path, .tmp_path = tmp_path, .options = options };
++        errdefer db.closeFile();
++        const size = try file.length(io);
++        var buffer: [4096]u8 = undefined;
++        var reader = file.reader(io, &buffer);
++        while (log.next(&reader.interface, gpa, size - db.end) catch |err| switch (err) {
++            error.Truncated, error.BadChecksum => null, // a crash's leftovers: the log ends here
++            else => return err,
++        }) |record| {
++            defer record.deinit(gpa);
++            const value_at = db.end + log.header_len + record.key.len;
++            try db.remember(record.key, if (record.value) |v| .{ .offset = value_at, .len = @intCast(v.len) } else null);
++            db.end = value_at + if (record.value) |v| v.len else 0;
++        }
++        if (db.end < size) {
++            db.recovered = size - db.end;
++            try file.setLength(io, db.end); // new records go straight after the last good one
++            try file.sync(io);
++        }
++        return db;
++    }
++
++    pub fn close(db: *Db) void {
++        db.closeFile();
++        db.gpa.free(db.path);
++        db.gpa.free(db.tmp_path);
++    }
++
++    /// The file and the index, not the names (open's errdefer: the names are freed by their own errdefers).
++    fn closeFile(db: *Db) void {
++        freeIndex(db.gpa, &db.index);
++        db.file.close(db.io);
++    }
++
++    fn freeIndex(gpa: Allocator, index: *std.StringHashMapUnmanaged(Location)) void {
++        var keys = index.keyIterator();
++        while (keys.next()) |key| gpa.free(key.*);
++        index.deinit(gpa);
++    }
++
++    /// Every live key (added for zedis): the index's own copies, valid until the next change. Hold no lock across
++    /// changes while using it.
++    pub fn keyIterator(db: *Db) std.StringHashMapUnmanaged(Location).KeyIterator {
++        return db.index.keyIterator();
++    }
++
++    /// Waits until every change so far is on the disk (added for zedis): for a Db opened with `.sync = false`, this
++    /// is how a program chooses when to pay for fsync.
++    pub fn sync(db: *Db) !void {
++        try db.mutex.lock(db.io);
++        defer db.mutex.unlock(db.io);
++        try db.file.sync(db.io);
++    }
++
++    /// Bytes in the log that no longer count: overwritten values, deleted keys and their tombstones.
++    pub fn garbage(db: *const Db) u64 {
++        var live: u64 = 0;
++        var entries = db.index.iterator();
++        while (entries.next()) |e| live += log.header_len + e.key_ptr.len + e.value_ptr.len;
++        return db.end - live;
++    }
++
++    /// Rewrites the log with only what's live: every key's current value, once. The new log is written beside the
++    /// old one and renamed over it, so a crash at any moment leaves one whole log or the other.
++    pub fn compact(db: *Db) !void {
++        try db.mutex.lock(db.io);
++        defer db.mutex.unlock(db.io);
++        var index: std.StringHashMapUnmanaged(Location) = .empty; // the new log's (it shares db.index's keys)
++        errdefer index.deinit(db.gpa);
++        const end = blk: {
++            const tmp = try db.dir.createFile(db.io, db.tmp_path, .{});
++            defer tmp.close(db.io);
++            const end = try db.copyLive(tmp, &index);
++            try tmp.sync(db.io); // the copy is on the disk before it replaces anything
++            break :blk end;
++        };
++        db.file.close(db.io); // Windows can't rename over an open file
++        const renamed = db.dir.rename(db.tmp_path, db.dir, db.path, db.io);
++        // ponytail: another program could take the lock between the close and here; a lock file beside the log
++        // (held the whole time) would close that gap.
++        db.file = try lockedFile(db.io, db.dir, db.path, false); // the new log, or the old if the rename failed
++        try renamed;
++        db.index.deinit(db.gpa); // the keys stay: they're `index`'s now
++        db.index = index;
++        db.end = end;
++    }
++
++    /// Each live key's record written to `to`, and where its value now is put in `index` (which takes the keys).
++    fn copyLive(db: *Db, to: Io.File, index: *std.StringHashMapUnmanaged(Location)) !u64 {
++        var buffer: [64 * 1024]u8 = undefined;
++        var writer = to.writer(db.io, &buffer);
++        var end: u64 = 0;
++        var entries = db.index.iterator();
++        while (entries.next()) |e| {
++            const value = (try db.read(db.gpa, e.key_ptr.*)).?;
++            defer db.gpa.free(value);
++            try log.write(&writer.interface, e.key_ptr.*, value);
++            try index.put(db.gpa, e.key_ptr.*, .{ .offset = end + log.header_len + e.key_ptr.len, .len = e.value_ptr.len });
++            end += log.header_len + e.key_ptr.len + value.len;
++        }
++        try writer.interface.flush();
++        return end;
++    }
++
++    /// The value of `key`, or null: one look in the index, one read from the file. The caller frees it.
++    pub fn get(db: *Db, gpa: Allocator, key: []const u8) !?[]u8 {
++        try db.mutex.lock(db.io);
++        defer db.mutex.unlock(db.io);
++        return db.read(gpa, key);
++    }
++
++    fn read(db: *Db, gpa: Allocator, key: []const u8) !?[]u8 {
++        const at = db.index.get(key) orelse return null;
++        const value = try gpa.alloc(u8, at.len);
++        errdefer gpa.free(value);
++        if (try db.file.readPositionalAll(db.io, value, at.offset) != at.len) return error.Truncated;
++        return value;
++    }
++
++    pub fn put(db: *Db, key: []const u8, value: []const u8) !void {
++        try db.append(&.{.{ .key = key, .value = value }});
++    }
++
++    pub fn delete(db: *Db, key: []const u8) !void {
++        try db.append(&.{.{ .key = key, .value = null }});
++    }
++
++    /// Several changes in one write, and one `fsync` for all of them: group commit.
++    pub fn putMany(db: *Db, changes: []const log.Record) !void {
++        try db.append(changes);
++    }
++
++    /// The records at the end of the log in one write, on the disk (if `sync`), then the index updated to match.
++    fn append(db: *Db, changes: []const log.Record) !void {
++        try db.mutex.lock(db.io);
++        defer db.mutex.unlock(db.io);
++        var records: Io.Writer.Allocating = .init(db.gpa);
++        defer records.deinit();
++        for (changes) |c| try log.write(&records.writer, c.key, c.value);
++        try db.file.writePositionalAll(db.io, records.written(), db.end);
++        if (db.options.sync) try db.file.sync(db.io);
++        for (changes) |c| {
++            const value_at = db.end + log.header_len + c.key.len;
++            db.end = value_at + if (c.value) |v| v.len else 0;
++            try db.remember(c.key, if (c.value) |v| .{ .offset = value_at, .len = @intCast(v.len) } else null);
++        }
++    }
++
++    /// The index after one record: the key now at `at`, or (null) gone.
++    fn remember(db: *Db, key: []const u8, at: ?Location) !void {
++        if (at) |location| {
++            const entry = try db.index.getOrPut(db.gpa, key);
++            if (!entry.found_existing) entry.key_ptr.* = db.gpa.dupe(u8, key) catch |err| {
++                db.index.removeByPtr(entry.key_ptr);
++                return err;
++            };
++            entry.value_ptr.* = location;
++        } else if (db.index.fetchRemove(key)) |gone| db.gpa.free(gone.key);
++    }
++};
++
++test "the index finds what the log says, and survives closing and opening again" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    {
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        try db.put("colour", "blue");
++        try db.put("size", "large");
++        try db.put("colour", "green");
++        try db.delete("size");
++    }
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    const colour = (try db.get(gpa, "colour")).?;
++    defer gpa.free(colour);
++    try std.testing.expectEqualStrings("green", colour);
++    try std.testing.expectEqual(@as(?[]u8, null), try db.get(gpa, "size"));
++    try std.testing.expectEqual(@as(u32, 1), db.index.count());
++}
++
++test "the index agrees with reading the whole log, for every key" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const r = prng.random();
++    for (0..500) |_| {
++        var key: [8]u8 = undefined;
++        const k = std.fmt.bufPrint(&key, "k{d}", .{r.uintLessThan(u8, 40)}) catch unreachable;
++        var value: [12]u8 = undefined;
++        if (r.uintLessThan(u8, 5) == 0) try db.delete(k) else try db.put(k, std.fmt.bufPrint(&value, "v{d}", .{r.int(u32)}) catch unreachable);
++    }
++    var buffer: [4096]u8 = undefined;
++    for (0..40) |i| {
++        var key: [8]u8 = undefined;
++        const k = std.fmt.bufPrint(&key, "k{d}", .{i}) catch unreachable;
++        var reader = db.file.reader(io, &buffer);
++        const scanned = try log.find(&reader.interface, gpa, k);
++        defer if (scanned) |s| gpa.free(s);
++        const indexed = try db.get(gpa, k);
++        defer if (indexed) |s| gpa.free(s);
++        try std.testing.expectEqualDeep(scanned, indexed);
++    }
++}
++
++/// A log of three records, and where the third starts.
++fn threeRecords(io: Io, dir: Io.Dir) !u64 {
++    var db: Db = try .open(io, std.testing.allocator, dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    try db.put("colour", "blue");
++    try db.put("size", "large");
++    const third = db.end;
++    try db.put("weight", "heavy");
++    return third;
++}
++
++test "a log cut off anywhere in its last record opens with the records before it" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const third = try threeRecords(io, tmp.dir);
++    const whole = try tmp.dir.readFileAlloc(io, "data.kv", gpa, .unlimited);
++    defer gpa.free(whole);
++    for (third..whole.len) |cut| { // every length from "the third record is gone" to "one byte short"
++        try tmp.dir.writeFile(io, .{ .sub_path = "data.kv", .data = whole[0..cut] });
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        try std.testing.expectEqual(@as(u32, 2), db.index.count());
++        try std.testing.expectEqual(cut - third, db.recovered);
++        try std.testing.expectEqual(third, try db.file.length(io)); // the leftovers are cut off the file
++    }
++}
++
++test "a changed bit anywhere in the last record: it's dropped, never read as data" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const third = try threeRecords(io, tmp.dir);
++    const whole = try tmp.dir.readFileAlloc(io, "data.kv", gpa, .unlimited);
++    defer gpa.free(whole);
++    for (third..whole.len) |at| for (0..8) |bit| {
++        const damaged = try gpa.dupe(u8, whole);
++        defer gpa.free(damaged);
++        damaged[at] ^= @as(u8, 1) << @intCast(bit);
++        try tmp.dir.writeFile(io, .{ .sub_path = "data.kv", .data = damaged });
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        try std.testing.expectEqual(@as(u32, 2), db.index.count());
++        try std.testing.expectEqual(@as(?Location, null), db.index.get("weight"));
++    };
++}
++
++test "after a recovery, new records follow the last good one and read back" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const third = try threeRecords(io, tmp.dir);
++    const whole = try tmp.dir.readFileAlloc(io, "data.kv", gpa, .unlimited);
++    defer gpa.free(whole);
++    try tmp.dir.writeFile(io, .{ .sub_path = "data.kv", .data = whole[0 .. third + 5] });
++    {
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        try db.putMany(&.{ .{ .key = "weight", .value = "light" }, .{ .key = "colour", .value = null } });
++    }
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    try std.testing.expectEqual(@as(u64, 0), db.recovered);
++    const weight = (try db.get(gpa, "weight")).?;
++    defer gpa.free(weight);
++    try std.testing.expectEqualStrings("light", weight);
++    try std.testing.expectEqual(@as(?[]u8, null), try db.get(gpa, "colour"));
++}
++
++test "compaction keeps every live value, once, and drops the rest; the result survives reopening" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    {
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        for (0..10) |round| {
++            var value: [8]u8 = undefined;
++            try db.put("colour", try std.fmt.bufPrint(&value, "v{d}", .{round}));
++            try db.put("size", "large");
++        }
++        try db.delete("size");
++        const before = db.end;
++        try std.testing.expect(db.garbage() > 0);
++        try db.compact();
++        try std.testing.expectEqual(@as(u64, 0), db.garbage());
++        try std.testing.expect(db.end < before);
++        try std.testing.expectEqual(db.end, try db.file.length(io));
++        try db.put("weight", "light"); // and it carries on as a log
++    }
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    const colour = (try db.get(gpa, "colour")).?;
++    defer gpa.free(colour);
++    try std.testing.expectEqualStrings("v9", colour);
++    try std.testing.expectEqual(@as(?[]u8, null), try db.get(gpa, "size"));
++    try std.testing.expectEqual(@as(u32, 2), db.index.count());
++}
++
++test "a compaction that crashed before its rename: the old log is used, the copy deleted" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    _ = try threeRecords(io, tmp.dir);
++    try tmp.dir.writeFile(io, .{ .sub_path = "data.kv.tmp", .data = "half a copy" });
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    try std.testing.expectEqual(@as(u32, 3), db.index.count());
++    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "data.kv.tmp", .{}));
++}
++
++test "a second open of the same log gets error.Locked; after closing, it opens" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var first: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    try std.testing.expectError(error.Locked, Db.open(io, gpa, tmp.dir, "data.kv", .{ .sync = false }));
++    try first.compact(); // still locked after compaction reopens the file
++    try std.testing.expectError(error.Locked, Db.open(io, gpa, tmp.dir, "data.kv", .{ .sync = false }));
++    first.close();
++    var second: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    second.close();
++}
++
++fn writeKeys(db: *Db, prefix: []const u8) anyerror!void {
++    for (0..200) |i| {
++        var key: [16]u8 = undefined;
++        try db.put(try std.fmt.bufPrint(&key, "{s}{d}", .{ prefix, i }), "x");
++    }
++}
++
++test "two tasks writing to one Db at once: every record whole, every key there" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    {
++        var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++        defer db.close();
++        var a = try io.concurrent(writeKeys, .{ &db, "a" });
++        var b = try io.concurrent(writeKeys, .{ &db, "b" });
++        try a.await(io);
++        try b.await(io);
++        try std.testing.expectEqual(@as(u32, 400), db.index.count());
++    }
++    var db: Db = try .open(io, gpa, tmp.dir, "data.kv", .{ .sync = false });
++    defer db.close();
++    try std.testing.expectEqual(@as(u64, 0), db.recovered);
++    try std.testing.expectEqual(@as(u32, 400), db.index.count());
++}
++
+diff --git packages/kv/src/kv.zig packages/kv/src/kv.zig
+new file mode 100644
+--- /dev/null
++++ packages/kv/src/kv.zig
+@@ -0,0 +1,19 @@
++//! kv as a library: what another program imports. A log on disk with an index in memory; changes are appended,
++//! checked when the log is opened, and compacted on request.
++//!
++//!     var db: kv.Db = try .open(io, gpa, dir, "data.kv", .{});
++//!     defer db.close();
++//!     try db.put("colour", "blue");
++//!     const value = try db.get(gpa, "colour"); // yours to free
++
++pub const Db = @import("db.zig").Db;
++pub const Options = @import("db.zig").Options;
++/// One change for `Db.putMany`: a key, and its new value (null deletes it).
++pub const Change = @import("log.zig").Record;
++
++test {
++    _ = @import("db.zig");
++    _ = @import("log.zig");
++}
+diff --git packages/kv/src/log.zig packages/kv/src/log.zig
+new file mode 100644
+--- /dev/null
++++ packages/kv/src/log.zig
+@@ -0,0 +1,151 @@
++//! The log: every change to the database, one record after another, in a file that only ever grows.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const Reader = std.Io.Reader;
++const Writer = std.Io.Writer;
++
++/// A record on disk, all numbers little-endian:
++///
++///     crc32 (4 bytes) | key length (4) | value length (4) | key | value
++///
++/// The checksum covers everything after it. A value length of `tombstone` means the key was deleted, and no value
++/// bytes follow.
++pub const header_len = 12;
++pub const tombstone = std.math.maxInt(u32);
++
++/// One record: a key and its value, or a null value when the key was deleted.
++pub const Record = struct {
++    key: []const u8,
++    value: ?[]const u8,
++
++    pub fn deinit(record: Record, gpa: Allocator) void {
++        gpa.free(record.key);
++        if (record.value) |v| gpa.free(v);
++    }
++};
++
++/// The checksum of a record: its header after the checksum itself, then its key and value.
++fn checksum(header: *const [header_len]u8, key: []const u8, value: ?[]const u8) u32 {
++    var crc: std.hash.Crc32 = .init();
++    crc.update(header[4..]);
++    crc.update(key);
++    if (value) |v| crc.update(v);
++    return crc.final();
++}
++
++/// Writes one record: `value` null for a deletion.
++pub fn write(w: *Writer, key: []const u8, value: ?[]const u8) !void {
++    if (key.len >= tombstone or (value != null and value.?.len >= tombstone)) return error.TooLong;
++    var header: [header_len]u8 = undefined;
++    std.mem.writeInt(u32, header[4..8], @intCast(key.len), .little);
++    std.mem.writeInt(u32, header[8..12], if (value) |v| @intCast(v.len) else tombstone, .little);
++    std.mem.writeInt(u32, header[0..4], checksum(&header, key, value), .little);
++    try w.writeAll(&header);
++    try w.writeAll(key);
++    if (value) |v| try w.writeAll(v);
++}
++
++/// The next record, or null at the end of the log. Its key and value are the caller's to free (`Record.deinit`).
++/// `room` is how many bytes are left in the log: a record that says it's longer was cut off, or its header is
++/// damaged, and either way its lengths can't be trusted (a damaged length could ask for gigabytes).
++pub fn next(r: *Reader, gpa: Allocator, room: u64) !?Record {
++    _ = r.peekByte() catch |err| return if (err == error.EndOfStream) null else err;
++    // A copy: the reader's buffer is reused by the reads below.
++    const header = (r.takeArray(header_len) catch |err| return if (err == error.EndOfStream) error.Truncated else err).*;
++    const key_len = std.mem.readInt(u32, header[4..8], .little);
++    const value_len = std.mem.readInt(u32, header[8..12], .little);
++    if (header_len + @as(u64, key_len) + (if (value_len == tombstone) 0 else value_len) > room) return error.Truncated;
++    const key = try readBytes(r, gpa, key_len);
++    errdefer gpa.free(key);
++    const value = if (value_len == tombstone) null else try readBytes(r, gpa, value_len);
++    errdefer if (value) |v| gpa.free(v);
++    if (checksum(&header, key, value) != std.mem.readInt(u32, header[0..4], .little)) return error.BadChecksum;
++    return .{ .key = key, .value = value };
++}
++
++fn readBytes(r: *Reader, gpa: Allocator, len: u32) ![]u8 {
++    return r.readAllocAll(gpa, len) catch |err| return if (err == error.EndOfStream) error.Truncated else err;
++}
++
++/// The value of `key`, read from the whole log: the last record for a key is the one that counts. Null when the key
++/// was never set, or was deleted last. The value is the caller's to free.
++pub fn find(r: *Reader, gpa: Allocator, key: []const u8) !?[]u8 {
++    var found: ?[]u8 = null;
++    errdefer if (found) |f| gpa.free(f);
++    while (try next(r, gpa, std.math.maxInt(u64))) |record| {
++        defer record.deinit(gpa);
++        if (!std.mem.eql(u8, record.key, key)) continue;
++        if (found) |f| gpa.free(f);
++        found = if (record.value) |v| try gpa.dupe(u8, v) else null;
++    }
++    return found;
++}
++
++test "one record, byte by byte" {
++    var out: Writer.Allocating = .init(std.testing.allocator);
++    defer out.deinit();
++    try write(&out.writer, "colour", "blue");
++    const bytes = out.written();
++    try std.testing.expectEqual(@as(usize, header_len + 6 + 4), bytes.len);
++    try std.testing.expectEqualSlices(u8, &.{ 6, 0, 0, 0 }, bytes[4..8]); // the key's length, little-endian
++    try std.testing.expectEqualSlices(u8, &.{ 4, 0, 0, 0 }, bytes[8..12]); // the value's
++    try std.testing.expectEqualStrings("colourblue", bytes[12..]);
++}
++
++test "records read back as they were written, deletions included" {
++    const gpa = std.testing.allocator;
++    var out: Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try write(&out.writer, "colour", "blue");
++    try write(&out.writer, "colour", null);
++    var in: Reader = .fixed(out.written());
++    const first = (try next(&in, gpa, std.math.maxInt(u64))).?;
++    defer first.deinit(gpa);
++    try std.testing.expectEqualStrings("blue", first.value.?);
++    const second = (try next(&in, gpa, std.math.maxInt(u64))).?;
++    defer second.deinit(gpa);
++    try std.testing.expectEqual(@as(?[]const u8, null), second.value);
++    try std.testing.expectEqual(@as(?Record, null), try next(&in, gpa, std.math.maxInt(u64)));
++}
++
++test "the last record for a key wins; a deletion hides what came before" {
++    const gpa = std.testing.allocator;
++    var out: Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try write(&out.writer, "colour", "blue");
++    try write(&out.writer, "size", "large");
++    try write(&out.writer, "colour", "green");
++    var in: Reader = .fixed(out.written());
++    const colour = (try find(&in, gpa, "colour")).?;
++    defer gpa.free(colour);
++    try std.testing.expectEqualStrings("green", colour);
++    try write(&out.writer, "colour", null);
++    in = .fixed(out.written());
++    try std.testing.expectEqual(@as(?[]u8, null), try find(&in, gpa, "colour"));
++    in = .fixed(out.written());
++    try std.testing.expectEqual(@as(?[]u8, null), try find(&in, gpa, "weight"));
++}
++
++test "a changed byte fails the checksum; a cut record is truncated" {
++    const gpa = std.testing.allocator;
++    var out: Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try write(&out.writer, "colour", "blue");
++    const bytes = out.written();
++    bytes[bytes.len - 1] ^= 1; // "blud"
++    var in: Reader = .fixed(bytes);
++    try std.testing.expectError(error.BadChecksum, next(&in, gpa, std.math.maxInt(u64)));
++    in = .fixed(bytes[0 .. bytes.len - 2]);
++    try std.testing.expectError(error.Truncated, next(&in, gpa, std.math.maxInt(u64)));
++    in = .fixed(bytes);
++    try std.testing.expectError(error.Truncated, next(&in, gpa, bytes.len - 1)); // longer than the room left
++}

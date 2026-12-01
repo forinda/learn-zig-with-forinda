@@ -1,0 +1,323 @@
+diff --git src/commands.zig src/commands.zig
+--- src/commands.zig
++++ src/commands.zig
+@@ -43,17 +43,24 @@ const table = [_]Command{
+ /// Answers one command into `reply`. The store is locked for the command's whole run, and nothing in here writes
+ /// to the network, so the lock is never held while a slow client is being sent its reply.
+-pub fn run(io: std.Io, store: *Store, reply: *Writer, args: Args, now: i64) !void {
++/// Returns whether the command wrote to the disk.
++pub fn run(io: std.Io, store: *Store, reply: *Writer, args: Args, now: i64) !bool {
+     const cmd = for (table) |c| {
+         if (std.ascii.eqlIgnoreCase(c.name, args[0])) break c;
+-    } else return unknown(reply, args);
++    } else {
++        try unknown(reply, args);
++        return false;
++    };
+     const n: i32 = @intCast(@min(args.len, std.math.maxInt(i32)));
+     if ((cmd.arity > 0 and n != cmd.arity) or (cmd.arity < 0 and n < -cmd.arity)) {
+-        return reply.print("-ERR wrong number of arguments for '{s}' command\r\n", .{cmd.name});
++        try reply.print("-ERR wrong number of arguments for '{s}' command\r\n", .{cmd.name});
++        return false;
+     }
+     try store.mutex.lock(io);
+     defer store.mutex.unlock(io);
++    const before = store.writes;
+     try cmd.run(.{ .store = store, .reply = reply, .now = now }, args);
++    return store.writes != before;
+ }
+ 
+@@ -216,7 +223,7 @@ fn askAt(store: *Store, reply: *Writer.Allocating, line: []const u8, now: i64) !
+     defer words.deinit(std.testing.allocator);
+     var it = std.mem.tokenizeScalar(u8, line, ' ');
+     while (it.next()) |w| try words.append(std.testing.allocator, w);
+-    try run(std.testing.io, store, &reply.writer, words.items, now);
++    _ = try run(std.testing.io, store, &reply.writer, words.items, now);
+     return reply.written();
+ }
+ 
+diff --git src/commit.zig src/commit.zig
+new file mode 100644
+--- /dev/null
++++ src/commit.zig
+@@ -0,0 +1,83 @@
++//! Group commit across clients: one task fsyncs, and every client waiting when it starts is covered by that one
++//! fsync. With appendfsync always, a reply is sent only after the change it reports is on the disk.
++
++const std = @import("std");
++const Io = std.Io;
++
++/// A committer for any `Disk` with a `sync()` method: kv's Db in the server, a slow fake in the tests.
++pub fn Committer(comptime Disk: type) type {
++    return struct {
++        const Self = @This();
++
++        mutex: Io.Mutex = .init,
++        /// Signalled when a client has written: the syncing task has work.
++        written_cond: Io.Condition = .init,
++        /// Broadcast when an fsync finishes: waiting clients check whether it covered them.
++        synced_cond: Io.Condition = .init,
++        /// How many writes have been registered, and how many of those are known to be on the disk.
++        written: u64 = 0,
++        synced: u64 = 0,
++
++        /// Registers that this client has written (its changes are in the file already), then waits until an fsync
++        /// that started after that has finished.
++        pub fn waitForDisk(c: *Self, io: Io) !void {
++            try c.mutex.lock(io);
++            defer c.mutex.unlock(io);
++            c.written += 1;
++            const mine = c.written;
++            c.written_cond.signal(io);
++            while (c.synced < mine) try c.synced_cond.wait(io, &c.mutex);
++        }
++
++        /// The syncing task: wait for writes, take how many there are now, fsync once for all of them, tell everyone.
++        /// Writes registered during the fsync wait for the next one, together.
++        pub fn run(c: *Self, io: Io, disk: *Disk) !void {
++            while (true) {
++                const target = blk: {
++                    try c.mutex.lock(io);
++                    defer c.mutex.unlock(io);
++                    while (c.written == c.synced) try c.written_cond.wait(io, &c.mutex);
++                    break :blk c.written;
++                };
++                try disk.sync(); // the slow part, with the mutex free: more clients can register meanwhile
++                try c.mutex.lock(io);
++                defer c.mutex.unlock(io);
++                c.synced = target;
++                c.synced_cond.broadcast(io);
++            }
++        }
++    };
++}
++
++/// A disk for the tests: counts its fsyncs, each taking 20 ms.
++const SlowDisk = struct {
++    io: Io,
++    syncs: std.atomic.Value(u32) = .init(0),
++    fn sync(d: *SlowDisk) !void {
++        try d.io.sleep(.fromMilliseconds(20), .awake);
++        _ = d.syncs.fetchAdd(1, .monotonic);
++    }
++};
++
++fn client(c: *Committer(SlowDisk), io: Io) anyerror!void {
++    try c.waitForDisk(io);
++}
++
++test "many clients waiting at once share a few fsyncs, and every one is answered" {
++    const io = std.testing.io;
++    var c: Committer(SlowDisk) = .{};
++    var disk: SlowDisk = .{ .io = io };
++    var syncing = try io.concurrent(Committer(SlowDisk).run, .{ &c, io, &disk });
++    defer syncing.cancel(io) catch {};
++    var clients: [20]Io.Future(anyerror!void) = undefined;
++    for (&clients) |*f| f.* = try io.concurrent(client, .{ &c, io });
++    for (&clients) |*f| try f.await(io);
++    try std.testing.expectEqual(@as(u64, 20), c.synced);
++    try std.testing.expect(disk.syncs.load(.monotonic) < 20); // fewer fsyncs than writes: grouped
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -9,6 +9,7 @@ const kv = @import("kv");
+ const resp = @import("resp.zig");
+ const commands = @import("commands.zig");
+ const Store = @import("store.zig").Store;
++const Committer = @import("commit.zig").Committer(kv.Db);
+ 
+ const usage =
+     \\usage: zedis --port <port> [--appendfsync always|everysec|no] [--file zedis.kv]
+@@ -50,7 +51,8 @@ pub fn main(init: std.process.Init) !void {
+     const options = parseArgs(try init.minimal.args.toSlice(init.arena.allocator())) catch return stdout.interface.writeAll(usage);
+ 
+-    var disk: kv.Db = try .open(io, init.gpa, std.Io.Dir.cwd(), options.file, .{ .sync = options.fsync == .always });
++    // kv never fsyncs on its own: appendfsync decides when (always: the committer, for every client at once).
++    var disk: kv.Db = try .open(io, init.gpa, std.Io.Dir.cwd(), options.file, .{ .sync = false });
+     defer disk.close();
+     var store: Store = .{ .gpa = init.gpa };
+     defer store.deinit();
+@@ -68,7 +70,11 @@ pub fn main(init: std.process.Init) !void {
+     defer sweeping.cancel(io) catch {};
+     var syncing = try io.concurrent(syncEverySecond, .{ io, &disk, options.fsync == .everysec });
+     defer syncing.cancel(io) catch {};
+-    try serve(io, init.gpa, &server, &store);
++    var committer: Committer = .{};
++    var committing = try io.concurrent(Committer.run, .{ &committer, io, &disk });
++    defer committing.cancel(io) catch {};
++    var shared: Shared = .{ .store = &store, .committer = if (options.fsync == .always) &committer else null };
++    try serve(io, init.gpa, &server, &shared);
+ }
+ 
+@@ -85,12 +91,15 @@ fn syncEverySecond(io: std.Io, disk: *kv.Db, on: bool) !void {
+ 
+ /// Accepts clients until cancelled, each served by a task of its own.
+-fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, store: *Store) !void {
++/// What every client's task shares: the data, and (with appendfsync always) the task that fsyncs for all of them.
++const Shared = struct { store: *Store, committer: ?*Committer = null };
++
++fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, shared: *Shared) !void {
+     var clients: std.Io.Group = .init;
+     defer clients.cancel(io);
+     while (true) {
+         const stream = try server.accept(io);
+-        clients.concurrent(io, serveClient, .{ io, gpa, stream, store }) catch stream.close(io);
++        clients.concurrent(io, serveClient, .{ io, gpa, stream, shared }) catch stream.close(io);
+     }
+ }
+@@ -116,18 +125,20 @@ fn sweep(io: std.Io, store: *Store) !void {
+ 
+ /// One client, from connecting to leaving: read a command, answer it, again. Errors end this connection only.
+-fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream, store: *Store) void {
++fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream, shared: *Shared) void {
+     defer stream.close(io);
+     var read_buf: [64 * 1024]u8 = undefined; // also the longest inline command, as in Redis
+-    var write_buf: [16 * 1024]u8 = undefined;
++    var write_buf: [16 * 1024]u8 = undefined; // replies past this go out as it fills: a slow reader slows only itself
+     var reader = stream.reader(io, &read_buf);
+     var writer = stream.writer(io, &write_buf);
++    const in = &reader.interface;
+     const out = &writer.interface;
+-    var parser: resp.Parser = .{ .in = &reader.interface };
++    var parser: resp.Parser = .{ .in = in };
+     var arena: std.heap.ArenaAllocator = .init(gpa); // one command's arguments, freed before the next
+     defer arena.deinit();
+     var reply: std.Io.Writer.Allocating = .init(gpa); // one command's reply, built while the store is locked
+     defer reply.deinit();
++    var wrote = false; // since the last flush: something a reply must wait for the disk for (appendfsync always)
+     while (true) {
+         _ = arena.reset(.retain_capacity);
+         const args = parser.next(arena.allocator()) catch |err| {
+@@ -136,19 +147,29 @@ fn serveClient(io: std.Io, gpa: std.mem.Allocator, stream: net.Stream, store: *S
+             return; // a protocol error closes the connection, as in Redis; anything else, it's already broken
+         } orelse return;
+         reply.clearRetainingCapacity();
+-        commands.run(io, store, &reply.writer, args, now(io)) catch |err| {
++        const changed = commands.run(io, shared.store, &reply.writer, args, now(io)) catch |err| blk: {
+             // Most likely the disk: the change wasn't made (memory is only changed after the disk), so say so.
+             reply.clearRetainingCapacity();
+             reply.writer.print("-ERR {s}\r\n", .{@errorName(err)}) catch return;
++            break :blk false;
+         };
++        wrote = wrote or changed;
+         out.writeAll(reply.written()) catch return; // the store is unlocked again: a slow client only waits for itself
++        // More commands already here (a pipeline): answer them too before sending anything. One write for all the
++        // replies, and one wait for the disk for all the changes.
++        if (in.bufferedLen() > 0) continue;
++        if (wrote) if (shared.committer) |c| c.waitForDisk(io) catch return;
++        wrote = false;
+         out.flush() catch return;
+     }
+ }
+ 
+ test {
+     _ = resp;
++    _ = @import("commit.zig");
+     _ = commands;
+     _ = @import("store.zig");
+ }
+@@ -182,7 +203,8 @@ test "over real connections: two clients see each other's writes; a protocol err
+     defer server.deinit(io);
+     var store: Store = .{ .gpa = std.testing.allocator };
+     defer store.deinit();
+-    var serving = try io.concurrent(serve, .{ io, std.testing.allocator, &server, &store });
++    var shared: Shared = .{ .store = &store };
++    var serving = try io.concurrent(serve, .{ io, std.testing.allocator, &server, &shared });
+     defer serving.cancel(io) catch {};
+     const port = server.socket.address.getPort();
+     var a: TestClient = .{ .stream = undefined };
+@@ -199,3 +221,38 @@ test "over real connections: two clients see each other's writes; a protocol err
+     try std.testing.expectError(error.EndOfStream, b.r.interface.takeByte());
+     try a.ask("GET visits\r\n", "$1\r\n2\r\n");
+ }
++
++test "a pipeline of 1000 commands in one write: every reply, in order; and a reply bigger than the write buffer" {
++    const io = std.testing.io;
++    const gpa = std.testing.allocator;
++    var server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
++    defer server.deinit(io);
++    var store: Store = .{ .gpa = gpa };
++    defer store.deinit();
++    var shared: Shared = .{ .store = &store };
++    var serving = try io.concurrent(serve, .{ io, gpa, &server, &shared });
++    defer serving.cancel(io) catch {};
++    var c: TestClient = .{ .stream = undefined };
++    try c.connect(server.socket.address.getPort());
++    defer c.stream.close(io);
++    var pipeline: std.Io.Writer.Allocating = .init(gpa);
++    defer pipeline.deinit();
++    var want: std.Io.Writer.Allocating = .init(gpa);
++    defer want.deinit();
++    for (1..1001) |i| {
++        try pipeline.writer.writeAll("INCR n\r\n");
++        try want.writer.print(":{d}\r\n", .{i});
++    }
++    const big = try gpa.alloc(u8, 100_000);
++    defer gpa.free(big);
++    @memset(big, 'x');
++    try pipeline.writer.print("*3\r\n$3\r\nSET\r\n$4\r\nbig1\r\n${d}\r\n{s}\r\nGET big1\r\n", .{ big.len, big });
++    try want.writer.print("+OK\r\n${d}\r\n{s}\r\n", .{ big.len, big });
++    try c.w.interface.writeAll(pipeline.written());
++    try c.w.interface.flush();
++    const got = try c.r.interface.readAlloc(gpa, want.written().len);
++    defer gpa.free(got);
++    try std.testing.expectEqualStrings(want.written(), got);
++}
+diff --git src/store.zig src/store.zig
+--- src/store.zig
++++ src/store.zig
+@@ -34,6 +34,9 @@ pub const Store = struct {
+     /// Where every change is also written, so the data outlives the server (null: memory only, as in the tests
+     /// that don't need a disk).
+     disk: ?*kv.Db = null,
++    /// How many changes have gone to the disk: a command that changes it has something to wait for with
++    /// appendfsync always.
++    writes: u64 = 0,
+ 
+     pub fn deinit(s: *Store) void {
+@@ -64,6 +67,7 @@ pub const Store = struct {
+             const bytes = try encode(s.gpa, value, expires_at);
+             defer s.gpa.free(bytes);
+             try disk.put(key, bytes);
++            s.writes += 1;
+         }
+         try s.setInMemory(key, value, expires_at);
+     }
+@@ -95,7 +99,10 @@ pub const Store = struct {
+     /// Removes `key`; whether it was there.
+     pub fn remove(s: *Store, key: []const u8) !bool {
+         if (!s.map.contains(key)) return false;
+-        if (s.disk) |disk| try disk.delete(key);
++        if (s.disk) |disk| {
++            try disk.delete(key);
++            s.writes += 1;
++        }
+         _ = s.expires.swapRemove(key); // before the key's memory goes: the two maps share it
+         const gone = s.map.fetchRemove(key) orelse return false;
+         s.gpa.free(gone.key);
+diff --git packages/kv/src/db.zig packages/kv/src/db.zig
+--- packages/kv/src/db.zig
++++ packages/kv/src/db.zig
+@@ -105,11 +105,18 @@ pub const Db = struct {
+     }
+ 
+     /// Waits until every change so far is on the disk (added for zedis): for a Db opened with `.sync = false`, this
+-    /// is how a program chooses when to pay for fsync.
++    /// is how a program chooses when to pay for fsync. The mutex is held only to read which file: the fsync itself
++    /// runs without it, so other tasks keep writing while it waits for the disk (an fsync covers what was written
++    /// before it started, and doesn't mind writes during it).
+     pub fn sync(db: *Db) !void {
+-        try db.mutex.lock(db.io);
+-        defer db.mutex.unlock(db.io);
+-        try db.file.sync(db.io);
++        const file = blk: {
++            try db.mutex.lock(db.io);
++            defer db.mutex.unlock(db.io);
++            break :blk db.file;
++        };
++        // ponytail: compaction replaces `file`; a compact during this fsync would leave it syncing a closed file.
++        // zedis compacts only at startup. A library that compacts while running needs a lock compaction takes too.
++        try file.sync(db.io);
+     }
+ 
