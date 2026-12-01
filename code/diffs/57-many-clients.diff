@@ -1,0 +1,244 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -115,7 +115,6 @@ fn addPrograms(
+         .optimize = optimize,
+         .imports = &.{ .{ .name = "sim", .module = sim }, .{ .name = "bars", .module = bars } },
+     });
+     // A third program: the results server. Like stats, it imports the rules and nothing of the game's.
+     const board = b.createModule(.{
+         .root_source_file = b.path("src/board/main.zig"),
+@@ -123,7 +122,6 @@ fn addPrograms(
+         .optimize = optimize,
+         .imports = &.{.{ .name = "sim", .module = sim }},
+     });
+     // Addresses, subnets and packet headers (step 55), and the program that prints what an address means.
+     const net = b.createModule(.{ .root_source_file = b.path("src/net/ip.zig"), .target = target, .optimize = optimize });
+     const netinfo = b.createModule(.{
+diff --git src/board/main.zig src/board/main.zig
+--- src/board/main.zig
++++ src/board/main.zig
+@@ -7,7 +7,6 @@ const net = std.Io.net;
+ const results = @import("sim").results;
+ const protocol = @import("protocol.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+     var stderr_buf: [256]u8 = undefined;
+@@ -18,8 +17,8 @@ pub fn main(init: std.process.Init) !void {
+         try log.writeAll("usage: board [--port N] [--db FILE]\n");
+         return log.flush();
+     };
+-    var db = try results.open(options.db);
+-    defer results.close(&db);
++    var shared: Shared = .{ .db = try results.open(options.db) };
++    defer results.close(&shared.db);
+ 
+     // Only this computer can connect (127.0.0.1): a server open to the network is a decision, not a default.
+     const address = try net.IpAddress.parse("127.0.0.1", options.port);
+@@ -27,13 +26,29 @@ pub fn main(init: std.process.Init) !void {
+     defer server.deinit(io);
+     try log.print("board listening on 127.0.0.1:{d}\n", .{options.port});
+     try log.flush();
++    try serve(io, init.gpa, &server, &shared, .fromSeconds(30));
++}
++
++/// What every client's task shares: the database, and the mutex that lets one task use it at a time.
++pub const Shared = struct {
++    db: results.Db,
++    mutex: std.Io.Mutex = .init,
++};
+ 
++/// Accepts clients until cancelled, each served by its own task in `clients`. Cancelling this cancels them all: the
++/// group is cancelled on the way out, whichever way that is.
++pub fn serve(io: std.Io, gpa: std.mem.Allocator, server: *net.Server, shared: *Shared, idle: std.Io.Duration) net.Server.AcceptError!void {
++    var clients: std.Io.Group = .init;
++    defer clients.cancel(io);
+     while (true) {
+-        const stream = try server.accept(io); // waits for a client to connect
+-        serveClient(io, init.gpa, db, stream); // one at a time, for now
++        const stream = try server.accept(io); // error.Canceled when the server is being stopped
++        clients.concurrent(io, serveClient, .{ io, gpa, shared, stream, idle }) catch {
++            stream.close(io); // no room for another task: turn this client away rather than stop serving
++        };
+     }
+ }
+ 
+ const Options = struct { port: u16 = 7171, db: [:0]const u8 = "tour.db" };
+ 
+@@ -56,7 +71,7 @@ fn parseArgs(args: []const [:0]const u8) !Options {
+ const greeting = "tour board: one command per line; try help\n";
+ 
+ /// One client, from connecting to leaving. Errors end this connection only: the server carries on.
+-pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, db: results.Db, stream: net.Stream) void {
++pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream: net.Stream, idle: std.Io.Duration) void {
+     defer stream.close(io);
+     var read_buf: [256]u8 = undefined; // also the longest line a client may send
+     var write_buf: [1024]u8 = undefined;
+@@ -67,25 +82,52 @@ pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, db: results.Db, stream: n
+     out.writeAll(greeting) catch return;
+     out.flush() catch return;
+     while (true) {
+-        const raw = in.takeDelimiter('\n') catch |e| switch (e) {
+-            error.StreamTooLong => { // longer than the buffer: refuse it rather than grow without limit
+-                out.writeAll("error: line too long\n") catch {};
+-                out.flush() catch {};
+-                return;
+-            },
+-            else => return, // the connection broke
++        const raw = nextLine(io, in, idle) catch |e| {
++            out.writeAll(switch (e) {
++                error.Idle => "bye: idle for too long\n",
++                error.StreamTooLong => "error: line too long\n", // longer than the buffer: refused, not grown
++                else => return, // the connection broke, or the server is stopping
++            }) catch {};
++            out.flush() catch {};
++            return;
+         } orelse return; // the client closed the connection
+         const line = std.mem.trimEnd(u8, raw, "\r");
+-        const next = protocol.handleLine(gpa, db, line, out) catch |e| blk: {
+-            out.print("error: {s}\n", .{@errorName(e)}) catch return;
++        // One task at a time in the database: Io.Threaded runs clients on threads, and SQLite was built without
++        // locks of its own (THREADSAFE=0). Lock, use it, unlock, whatever happens in between.
++        shared.mutex.lock(io) catch return; // error.Canceled: the server is stopping
++        const next = protocol.handleLine(gpa, shared.db, line, out) catch |e| blk: {
++            out.print("error: {s}\n", .{@errorName(e)}) catch {};
+             break :blk .more;
+         };
++        shared.mutex.unlock(io);
+         out.flush() catch return;
+         if (next == .quit) return;
+     }
+ }
+ 
++/// The next line from the client, or error.Idle if none comes within `idle`. Two tasks race, reading and sleeping, and
++/// whichever finishes first wins; the other is cancelled.
++fn nextLine(io: std.Io, in: *std.Io.Reader, idle: std.Io.Duration) !?[]u8 {
++    const Race = union(enum) {
++        line: error{ ReadFailed, StreamTooLong }!?[]u8,
++        timeout: std.Io.Cancelable!void,
++    };
++    var buf: [2]Race = undefined;
++    var race: std.Io.Select(Race) = .init(io, &buf);
++    defer while (race.cancel()) |_| {}; // cancel whichever is still running, and wait for it to finish
++    try race.concurrent(.line, std.Io.Reader.takeDelimiter, .{ in, '\n' });
++    try race.concurrent(.timeout, std.Io.sleep, .{ io, idle, .awake });
++    return switch (try race.await()) {
++        .line => |line| line,
++        .timeout => error.Idle,
++    };
++}
++
+ test {
+     _ = protocol;
+ }
+@@ -108,21 +150,41 @@ const TestClient = struct {
+     }
+ };
+ 
++/// The server on port 0 with one result in its database, serving in the background until `stop`.
++const TestServer = struct {
++    server: net.Server,
++    shared: Shared,
++    serving: std.Io.Future(net.Server.AcceptError!void),
++
++    fn start(t: *TestServer, idle: std.Io.Duration) !void {
++        const io = std.testing.io;
++        t.shared = .{ .db = try results.open(":memory:") };
++        try results.add(t.shared.db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
++        t.server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
++        t.serving = try io.concurrent(serve, .{ io, std.testing.allocator, &t.server, &t.shared, idle });
++    }
++    fn stop(t: *TestServer) void {
++        const io = std.testing.io;
++        t.serving.cancel(io) catch {}; // cancels the accept loop and every client still connected
++        t.server.deinit(io);
++        results.close(&t.shared.db);
++    }
++    fn connect(t: *TestServer, client: *TestClient) !void {
++        const io = std.testing.io;
++        client.stream = try (try net.IpAddress.parse("127.0.0.1", t.server.socket.address.getPort())).connect(io, .{ .mode = .stream });
++        client.r = client.stream.reader(io, &client.rbuf);
++        client.w = client.stream.writer(io, &client.wbuf);
++        _ = try client.line(); // the greeting
++    }
++};
++
+ test "a client connects, asks, and is answered over a real connection" {
+-    const io = std.testing.io;
+-    var db = try results.open(":memory:");
+-    defer results.close(&db);
+-    try results.add(db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
+-    var server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
+-    defer server.deinit(io);
+-    var serving = try io.concurrent(serveOne, .{ io, &server, db }); // the server side, running alongside the test
+-    defer serving.cancel(io) catch {};
+-    const port = server.socket.address.getPort(); // port 0: the system picked a free one
+-    var client: TestClient = .{ .stream = try (try net.IpAddress.parse("127.0.0.1", port)).connect(io, .{ .mode = .stream }), .r = undefined, .w = undefined };
+-    defer client.stream.close(io);
+-    client.r = client.stream.reader(io, &client.rbuf);
+-    client.w = client.stream.writer(io, &client.wbuf);
+-    try std.testing.expectEqualStrings(greeting[0 .. greeting.len - 1], try client.line());
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    var client: TestClient = .{ .stream = undefined, .r = undefined, .w = undefined };
++    try t.connect(&client);
++    defer client.stream.close(std.testing.io);
+     try client.send("wins\r\n"); // a line ending from Windows, or from telnet, is fine too
+     try std.testing.expectEqualStrings("Heap 1", try client.line());
+     try std.testing.expectEqualStrings(".", try client.line());
+@@ -130,7 +192,30 @@ test "a client connects, asks, and is answered over a real connection" {
+     try std.testing.expectEqualStrings("bye", try client.line());
+ }
+ 
+-fn serveOne(io: std.Io, server: *net.Server, db: results.Db) !void {
+-    serveClient(io, std.testing.allocator, db, try server.accept(io));
++test "two clients at once: the second is answered while the first is still connected" {
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    var first: TestClient = .{ .stream = undefined, .r = undefined, .w = undefined };
++    try t.connect(&first);
++    defer first.stream.close(std.testing.io);
++    var second: TestClient = .{ .stream = undefined, .r = undefined, .w = undefined };
++    try t.connect(&second); // with one client at a time, this would wait for the first to leave
++    defer second.stream.close(std.testing.io);
++    try second.send("wins\n");
++    try std.testing.expectEqualStrings("Heap 1", try second.line());
++    try first.send("wins\n");
++    try std.testing.expectEqualStrings("Heap 1", try first.line());
++}
++
++test "a client that says nothing is dropped after the idle time" {
++    var t: TestServer = undefined;
++    try t.start(.fromMilliseconds(200));
++    defer t.stop();
++    var client: TestClient = .{ .stream = undefined, .r = undefined, .w = undefined };
++    try t.connect(&client);
++    defer client.stream.close(std.testing.io);
++    try std.testing.expectEqualStrings("bye: idle for too long", try client.line());
++    try std.testing.expectError(error.EndOfStream, client.line()); // and the connection is closed
+ }
+diff --git src/board/protocol.zig src/board/protocol.zig
+--- src/board/protocol.zig
++++ src/board/protocol.zig
+@@ -9,7 +9,6 @@ const std = @import("std");
+ const results = @import("sim").results;
+ const printTime = @import("sim").race.printTime;
+ 
+ /// What the connection does after a line: wait for the next, or close.
+ pub const Next = enum { more, quit };
+ 
+@@ -41,9 +40,7 @@ pub fn handleLine(gpa: std.mem.Allocator, db: results.Db, line: []const u8, out:
+     }
+     return .more;
+ }
+ 
+ fn sampleDb() !results.Db {
+     const db = try results.open(":memory:");
+     try results.add(db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
+@@ -85,4 +82,3 @@ test "a course nobody has raced has an empty board, not an error" {
+     defer results.close(&db);
+     try std.testing.expectEqualStrings(".\n", (try reply(db, "top Heap Hill"))[0]);
+ }

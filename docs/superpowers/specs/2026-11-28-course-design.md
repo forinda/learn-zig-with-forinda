@@ -276,3 +276,8 @@ The lockstep multiplayer race of the original plan is dropped (the game stays li
 Shipping isn't the end. The course is meant to become a place to explore how real projects are built, so more
 projects can follow the 13 parts, each built the same way (concept pages, step code, lessons): Socket.IO and the
 web server are the first of them. New projects reuse the parts' foundations and teach what's new to them.
+
+## Decided (Felix, 2026-12-01): networking starts with how networks work
+
+Part 11 opens with the layers (OSI and TCP/IP), packet flow, IP addresses, subnets and ports, and why programming at
+these levels matters, before any socket code: a page of its own with a subnet calculator and an IPv4 header decoder.

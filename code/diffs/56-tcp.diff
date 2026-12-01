@@ -1,0 +1,355 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -22,6 +22,7 @@ pub fn build(b: *std.Build) void {
+     const programs = addPrograms(b, target, optimize, options, generated, bars);
+     b.installArtifact(programs.tour);
+     b.installArtifact(programs.stats);
++    b.installArtifact(programs.board);
+     b.installArtifact(programs.netinfo);
+ 
+     const run = b.addRunArtifact(programs.tour);
+@@ -33,17 +34,21 @@ pub fn build(b: *std.Build) void {
+     const run_netinfo = b.addRunArtifact(programs.netinfo);
+     run_netinfo.addPassthruArgs(); // zig build netinfo -- 192.168.1.37/24
+     b.step("netinfo", "Show what an IPv4 address and prefix mean").dependOn(&run_netinfo.step);
++    const run_board = b.addRunArtifact(programs.board);
++    run_board.addPassthruArgs(); // zig build board -- --port 7171
++    b.step("board", "Run the results server").dependOn(&run_board.step);
+ 
+     // Every module's tests: the game's, the rules', the stats tool's, the generator's, and the package's.
+     const test_step = b.step("test", "Run the tests");
+     const check = b.step("check", "Check that everything compiles");
+-    for ([_]*std.Build.Module{ programs.sim, programs.tour.root_module, programs.stats.root_module, programs.net, programs.netinfo.root_module, gen.root_module, bars }) |mod| {
++    for ([_]*std.Build.Module{ programs.sim, programs.tour.root_module, programs.stats.root_module, programs.board.root_module, programs.net, programs.netinfo.root_module, gen.root_module, bars }) |mod| {
+         const tests = b.addTest(.{ .root_module = mod });
+         test_step.dependOn(&b.addRunArtifact(tests).step);
+         check.dependOn(&tests.step);
+     }
+     check.dependOn(&programs.tour.step);
+     check.dependOn(&programs.stats.step);
++    check.dependOn(&programs.board.step);
+     check.dependOn(&programs.netinfo.step);
+ 
+     // `zig build release`: the game for three systems, from whichever one you're on, each in zig-out/release/<name>.
+@@ -64,7 +69,7 @@ pub fn build(b: *std.Build) void {
+     }
+ }
+ 
+-const Programs = struct { sim: *std.Build.Module, net: *std.Build.Module, tour: *std.Build.Step.Compile, stats: *std.Build.Step.Compile, netinfo: *std.Build.Step.Compile };
++const Programs = struct { sim: *std.Build.Module, net: *std.Build.Module, tour: *std.Build.Step.Compile, stats: *std.Build.Step.Compile, board: *std.Build.Step.Compile, netinfo: *std.Build.Step.Compile };
+ 
+ /// The rules module and the two programs, for one target and optimize mode: a function, so the release step can
+ /// build the same thing for each system.
+@@ -110,9 +115,16 @@ fn addPrograms(
+         .optimize = optimize,
+         .imports = &.{ .{ .name = "sim", .module = sim }, .{ .name = "bars", .module = bars } },
+     });
+-    // Addresses, subnets and packet headers: a module of their own (the board will use it too), and a small program
+-    // that prints what an address and prefix mean.
++    // A third program: the results server. Like stats, it imports the rules and nothing of the game's.
++    const board = b.createModule(.{
++        .root_source_file = b.path("src/board/main.zig"),
++        .target = target,
++        .optimize = optimize,
++        .imports = &.{.{ .name = "sim", .module = sim }},
++    });
++    // Addresses, subnets and packet headers (step 55), and the program that prints what an address means.
+     const net = b.createModule(.{ .root_source_file = b.path("src/net/ip.zig"), .target = target, .optimize = optimize });
+     const netinfo = b.createModule(.{
+         .root_source_file = b.path("src/netinfo.zig"),
+@@ -120,10 +132,10 @@ fn addPrograms(
+         .optimize = optimize,
+         .imports = &.{.{ .name = "net", .module = net }},
+     });
+     return .{
+         .net = net,
+         .netinfo = b.addExecutable(.{ .name = "netinfo", .root_module = netinfo }),
++        .board = b.addExecutable(.{ .name = "board", .root_module = board }),
+         .sim = sim,
+         .tour = b.addExecutable(.{ .name = "tour", .root_module = game }),
+         .stats = b.addExecutable(.{ .name = "stats", .root_module = stats }),
+diff --git src/board/main.zig src/board/main.zig
+new file mode 100644
+--- /dev/null
++++ src/board/main.zig
+@@ -0,0 +1,136 @@
++//! The results board: a server other programs connect to over TCP, to ask about results.
++//!
++//!     zig build board -- --port 7171 --db tour.db
++
++const std = @import("std");
++const net = std.Io.net;
++const results = @import("sim").results;
++const protocol = @import("protocol.zig");
++
++pub fn main(init: std.process.Init) !void {
++    const io = init.io;
++    var stderr_buf: [256]u8 = undefined;
++    var stderr: std.Io.File.Writer = .init(.stderr(), io, &stderr_buf);
++    const log = &stderr.interface;
++
++    const options = parseArgs(try init.minimal.args.toSlice(init.arena.allocator())) catch {
++        try log.writeAll("usage: board [--port N] [--db FILE]\n");
++        return log.flush();
++    };
++    var db = try results.open(options.db);
++    defer results.close(&db);
++
++    // Only this computer can connect (127.0.0.1): a server open to the network is a decision, not a default.
++    const address = try net.IpAddress.parse("127.0.0.1", options.port);
++    var server = try address.listen(io, .{ .reuse_address = true });
++    defer server.deinit(io);
++    try log.print("board listening on 127.0.0.1:{d}\n", .{options.port});
++    try log.flush();
++
++    while (true) {
++        const stream = try server.accept(io); // waits for a client to connect
++        serveClient(io, init.gpa, db, stream); // one at a time, for now
++    }
++}
++
++const Options = struct { port: u16 = 7171, db: [:0]const u8 = "tour.db" };
++
++fn parseArgs(args: []const [:0]const u8) !Options {
++    var options: Options = .{};
++    var i: usize = 1;
++    while (i < args.len) : (i += 1) {
++        if (i + 1 >= args.len) return error.Usage;
++        if (std.mem.eql(u8, args[i], "--port")) {
++            options.port = try std.fmt.parseInt(u16, args[i + 1], 10);
++        } else if (std.mem.eql(u8, args[i], "--db")) {
++            options.db = args[i + 1];
++        } else return error.Usage;
++        i += 1;
++    }
++    return options;
++}
++
++const greeting = "tour board: one command per line; try help\n";
++
++/// One client, from connecting to leaving. Errors end this connection only: the server carries on.
++pub fn serveClient(io: std.Io, gpa: std.mem.Allocator, db: results.Db, stream: net.Stream) void {
++    defer stream.close(io);
++    var read_buf: [256]u8 = undefined; // also the longest line a client may send
++    var write_buf: [1024]u8 = undefined;
++    var reader = stream.reader(io, &read_buf);
++    var writer = stream.writer(io, &write_buf);
++    const in = &reader.interface;
++    const out = &writer.interface;
++    out.writeAll(greeting) catch return;
++    out.flush() catch return;
++    while (true) {
++        const raw = in.takeDelimiter('\n') catch |e| switch (e) {
++            error.StreamTooLong => { // longer than the buffer: refuse it rather than grow without limit
++                out.writeAll("error: line too long\n") catch {};
++                out.flush() catch {};
++                return;
++            },
++            else => return, // the connection broke
++        } orelse return; // the client closed the connection
++        const line = std.mem.trimEnd(u8, raw, "\r");
++        const next = protocol.handleLine(gpa, db, line, out) catch |e| blk: {
++            out.print("error: {s}\n", .{@errorName(e)}) catch return;
++            break :blk .more;
++        };
++        out.flush() catch return;
++        if (next == .quit) return;
++    }
++}
++
++test {
++    _ = protocol;
++}
++
++/// A test client: connects, then sends lines and reads replies.
++const TestClient = struct {
++    stream: net.Stream,
++    r: net.Stream.Reader,
++    w: net.Stream.Writer,
++    rbuf: [512]u8 = undefined,
++    wbuf: [512]u8 = undefined,
++
++    fn line(c: *TestClient) ![]const u8 {
++        return (try c.r.interface.takeDelimiter('\n')) orelse error.EndOfStream;
++    }
++    fn send(c: *TestClient, text: []const u8) !void {
++        try c.w.interface.writeAll(text);
++        try c.w.interface.flush();
++    }
++};
++
++test "a client connects, asks, and is answered over a real connection" {
++    const io = std.testing.io;
++    var db = try results.open(":memory:");
++    defer results.close(&db);
++    try results.add(db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
++    var server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
++    defer server.deinit(io);
++    var serving = try io.concurrent(serveOne, .{ io, &server, db }); // the server side, running alongside the test
++    defer serving.cancel(io) catch {};
++    const port = server.socket.address.getPort(); // port 0: the system picked a free one
++    var client: TestClient = .{ .stream = try (try net.IpAddress.parse("127.0.0.1", port)).connect(io, .{ .mode = .stream }), .r = undefined, .w = undefined };
++    defer client.stream.close(io);
++    client.r = client.stream.reader(io, &client.rbuf);
++    client.w = client.stream.writer(io, &client.wbuf);
++    try std.testing.expectEqualStrings(greeting[0 .. greeting.len - 1], try client.line());
++    try client.send("wins\r\n"); // a line ending from Windows, or from telnet, is fine too
++    try std.testing.expectEqualStrings("Heap 1", try client.line());
++    try std.testing.expectEqualStrings(".", try client.line());
++    try client.send("quit\n");
++    try std.testing.expectEqualStrings("bye", try client.line());
++}
++
++fn serveOne(io: std.Io, server: *net.Server, db: results.Db) !void {
++    serveClient(io, std.testing.allocator, db, try server.accept(io));
++}
+diff --git src/board/protocol.zig src/board/protocol.zig
+new file mode 100644
+--- /dev/null
++++ src/board/protocol.zig
+@@ -0,0 +1,88 @@
++//! The board's protocol: one command per line, a reply of one or more lines. Text, so you can talk to it by hand.
++//!
++//!     help            the commands
++//!     top <course>    the five fastest wins on a course
++//!     wins            wins per rider
++//!     quit            close the connection
++
++const std = @import("std");
++const results = @import("sim").results;
++const printTime = @import("sim").race.printTime;
++
++/// What the connection does after a line: wait for the next, or close.
++pub const Next = enum { more, quit };
++
++/// Answers one line from a client, writing the reply to `out`. A reply of several lines ends with a line holding only
++/// "." (the client reads until it sees one): that's how a client knows the reply is over.
++pub fn handleLine(gpa: std.mem.Allocator, db: results.Db, line: []const u8, out: *std.Io.Writer) !Next {
++    var arena_state: std.heap.ArenaAllocator = .init(gpa); // everything one reply needs, freed at once
++    defer arena_state.deinit();
++    const arena = arena_state.allocator();
++    var words = std.mem.tokenizeScalar(u8, line, ' ');
++    const command = words.next() orelse return .more; // an empty line: nothing to say
++    if (std.mem.eql(u8, command, "top")) {
++        for (try results.fastest(db, arena, words.rest(), 5), 1..) |row, place| {
++            try out.print("{d}. ", .{place});
++            try printTime(out, row.time_s);
++            try out.print(" {s}\n", .{row.rider});
++        }
++        try out.writeAll(".\n");
++    } else if (std.mem.eql(u8, command, "wins")) {
++        for (try results.winsPerRider(db, arena)) |row| try out.print("{s} {d}\n", .{ row.rider, row.wins });
++        try out.writeAll(".\n");
++    } else if (std.mem.eql(u8, command, "help")) {
++        try out.writeAll("help\ntop <course>\nwins\nquit\n.\n");
++    } else if (std.mem.eql(u8, command, "quit")) {
++        try out.writeAll("bye\n");
++        return .quit;
++    } else {
++        try out.print("error: unknown command \"{s}\"; try help\n", .{command});
++    }
++    return .more;
++}
++
++fn sampleDb() !results.Db {
++    const db = try results.open(":memory:");
++    try results.add(db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
++    try results.add(db, .{ .race = 2, .course = "Compile Pass", .rider = "Flush", .time_s = 1250 });
++    try results.add(db, .{ .race = 3, .course = "Linker Loop", .rider = "Heap", .time_s = 1300 });
++    return db;
++}
++
++fn reply(db: results.Db, line: []const u8) !struct { []const u8, Next } {
++    const S = struct {
++        var buf: [512]u8 = undefined;
++    };
++    var w: std.Io.Writer = .fixed(&S.buf);
++    const next = try handleLine(std.testing.allocator, db, line, &w);
++    return .{ w.buffered(), next };
++}
++
++test "top: a course's fastest wins, fastest first" {
++    var db = try sampleDb();
++    defer results.close(&db);
++    const text, const next = try reply(db, "top Compile Pass");
++    try std.testing.expectEqualStrings("1. 20:50 Flush\n2. 21:10 Heap\n.\n", text);
++    try std.testing.expectEqual(Next.more, next);
++}
++
++test "wins, an unknown command, an empty line, and quit" {
++    var db = try sampleDb();
++    defer results.close(&db);
++    try std.testing.expectEqualStrings("Heap 2\nFlush 1\n.\n", (try reply(db, "wins"))[0]);
++    try std.testing.expectEqualStrings("error: unknown command \"jump\"; try help\n", (try reply(db, "jump"))[0]);
++    try std.testing.expectEqualStrings("", (try reply(db, ""))[0]);
++    const text, const next = try reply(db, "quit");
++    try std.testing.expectEqualStrings("bye\n", text);
++    try std.testing.expectEqual(Next.quit, next);
++}
++
++test "a course nobody has raced has an empty board, not an error" {
++    var db = try sampleDb();
++    defer results.close(&db);
++    try std.testing.expectEqualStrings(".\n", (try reply(db, "top Heap Hill"))[0]);
++}
+diff --git src/net/ip.zig src/net/ip.zig
+--- src/net/ip.zig
++++ src/net/ip.zig
+@@ -3,7 +3,6 @@
+ 
+ const std = @import("std");
+ 
+ /// "192.168.1.37" as the 32-bit number it is: the four bytes, biggest first (0xC0A80125).
+ pub fn parseIp4(text: []const u8) error{BadAddress}!u32 {
+     var address: u32 = 0;
+@@ -32,9 +31,7 @@ pub const Dotted = struct {
+         try w.print("{d}.{d}.{d}.{d}", .{ a >> 24, (a >> 16) & 0xff, (a >> 8) & 0xff, a & 0xff });
+     }
+ };
+ 
+ /// An address and a prefix length: "192.168.1.37/24" means the first 24 bits name the network, the last 8 the host.
+ pub const Subnet = struct {
+     address: u32,
+@@ -95,9 +92,7 @@ pub fn kind(address: u32) []const u8 {
+     for (special) |s| if (s.net.contains(address)) return s.name;
+     return "public";
+ }
+ 
+ /// What an IPv4 packet carries: the protocol number in its header says which.
+ pub const Protocol = enum(u8) { icmp = 1, tcp = 6, udp = 17, _ };
+ 
+@@ -138,9 +133,7 @@ pub fn checksum(bytes: []const u8) u16 {
+     while (sum >> 16 != 0) sum = (sum & 0xffff) + (sum >> 16); // carries go back in at the bottom
+     return ~@as(u16, @intCast(sum));
+ }
+ 
+ test "an address is four bytes, read as one 32-bit number" {
+     try std.testing.expectEqual(@as(u32, 0xC0A80125), try parseIp4("192.168.1.37"));
+     try std.testing.expectError(error.BadAddress, parseIp4("192.168.1"));
+@@ -206,4 +199,3 @@ test "the header checksum: a good header sums to zero, a damaged one doesn't" {
+     damaged[8] = 0x3f; // the TTL, one less, as a router would leave it without fixing the checksum
+     try std.testing.expectError(error.BadChecksum, Header.parse(&damaged));
+ }
+diff --git src/netinfo.zig src/netinfo.zig
+--- src/netinfo.zig
++++ src/netinfo.zig
+@@ -3,7 +3,6 @@
+ const std = @import("std");
+ const ip = @import("net");
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buf: [1024]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buf);
+@@ -29,9 +28,7 @@ fn report(w: *std.Io.Writer, net: ip.Subnet) !void {
+     try w.print("broadcast  {f}\n", .{ip.dotted(net.broadcast())});
+     try w.print("hosts      {f} - {f} ({d})\n", .{ ip.dotted(net.firstHost()), ip.dotted(net.lastHost()), net.hostCount() });
+ }
+ 
+ test "the report for a home network address" {
+     var buf: [512]u8 = undefined;
+     var w: std.Io.Writer = .fixed(&buf);
+@@ -45,4 +42,3 @@ test "the report for a home network address" {
+         \\
+     , w.buffered());
+ }

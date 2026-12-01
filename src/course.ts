@@ -119,6 +119,7 @@ export const parts: Part[] = [
     title: 'Networking',
     summary: 'TCP connections, many clients at once with std.Io, HTTP by hand and with std.http, and WebSocket frames bit by bit.',
     competencies: [
+      'I can explain how a message crosses a network: layers, addresses, subnets and ports',
       'I can serve many clients at once over TCP',
       'I can read and write a binary protocol: byte order, bit fields and framing',
     ],
