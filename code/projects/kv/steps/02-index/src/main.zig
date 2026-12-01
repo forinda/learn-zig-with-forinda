@@ -1,0 +1,42 @@
+//! kv: a key-value database in one file, data.kv, in the folder you run it in.
+//!
+//!     kv set colour blue
+//!     kv get colour
+//!     kv del colour
+
+const std = @import("std");
+const Db = @import("db.zig").Db;
+
+const path = "data.kv";
+const usage = "usage: kv set <key> <value> | kv get <key> | kv del <key>\n";
+
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    var buffer: [1024]u8 = undefined;
+    var stdout: std.Io.File.Writer = .init(.stdout(), io, &buffer);
+    const out = &stdout.interface;
+    defer out.flush() catch {};
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (args.len < 3) return out.writeAll(usage);
+    var db: Db = try .open(io, init.gpa, std.Io.Dir.cwd(), path);
+    defer db.close();
+
+    // #region commands
+    if (args.len == 4 and std.mem.eql(u8, args[1], "set")) {
+        try db.put(args[2], args[3]);
+    } else if (args.len == 3 and std.mem.eql(u8, args[1], "del")) {
+        try db.delete(args[2]);
+    } else if (args.len == 3 and std.mem.eql(u8, args[1], "get")) {
+        const value = try db.get(init.gpa, args[2]) orelse return out.writeAll("(not found)\n");
+        defer init.gpa.free(value);
+        try out.print("{s}\n", .{value});
+    } else {
+        try out.writeAll(usage);
+    }
+    // #endregion commands
+}
+
+test {
+    _ = @import("db.zig");
+    _ = @import("log.zig");
+}
