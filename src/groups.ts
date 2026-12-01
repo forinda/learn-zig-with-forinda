@@ -39,6 +39,7 @@ const projects = [
   { title: 'A Redis-compatible server', icon: 'message' },
   { title: 'An interpreter', icon: 'code' },
   { title: 'Version control', icon: 'layers' },
+  { title: 'An emulator and a kernel', icon: 'terminal' },
 ] as const
 
 export const groups = {

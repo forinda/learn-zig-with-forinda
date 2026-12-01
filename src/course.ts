@@ -194,6 +194,17 @@ export const projects: Project[] = [
       'I can read and write a real tool\'s file formats',
     ],
   },
+  {
+    slug: 'emulator-and-kernel',
+    code: 'rv',
+    title: 'An emulator and a kernel',
+    summary: 'A RISC-V computer in Zig, then a kernel for it written in Zig: instructions, memory-mapped devices, traps, a timer and processes taking turns, checked on QEMU too.',
+    buildsOn: ['structure', 'file-io', 'build-system', 'socket-io'],
+    competencies: [
+      'I can build a computer in software, instruction by instruction',
+      'I can write code that runs with no operating system beneath it',
+    ],
+  },
 ]
 
 /** The parts and the projects: every group a lesson can belong to. */
