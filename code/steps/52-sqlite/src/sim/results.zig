@@ -44,15 +44,16 @@ pub fn add(db: *c.sqlite3, result: Result) !void {
     if (c.sqlite3_prepare_v2(db, sql, -1, &stmt, null) != c.SQLITE_OK) return error.Sql;
     defer _ = c.sqlite3_finalize(stmt); // every prepared statement is finalized, on every path
     _ = c.sqlite3_bind_int64(stmt, 1, result.race);
-    _ = c.sqlite3_bind_text(stmt, 2, result.course.ptr, @intCast(result.course.len), transient);
-    _ = c.sqlite3_bind_text(stmt, 3, result.rider.ptr, @intCast(result.rider.len), transient);
+    _ = c.sqlite3_bind_text(stmt, 2, result.course.ptr, @intCast(result.course.len), static);
+    _ = c.sqlite3_bind_text(stmt, 3, result.rider.ptr, @intCast(result.rider.len), static);
     _ = c.sqlite3_bind_int64(stmt, 4, result.time_s);
     if (c.sqlite3_step(stmt) != c.SQLITE_DONE) return error.Sql;
 }
 
-/// SQLite's SQLITE_TRANSIENT: "copy this text now, I may free it later". In C it's a cast of -1 to a function
-/// pointer, a macro translate-c can't carry over, so it's written out here.
-const transient: c.sqlite3_destructor_type = @ptrFromInt(std.math.maxInt(usize));
+/// SQLITE_STATIC (null): "this text stays put until the statement is done, don't copy it". True here: the statement
+/// is stepped and finalized before `add` returns, while `result`'s slices are still alive. (SQLITE_TRANSIENT, "copy
+/// it", is -1 cast to a function pointer: an address arm64 Zig refuses, as it isn't aligned.)
+const static: c.sqlite3_destructor_type = null;
 // #endregion add
 
 // #region count
