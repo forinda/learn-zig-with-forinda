@@ -1,0 +1,102 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -1,14 +1,34 @@
+ const std = @import("std");
+ 
+ pub fn build(b: *std.Build) void {
++    // Options: `zig build -Dname=value`. The standard two pick the system to build for and how to optimize.
+     const target = b.standardTargetOptions(.{});
+     const optimize = b.standardOptimizeOption(.{});
++    // One of the game's own: a season's seed, built into the program (`zig build run -Dseed=42`).
++    const seed = b.option(u64, "seed", "Race every season with this seed (default: a fresh one each time)");
++    const options = b.addOptions();
++    options.addOption(?u64, "seed", seed);
++
+     const mod = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize });
++    mod.addOptions("build_options", options); // the code reads them with @import("build_options")
+     const exe = b.addExecutable(.{ .name = "tour", .root_module = mod });
+     b.installArtifact(exe);
++
+     const run = b.addRunArtifact(exe);
+     run.addPassthruArgs();
+     b.step("run", "Run the game").dependOn(&run.step);
++
+     const tests = b.addTest(.{ .root_module = mod });
+     b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
++
++    // `zig build check`: compile the game and the tests, run nothing, install nothing. Quick, for an editor.
++    const check = b.step("check", "Check that everything compiles");
++    check.dependOn(&exe.step);
++    check.dependOn(&tests.step);
+ }
+diff --git src/course_format.zig src/course_format.zig
+--- src/course_format.zig
++++ src/course_format.zig
+@@ -11,7 +11,6 @@ const std = @import("std");
+ 
+ const editDistance = @import("text.zig").editDistance;
+ 
+ /// A place in a file: line and column, both counted from 1, the column in characters (not bytes).
+ pub const Position = struct { line: u32 = 1, column: u32 = 1 };
+ 
+@@ -23,9 +22,7 @@ pub const Token = struct {
+ 
+     pub const Kind = enum { word, number, string, percent, newline, end };
+ };
+ 
+ /// Cuts text into tokens, one `next()` at a time. A copy of a lexer is a bookmark: copy it, read ahead, and put the
+ /// copy back to undo the reading.
+ pub const Lexer = struct {
+@@ -109,9 +106,7 @@ pub const Lexer = struct {
+         } else if (c & 0b1100_0000 != 0b1000_0000) lexer.at.column += 1;
+     }
+ };
+ 
+ /// A course file, read: its name (if it gave one) and its road as the plain lines `parseCourse` reads.
+ pub const CourseFile = struct { name: ?[]const u8, text: []const u8 };
+ 
+@@ -220,9 +215,7 @@ const Reader = struct {
+         return reader.fail(unit, error.UnexpectedToken);
+     }
+ };
+ 
+ fn expectTokens(text: []const u8, kinds: []const Token.Kind) !void {
+     var lexer: Lexer = .init(text);
+     for (kinds) |kind| try std.testing.expectEqual(kind, (try lexer.next()).kind);
+@@ -308,4 +301,3 @@ test "a name is limited in characters, not bytes" {
+     _ = try readCourseFile(arena.allocator(), "name \"Côte de Reñé à Été ôôôôô\"\nflat 1 km", &problem);
+     try std.testing.expectError(error.NameTooLong, readCourseFile(arena.allocator(), "name \"Twenty-five characters!!!\"\nflat 1 km", &problem));
+ }
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,6 +1,7 @@
+ //! The game: asks its questions, plans the season, and races it. Everything else is in the other files.
+ 
+ const std = @import("std");
++const build_options = @import("build_options");
+ 
+ const ClimbProfile = @import("course.zig").ClimbProfile;
+ const CoursePlan = @import("course.zig").CoursePlan;
+@@ -232,12 +233,17 @@ pub fn main(init: std.process.Init) !void {
+         try err.flush();
+     };
+ 
+-    // A seed for the season's randomness: typed (to replay a season) or a fresh one. Printed either way.
+-    const seed_answer = askLine(in, out, "Seed? (Enter for a random one) ") catch |e| switch (e) {
+-        error.StreamTooLong => null,
+-        else => return e,
++    // A seed for the season's randomness: built in (`zig build run -Dseed=42`), typed (to replay a season) or a fresh
++    // one. Printed either way. `build_options.seed` is known while compiling: with no -Dseed, the `if` never asks.
++    const seed: u64 = if (build_options.seed) |built_in| built_in else blk: {
++        const seed_answer = askLine(in, out, "Seed? (Enter for a random one) ") catch |e| switch (e) {
++            error.StreamTooLong => null,
++            else => return e,
++        };
++        break :blk if (seed_answer) |typed| std.fmt.parseInt(u64, typed, 10) catch freshSeed(init.io) else freshSeed(init.io);
+     };
+-    const seed: u64 = if (seed_answer) |typed| std.fmt.parseInt(u64, typed, 10) catch freshSeed(init.io) else freshSeed(init.io);
+     try out.print("seed {d}\n", .{seed});
+ 
+     var race_no: usize = 0;

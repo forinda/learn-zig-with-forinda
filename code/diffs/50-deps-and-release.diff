@@ -1,0 +1,350 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -7,63 +7,98 @@ pub fn build(b: *std.Build) void {
+     const options = b.addOptions();
+     options.addOption(?u64, "seed", seed);
+ 
+-    // The rules: a module of their own, from src/sim/root.zig. Anything that imports "sim" gets them.
+-    const sim = b.createModule(.{ .root_source_file = b.path("src/sim/root.zig"), .target = target, .optimize = optimize });
+-
+-    // The game: the terminal side, importing the rules by name.
+-    const game = b.createModule(.{
+-        .root_source_file = b.path("src/main.zig"),
+-        .target = target,
+-        .optimize = optimize,
+-        .imports = &.{.{ .name = "sim", .module = sim }},
+-    });
+-    game.addOptions("build_options", options);
+-
+-    // The built-in courses, generated while building: a program of our own (built for this computer, whatever the
+-    // target) reads every course file and writes a Zig file, which the game imports as "builtin_courses".
++    // The built-in courses, generated while building by a program built for this computer (see step 49).
+     const gen = b.addExecutable(.{
+         .name = "gen_courses",
+         .root_module = b.createModule(.{ .root_source_file = b.path("tools/gen_courses.zig"), .target = b.graph.host }),
+     });
+     const run_gen = b.addRunArtifact(gen);
+     const generated = run_gen.addOutputFileArg("builtin_courses.zig");
+-    for (courseFiles(b)) |name| run_gen.addFileArg(b.path(b.fmt("courses/{s}", .{name}))); // each file is an input
+-    game.addAnonymousImport("builtin_courses", .{ .root_source_file = generated });
++    for (courseFiles(b)) |name| run_gen.addFileArg(b.path(b.fmt("courses/{s}", .{name})));
+ 
+-    // Two programs from one project, sharing the rules.
+-    const exe = b.addExecutable(.{ .name = "tour", .root_module = game });
+-    b.installArtifact(exe);
+-    const stats_mod = b.createModule(.{
+-        .root_source_file = b.path("src/stats.zig"),
+-        .target = target,
+-        .optimize = optimize,
+-        .imports = &.{.{ .name = "sim", .module = sim }},
+-    });
+-    const stats = b.addExecutable(.{ .name = "stats", .root_module = stats_mod });
+-    b.installArtifact(stats);
++    // A dependency, named in build.zig.zon: its build.zig runs with these options, and offers the "bars" module.
++    const bars = b.dependency("bars", .{ .target = target, .optimize = optimize }).module("bars");
+ 
+-    const run = b.addRunArtifact(exe);
++    const programs = addPrograms(b, target, optimize, options, generated, bars);
++    b.installArtifact(programs.tour);
++    b.installArtifact(programs.stats);
++
++    const run = b.addRunArtifact(programs.tour);
+     run.addPassthruArgs();
+     b.step("run", "Run the game").dependOn(&run.step);
+-    const run_stats = b.addRunArtifact(stats);
++    const run_stats = b.addRunArtifact(programs.stats);
+     run_stats.addPassthruArgs(); // zig build stats -- 500
+     b.step("stats", "Simulate many seasons and count the wins").dependOn(&run_stats.step);
+ 
+-    // Each module's tests are their own test program; `zig build test` runs all three.
++    // Every module's tests: the game's, the rules', the stats tool's, the generator's, and the package's.
+     const test_step = b.step("test", "Run the tests");
+     const check = b.step("check", "Check that everything compiles");
+-    for ([_]*std.Build.Module{ sim, game, stats_mod, gen.root_module }) |mod| {
++    for ([_]*std.Build.Module{ programs.sim, programs.tour.root_module, programs.stats.root_module, gen.root_module, bars }) |mod| {
+         const tests = b.addTest(.{ .root_module = mod });
+         test_step.dependOn(&b.addRunArtifact(tests).step);
+         check.dependOn(&tests.step);
+     }
+-    check.dependOn(&exe.step);
+-    check.dependOn(&stats.step);
++    check.dependOn(&programs.tour.step);
++    check.dependOn(&programs.stats.step);
++
++    // `zig build release`: the game for three systems, from whichever one you're on, each in zig-out/release/<name>.
++    const release = b.step("release", "Build the game for Linux, Windows and macOS");
++    const systems = [_]struct { name: []const u8, query: std.Target.Query }{
++        .{ .name = "x86_64-linux", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux } },
++        .{ .name = "x86_64-windows", .query = .{ .cpu_arch = .x86_64, .os_tag = .windows } },
++        .{ .name = "aarch64-macos", .query = .{ .cpu_arch = .aarch64, .os_tag = .macos } },
++    };
++    for (systems) |system| {
++        const for_system = b.resolveTargetQuery(system.query);
++        const release_bars = b.dependency("bars", .{ .target = for_system, .optimize = .ReleaseSafe }).module("bars");
++        const built = addPrograms(b, for_system, .ReleaseSafe, options, generated, release_bars);
++        const install = b.addInstallArtifact(built.tour, .{
++            .dest_dir = .{ .override = .{ .custom = b.fmt("release/{s}", .{system.name}) } },
++        });
++        release.dependOn(&install.step);
++    }
++}
++
++const Programs = struct { sim: *std.Build.Module, tour: *std.Build.Step.Compile, stats: *std.Build.Step.Compile };
++
++/// The rules module and the two programs, for one target and optimize mode: a function, so the release step can
++/// build the same thing for each system.
++fn addPrograms(
++    b: *std.Build,
++    target: std.Build.ResolvedTarget,
++    optimize: std.builtin.OptimizeMode,
++    options: *std.Build.Step.Options,
++    generated: std.Build.LazyPath,
++    bars: *std.Build.Module,
++) Programs {
++    const sim = b.createModule(.{ .root_source_file = b.path("src/sim/root.zig"), .target = target, .optimize = optimize });
++    const game = b.createModule(.{
++        .root_source_file = b.path("src/main.zig"),
++        .target = target,
++        .optimize = optimize,
++        .imports = &.{.{ .name = "sim", .module = sim }},
++    });
++    game.addOptions("build_options", options);
++    game.addAnonymousImport("builtin_courses", .{ .root_source_file = generated });
++    const stats = b.createModule(.{
++        .root_source_file = b.path("src/stats.zig"),
++        .target = target,
++        .optimize = optimize,
++        .imports = &.{ .{ .name = "sim", .module = sim }, .{ .name = "bars", .module = bars } },
++    });
++    return .{
++        .sim = sim,
++        .tour = b.addExecutable(.{ .name = "tour", .root_module = game }),
++        .stats = b.addExecutable(.{ .name = "stats", .root_module = stats }),
++    };
+ }
+ 
+ /// The names of the .txt files in the courses folder, sorted. Zig caches what build() decided, so it's told that the
+ /// decision depends on the folder: a course file added, removed or renamed runs build() again.
+ fn courseFiles(b: *std.Build) []const []const u8 {
+@@ -82,4 +117,3 @@ fn courseFiles(b: *std.Build) []const []const u8 {
+     }.lessThan);
+     return names.items;
+ }
+diff --git build.zig.zon build.zig.zon
+--- build.zig.zon
++++ build.zig.zon
+@@ -2,6 +2,13 @@
+     .name = .tour,
+     .version = "0.1.0",
+     .minimum_zig_version = "0.17.0",
+-    .paths = .{ "build.zig", "build.zig.zon", "src", "courses", "tools" },
++    .paths = .{ "build.zig", "build.zig.zon", "src", "courses", "tools", "packages" },
++    // Packages this one uses. A path is a folder next to the project; a downloaded one has a .url and a .hash
++    // instead (`zig fetch --save <url>` adds both).
++    .dependencies = .{
++        .bars = .{ .path = "packages/bars" },
++    },
+     .fingerprint = 0x6ad1f969430a8a84,
+ }
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -5,10 +5,8 @@ const build_options = @import("build_options");
+ const builtin_courses = @import("builtin_courses"); // generated while building, from the courses folder
+ const courseFromFile = @import("sim").course_files.courseFromFile;
+ 
+ /// The help text: a file next to this one, built into the program. Edit help.txt, rebuild, and it's in.
+ const help = @embedFile("help.txt");
+ 
+ const ClimbProfile = @import("sim").course.ClimbProfile;
+ const CoursePlan = @import("sim").course.CoursePlan;
+@@ -74,13 +72,11 @@ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len > 1 and std.mem.eql(u8, args[1], "--help")) {
+         try out.writeAll(help);
+         return out.flush();
+     }
+ 
+     // What the player types comes in through a reader, with its own buffer: one answer at a time.
+     var in_buffer: [64]u8 = undefined;
+@@ -339,7 +335,6 @@ fn freshSeed(io: std.Io) u64 {
+     return std.mem.readInt(u64, &bytes, .little);
+ }
+ 
+ /// The courses built into the game: the generated list of course files, each read like a file from the folder.
+ fn builtInCourses(arena: std.mem.Allocator, notes: *std.Io.Writer) ![]CoursePlan {
+     var plans: std.ArrayList(CoursePlan) = .empty;
+@@ -348,7 +343,6 @@ fn builtInCourses(arena: std.mem.Allocator, notes: *std.Io.Writer) ![]CoursePlan
+     }
+     return plans.items;
+ }
+ 
+ /// A course found by name: which one, and how many edits away the name was (0: exactly).
+ const CoursePick = struct { index: usize, distance: usize };
+diff --git src/sim/course_files.zig src/sim/course_files.zig
+--- src/sim/course_files.zig
++++ src/sim/course_files.zig
+@@ -21,7 +21,6 @@ pub fn loadCourses(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, notes:
+     return found.items;
+ }
+ 
+ /// A course file's text as a course: named by the file unless it names itself. `null`, with a note saying where the
+ /// problem is, if it can't be read. The same for a file in a folder and a course built into the program.
+ pub fn courseFromFile(arena: std.mem.Allocator, file_name: []const u8, text: []const u8, notes: *std.Io.Writer) !?CoursePlan {
+@@ -34,7 +33,6 @@ pub fn courseFromFile(arena: std.mem.Allocator, file_name: []const u8, text: []c
+     };
+     return .{ .name = file.name orelse try courseName(arena, file_name), .text = file.text };
+ }
+ 
+ fn byName(_: void, a: CoursePlan, b: CoursePlan) bool {
+     return std.mem.lessThan(u8, a.name, b.name);
+diff --git src/stats.zig src/stats.zig
+--- src/stats.zig
++++ src/stats.zig
+@@ -3,6 +3,7 @@
+ 
+ const std = @import("std");
+ const simulate = @import("sim").sim.simulate;
++const bar = @import("bars").bar; // from the bars package
+ 
+ /// How `races` races went: wins per rider (A to H), and punctures.
+ const Tally = struct { races: u32, wins: [8]u32 = @splat(0), punctures: u32 = 0 };
+@@ -29,7 +30,12 @@ pub fn main(init: std.process.Init) !void {
+     } else 200;
+     const tally = countWins(races);
+     try out.print("{d} races, {d} punctures\n", .{ tally.races, tally.punctures });
+-    for (tally.wins, 0..) |wins, i| try out.print("  {c}  {d:>4}\n", .{ @as(u8, @intCast('A' + i)), wins });
++    const most = std.mem.max(u32, &tally.wins);
++    for (tally.wins, 0..) |wins, i| {
++        try out.print("  {c}  {d:>4}  ", .{ @as(u8, @intCast('A' + i)), wins });
++        try bar(out, wins, most, 40);
++        try out.writeAll("\n");
++    }
+     try out.flush();
+ }
+ 
+diff --git tools/gen_courses.zig tools/gen_courses.zig
+--- tools/gen_courses.zig
++++ tools/gen_courses.zig
+@@ -5,7 +5,6 @@
+ 
+ const std = @import("std");
+ 
+ const CourseFile = struct { name: []const u8, text: []const u8 };
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -30,9 +29,7 @@ fn writeList(w: *std.Io.Writer, files: []const CourseFile) !void {
+     }
+     try w.writeAll("};\n");
+ }
+ 
+ test "course files become a Zig list, their text escaped" {
+     var buf: [256]u8 = undefined;
+     var w: std.Io.Writer = .fixed(&buf);
+@@ -45,4 +42,3 @@ test "course files become a Zig list, their text escaped" {
+         \\
+     , w.buffered());
+ }
+diff --git packages/bars/.zig-cache/c/dbdf495043523f9e4eaeb20528e850f8 packages/bars/.zig-cache/c/dbdf495043523f9e4eaeb20528e850f8
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/c/dbdf495043523f9e4eaeb20528e850f8 differ
+diff --git packages/bars/.zig-cache/h/2075580650620652838e38f46edd1dc4 packages/bars/.zig-cache/h/2075580650620652838e38f46edd1dc4
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/h/2075580650620652838e38f46edd1dc4 differ
+diff --git packages/bars/.zig-cache/h/736d1ee5c965b5b10f97afa34ca2df85 packages/bars/.zig-cache/h/736d1ee5c965b5b10f97afa34ca2df85
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/h/736d1ee5c965b5b10f97afa34ca2df85 differ
+diff --git packages/bars/.zig-cache/h/ac0a536e20872a3d7fdacb0ff4f171d5 packages/bars/.zig-cache/h/ac0a536e20872a3d7fdacb0ff4f171d5
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/h/ac0a536e20872a3d7fdacb0ff4f171d5 differ
+diff --git packages/bars/.zig-cache/h/dcc6b940ecda74f339d91ce9d120ffcd packages/bars/.zig-cache/h/dcc6b940ecda74f339d91ce9d120ffcd
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/h/dcc6b940ecda74f339d91ce9d120ffcd differ
+diff --git packages/bars/.zig-cache/h/timestamp packages/bars/.zig-cache/h/timestamp
+new file mode 100644
+diff --git packages/bars/.zig-cache/o/169feb136fa564506bac17a75e1baa8a/test packages/bars/.zig-cache/o/169feb136fa564506bac17a75e1baa8a/test
+new file mode 100755
+Binary files /dev/null and packages/bars/.zig-cache/o/169feb136fa564506bac17a75e1baa8a/test differ
+diff --git packages/bars/.zig-cache/o/b51fd80c166c3e6d659e5244eccd28ba/configurer packages/bars/.zig-cache/o/b51fd80c166c3e6d659e5244eccd28ba/configurer
+new file mode 100755
+Binary files /dev/null and packages/bars/.zig-cache/o/b51fd80c166c3e6d659e5244eccd28ba/configurer differ
+diff --git packages/bars/.zig-cache/o/ce72526ee7fc0580e3a089da327c554a/dependencies.zig packages/bars/.zig-cache/o/ce72526ee7fc0580e3a089da327c554a/dependencies.zig
+new file mode 100644
+--- /dev/null
++++ packages/bars/.zig-cache/o/ce72526ee7fc0580e3a089da327c554a/dependencies.zig
+@@ -0,0 +1,2 @@
++pub const packages = struct {};
++pub const root_deps: []const struct { []const u8, []const u8 } = &.{};
+diff --git packages/bars/.zig-cache/z/1e230ae298b5e896c601e447f27332da packages/bars/.zig-cache/z/1e230ae298b5e896c601e447f27332da
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/z/1e230ae298b5e896c601e447f27332da differ
+diff --git packages/bars/.zig-cache/z/cffaa550289fc587849eb53eb342cc94 packages/bars/.zig-cache/z/cffaa550289fc587849eb53eb342cc94
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/z/cffaa550289fc587849eb53eb342cc94 differ
+diff --git packages/bars/.zig-cache/z/edb7adbae6ab7ec10a6b3fe1ac69d9fc packages/bars/.zig-cache/z/edb7adbae6ab7ec10a6b3fe1ac69d9fc
+new file mode 100644
+Binary files /dev/null and packages/bars/.zig-cache/z/edb7adbae6ab7ec10a6b3fe1ac69d9fc differ
+diff --git packages/bars/build.zig packages/bars/build.zig
+new file mode 100644
+--- /dev/null
++++ packages/bars/build.zig
+@@ -0,0 +1,10 @@
++const std = @import("std");
++
++// A package's build.zig says what it offers. This one offers one module, "bars", and its tests.
++pub fn build(b: *std.Build) void {
++    const target = b.standardTargetOptions(.{});
++    const optimize = b.standardOptimizeOption(.{});
++    const bars = b.addModule("bars", .{ .root_source_file = b.path("src/bars.zig"), .target = target, .optimize = optimize });
++    const tests = b.addTest(.{ .root_module = bars });
++    b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
++}
+diff --git packages/bars/build.zig.zon packages/bars/build.zig.zon
+new file mode 100644
+--- /dev/null
++++ packages/bars/build.zig.zon
+@@ -0,0 +1,7 @@
++.{
++    .name = .bars,
++    .version = "0.1.0",
++    .minimum_zig_version = "0.17.0",
++    .paths = .{ "build.zig", "build.zig.zon", "src" },
++    .fingerprint = 0x2d7b7a71939f4926,
++}
+diff --git packages/bars/src/bars.zig packages/bars/src/bars.zig
+new file mode 100644
+--- /dev/null
++++ packages/bars/src/bars.zig
+@@ -0,0 +1,32 @@
++//! Text bar charts: a row of `#` as long as a value, scaled to fit a width.
++
++const std = @import("std");
++
++/// A bar for `value`, out of `max`: `width` characters when `value` is `max`, rounded down.
++pub fn bar(w: *std.Io.Writer, value: u32, max: u32, width: u32) !void {
++    if (max == 0) return;
++    const length = @as(u64, value) * width / max; // u64: value * width can overflow a u32
++    try w.splatByteAll('#', length);
++}
++
++test "the biggest value fills the width, the others are scaled to it" {
++    var buf: [64]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try bar(&w, 50, 100, 10);
++    try std.testing.expectEqualStrings("#####", w.buffered());
++    w.end = 0;
++    try bar(&w, 100, 100, 10);
++    try std.testing.expectEqualStrings("##########", w.buffered());
++}
++
++test "a value of zero, or a maximum of zero, draws nothing" {
++    var buf: [8]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try bar(&w, 0, 100, 10);
++    try bar(&w, 5, 0, 10);
++    try std.testing.expectEqualStrings("", w.buffered());
++}

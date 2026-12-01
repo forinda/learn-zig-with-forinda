@@ -1,0 +1,379 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -1,34 +1,57 @@
+ const std = @import("std");
+ 
+ pub fn build(b: *std.Build) void {
+-    // Options: `zig build -Dname=value`. The standard two pick the system to build for and how to optimize.
+     const target = b.standardTargetOptions(.{});
+     const optimize = b.standardOptimizeOption(.{});
+-    // One of the game's own: a season's seed, built into the program (`zig build run -Dseed=42`).
+     const seed = b.option(u64, "seed", "Race every season with this seed (default: a fresh one each time)");
+     const options = b.addOptions();
+     options.addOption(?u64, "seed", seed);
+ 
+-    const mod = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize });
+-    mod.addOptions("build_options", options); // the code reads them with @import("build_options")
+-    const exe = b.addExecutable(.{ .name = "tour", .root_module = mod });
++    // The rules: a module of their own, from src/sim/root.zig. Anything that imports "sim" gets them.
++    const sim = b.createModule(.{ .root_source_file = b.path("src/sim/root.zig"), .target = target, .optimize = optimize });
++
++    // The game: the terminal side, importing the rules by name.
++    const game = b.createModule(.{
++        .root_source_file = b.path("src/main.zig"),
++        .target = target,
++        .optimize = optimize,
++        .imports = &.{.{ .name = "sim", .module = sim }},
++    });
++    game.addOptions("build_options", options);
++
++    // Two programs from one project, sharing the rules.
++    const exe = b.addExecutable(.{ .name = "tour", .root_module = game });
+     b.installArtifact(exe);
++    const stats_mod = b.createModule(.{
++        .root_source_file = b.path("src/stats.zig"),
++        .target = target,
++        .optimize = optimize,
++        .imports = &.{.{ .name = "sim", .module = sim }},
++    });
++    const stats = b.addExecutable(.{ .name = "stats", .root_module = stats_mod });
++    b.installArtifact(stats);
+ 
+     const run = b.addRunArtifact(exe);
+     run.addPassthruArgs();
+     b.step("run", "Run the game").dependOn(&run.step);
++    const run_stats = b.addRunArtifact(stats);
++    run_stats.addPassthruArgs(); // zig build stats -- 500
++    b.step("stats", "Simulate many seasons and count the wins").dependOn(&run_stats.step);
+ 
+-    const tests = b.addTest(.{ .root_module = mod });
+-    b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+-
+-    // `zig build check`: compile the game and the tests, run nothing, install nothing. Quick, for an editor.
++    // Each module's tests are their own test program; `zig build test` runs all three.
++    const test_step = b.step("test", "Run the tests");
+     const check = b.step("check", "Check that everything compiles");
++    for ([_]*std.Build.Module{ sim, game, stats_mod }) |mod| {
++        const tests = b.addTest(.{ .root_module = mod });
++        test_step.dependOn(&b.addRunArtifact(tests).step);
++        check.dependOn(&tests.step);
++    }
+     check.dependOn(&exe.step);
+-    check.dependOn(&tests.step);
++    check.dependOn(&stats.step);
+ }
+diff --git src/input.zig src/input.zig
+--- src/input.zig
++++ src/input.zig
+@@ -2,10 +2,10 @@
+ 
+ const std = @import("std");
+ 
+-const Trie = @import("text.zig").Trie;
+-const freeField = @import("field.zig").freeField;
+-const loadField = @import("field.zig").loadField;
+-const roster_text = @import("field.zig").roster_text;
++const Trie = @import("sim").text.Trie;
++const freeField = @import("sim").field.freeField;
++const loadField = @import("sim").field.loadField;
++const roster_text = @import("sim").field.roster_text;
+ 
+ /// Prints `question`, then reads one line of the answer, without the spaces or `\r` around it.
+ /// `null` when there's nothing more to read (the input ended); `error.StreamTooLong` when the line
+diff --git src/loop.zig src/loop.zig
+--- src/loop.zig
++++ src/loop.zig
+@@ -2,8 +2,8 @@
+ 
+ const std = @import("std");
+ 
+-const Race = @import("race.zig").Race;
+-const Rider = @import("race.zig").Rider;
++const Race = @import("sim").race.Race;
++const Rider = @import("sim").race.Rider;
+ 
+ /// Turns real time into race steps. The race always moves in steps of the same size (one race second), however
+ /// often frames are drawn: so it plays out the same on a fast machine and a slow one.
+@@ -65,7 +65,7 @@ test "the race ends the same however fast frames are drawn" {
+         var field: [8]Rider = undefined;
+         var race = Race.init(&field, .{ .name = "Test", .distance_m = 2000 }, &.{ 10, 11, 9 }, &.{});
+         var clock: RaceClock = .{ .speed = 20 };
+-        var events: [16]@import("race.zig").Event = undefined;
++        var events: [16]@import("sim").race.Event = undefined;
+         while (!race.done()) {
+             for (0..clock.advance(1 / frames_per_s)) |_| {
+                 if (race.done()) break;
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -3,38 +3,38 @@
+ const std = @import("std");
+ const build_options = @import("build_options");
+ 
+-const ClimbProfile = @import("course.zig").ClimbProfile;
+-const CoursePlan = @import("course.zig").CoursePlan;
+-const loadCourses = @import("course_files.zig").loadCourses;
+-const save = @import("save.zig");
+-const best_times = @import("best.zig");
+-const Terrain = @import("course.zig").Terrain;
+-const compile_pass_text = @import("course.zig").compile_pass_text;
+-const course_name = @import("course.zig").course_name;
+-const distance_km = @import("course.zig").distance_km;
+-const linker_loop_text = @import("course.zig").linker_loop_text;
+-const parseCourse = @import("course.zig").parseCourse;
+-const speedFor = @import("course.zig").speedFor;
+-const CourseMap = @import("map.zig").CourseMap;
+-const fewestRoads = @import("map.zig").fewestRoads;
+-const map_roads = @import("map.zig").map_roads;
+-const printRoute = @import("map.zig").printRoute;
+-const routeCourseText = @import("map.zig").routeCourseText;
+-const shortestRoute = @import("map.zig").shortestRoute;
+-const Event = @import("race.zig").Event;
+-const Race = @import("race.zig").Race;
+-const Rider = @import("race.zig").Rider;
+-const planMarks = @import("race.zig").planMarks;
+-const printResults = @import("race.zig").printResults;
+-const printTime = @import("race.zig").printTime;
+-const riderName = @import("race.zig").riderName;
+-const riders = @import("race.zig").riders;
+-const Feed = @import("text.zig").Feed;
+-const FeedLine = @import("text.zig").FeedLine;
+-const Horspool = @import("text.zig").Horspool;
+-const editDistance = @import("text.zig").editDistance;
+-const feed_size = @import("text.zig").feed_size;
+-const wrap = @import("text.zig").wrap;
++const ClimbProfile = @import("sim").course.ClimbProfile;
++const CoursePlan = @import("sim").course.CoursePlan;
++const loadCourses = @import("sim").course_files.loadCourses;
++const save = @import("sim").save;
++const best_times = @import("sim").best;
++const Terrain = @import("sim").course.Terrain;
++const compile_pass_text = @import("sim").course.compile_pass_text;
++const course_name = @import("sim").course.course_name;
++const distance_km = @import("sim").course.distance_km;
++const linker_loop_text = @import("sim").course.linker_loop_text;
++const parseCourse = @import("sim").course.parseCourse;
++const speedFor = @import("sim").course.speedFor;
++const CourseMap = @import("sim").map.CourseMap;
++const fewestRoads = @import("sim").map.fewestRoads;
++const map_roads = @import("sim").map.map_roads;
++const printRoute = @import("sim").map.printRoute;
++const routeCourseText = @import("sim").map.routeCourseText;
++const shortestRoute = @import("sim").map.shortestRoute;
++const Event = @import("sim").race.Event;
++const Race = @import("sim").race.Race;
++const Rider = @import("sim").race.Rider;
++const planMarks = @import("sim").race.planMarks;
++const printResults = @import("sim").race.printResults;
++const printTime = @import("sim").race.printTime;
++const riderName = @import("sim").race.riderName;
++const riders = @import("sim").race.riders;
++const Feed = @import("sim").text.Feed;
++const FeedLine = @import("sim").text.FeedLine;
++const Horspool = @import("sim").text.Horspool;
++const editDistance = @import("sim").text.editDistance;
++const feed_size = @import("sim").text.feed_size;
++const wrap = @import("sim").text.wrap;
+ const askLine = @import("input.zig").askLine;
+ const askLineAlloc = @import("input.zig").askLineAlloc;
+ const pickRider = @import("input.zig").pickRider;
+@@ -45,32 +45,21 @@ const Screen = @import("screen.zig").Screen;
+ const terminal = @import("terminal.zig");
+ const keyboard = @import("keys.zig");
+ const RaceClock = @import("loop.zig").RaceClock;
+-const loadField = @import("field.zig").loadField;
+-const roster_text = @import("field.zig").roster_text;
+-const parseUnlocks = @import("season.zig").parseUnlocks;
+-const Unlock = @import("season.zig").Unlock;
+-const seasonOrder = @import("season.zig").seasonOrder;
+-const unlocks_text = @import("season.zig").unlocks_text;
+-
+-// Every file's tests run with `zig build test`: the test root is main.zig, so it names the others here.
++const loadField = @import("sim").field.loadField;
++const roster_text = @import("sim").field.roster_text;
++const parseUnlocks = @import("sim").season.parseUnlocks;
++const Unlock = @import("sim").season.Unlock;
++const seasonOrder = @import("sim").season.seasonOrder;
++const unlocks_text = @import("sim").season.unlocks_text;
++
++// The game's files' tests run with `zig build test`, along with the sim module's (build.zig runs both).
+ test {
+-    _ = @import("race.zig");
+-    _ = @import("course.zig");
+-    _ = @import("field.zig");
+     _ = @import("road.zig");
+-    _ = @import("text.zig");
+     _ = @import("input.zig");
+-    _ = @import("map.zig");
+-    _ = @import("season.zig");
+     _ = @import("screen.zig");
+     _ = @import("terminal.zig");
+     _ = @import("keys.zig");
+     _ = @import("loop.zig");
+-    _ = @import("sim.zig");
+-    _ = @import("course_files.zig");
+-    _ = @import("save.zig");
+-    _ = @import("best.zig");
+-    _ = @import("course_format.zig");
+ }
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -233,7 +222,6 @@ pub fn main(init: std.process.Init) !void {
+         try err.flush();
+     };
+ 
+     // A seed for the season's randomness: built in (`zig build run -Dseed=42`), typed (to replay a season) or a fresh
+     // one. Printed either way. `build_options.seed` is known while compiling: with no -Dseed, the `if` never asks.
+     const seed: u64 = if (build_options.seed) |built_in| built_in else blk: {
+@@ -243,7 +231,6 @@ pub fn main(init: std.process.Init) !void {
+         };
+         break :blk if (seed_answer) |typed| std.fmt.parseInt(u64, typed, 10) catch freshSeed(init.io) else freshSeed(init.io);
+     };
+     try out.print("seed {d}\n", .{seed});
+ 
+     var race_no: usize = 0;
+diff --git src/road.zig src/road.zig
+--- src/road.zig
++++ src/road.zig
+@@ -2,9 +2,9 @@
+ 
+ const std = @import("std");
+ 
+-const Rider = @import("race.zig").Rider;
+-const leaderOf = @import("race.zig").leaderOf;
+-const ridersAt = @import("race.zig").ridersAt;
++const Rider = @import("sim").race.Rider;
++const leaderOf = @import("sim").race.leaderOf;
++const ridersAt = @import("sim").race.ridersAt;
+ const Screen = @import("screen.zig").Screen;
+ 
+ /// Draws the road into `buf`: dashes, with each rider's letter where it is along the course. Returns the line.
+diff --git src/best.zig src/sim/best.zig
+similarity index 100%
+rename from src/best.zig
+rename to src/sim/best.zig
+diff --git src/course.zig src/sim/course.zig
+similarity index 100%
+rename from src/course.zig
+rename to src/sim/course.zig
+diff --git src/course_files.zig src/sim/course_files.zig
+similarity index 100%
+rename from src/course_files.zig
+rename to src/sim/course_files.zig
+diff --git src/course_format.zig src/sim/course_format.zig
+similarity index 100%
+rename from src/course_format.zig
+rename to src/sim/course_format.zig
+diff --git src/field.zig src/sim/field.zig
+similarity index 100%
+rename from src/field.zig
+rename to src/sim/field.zig
+diff --git src/map.zig src/sim/map.zig
+similarity index 100%
+rename from src/map.zig
+rename to src/sim/map.zig
+diff --git src/race.zig src/sim/race.zig
+similarity index 100%
+rename from src/race.zig
+rename to src/sim/race.zig
+diff --git src/sim/root.zig src/sim/root.zig
+new file mode 100644
+--- /dev/null
++++ src/sim/root.zig
+@@ -0,0 +1,28 @@
++//! The game's rules, with no terminal in sight: courses, riders, races, seasons, and the files they're kept in.
++//! A module of its own, so more than one program can use it (the game, and the stats tool).
++
++pub const course = @import("course.zig");
++pub const race = @import("race.zig");
++pub const field = @import("field.zig");
++pub const map = @import("map.zig");
++pub const season = @import("season.zig");
++pub const text = @import("text.zig");
++pub const sim = @import("sim.zig");
++pub const course_files = @import("course_files.zig");
++pub const course_format = @import("course_format.zig");
++pub const save = @import("save.zig");
++pub const best = @import("best.zig");
++
++test {
++    _ = course;
++    _ = race;
++    _ = field;
++    _ = map;
++    _ = season;
++    _ = text;
++    _ = sim;
++    _ = course_files;
++    _ = course_format;
++    _ = save;
++    _ = best;
++}
+diff --git src/save.zig src/sim/save.zig
+similarity index 100%
+rename from src/save.zig
+rename to src/sim/save.zig
+diff --git src/season.zig src/sim/season.zig
+similarity index 100%
+rename from src/season.zig
+rename to src/sim/season.zig
+diff --git src/sim.zig src/sim/sim.zig
+similarity index 100%
+rename from src/sim.zig
+rename to src/sim/sim.zig
+diff --git src/text.zig src/sim/text.zig
+similarity index 100%
+rename from src/text.zig
+rename to src/sim/text.zig
+diff --git src/stats.zig src/stats.zig
+new file mode 100644
+--- /dev/null
++++ src/stats.zig
+@@ -0,0 +1,52 @@
++//! A second program: many races, simulated with no screen, and how often each rider won.
++//! `zig build stats -- 500` for 500 races (200 if you don't say).
++
++const std = @import("std");
++const simulate = @import("sim").sim.simulate;
++
++/// How `races` races went: wins per rider (A to H), and punctures.
++const Tally = struct { races: u32, wins: [8]u32 = @splat(0), punctures: u32 = 0 };
++
++/// Races 0 to `races` - 1, each its own seed.
++fn countWins(races: u32) Tally {
++    var tally: Tally = .{ .races = races };
++    for (0..races) |seed| {
++        const result = simulate(seed);
++        if (result.winner) |w| tally.wins[w - 'A'] += 1;
++        tally.punctures += result.punctures;
++    }
++    return tally;
++}
++
++pub fn main(init: std.process.Init) !void {
++    var buffer: [1024]u8 = undefined;
++    var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
++    const out = &stdout.interface;
++    const args = try init.minimal.args.toSlice(init.arena.allocator());
++    const races = if (args.len > 1) std.fmt.parseInt(u32, args[1], 10) catch {
++        try out.print("usage: stats [races]\n", .{});
++        return out.flush();
++    } else 200;
++    const tally = countWins(races);
++    try out.print("{d} races, {d} punctures\n", .{ tally.races, tally.punctures });
++    for (tally.wins, 0..) |wins, i| try out.print("  {c}  {d:>4}\n", .{ @as(u8, @intCast('A' + i)), wins });
++    try out.flush();
++}
++
++test "every race is counted once, and every race has a winner" {
++    const tally = countWins(50);
++    var total: u32 = 0;
++    for (tally.wins) |w| total += w;
++    try std.testing.expectEqual(@as(u32, 50), total);
++    try std.testing.expectEqual(@as(u32, 50), tally.races);
++}
++
++test "the same races, the same counts" {
++    try std.testing.expectEqualDeep(countWins(30), countWins(30));
++}
