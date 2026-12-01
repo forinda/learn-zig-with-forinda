@@ -36,8 +36,8 @@ fn receiveHead(io: std.Io, http: *std.http.Server, idle: std.Io.Duration) !std.h
     var buf: [2]Race = undefined;
     var race: std.Io.Select(Race) = .init(io, &buf);
     defer while (race.cancel()) |_| {};
-    race.async(.head, std.http.Server.receiveHead, .{http});
-    race.async(.timeout, std.Io.sleep, .{ io, idle, .awake });
+    try race.concurrent(.head, std.http.Server.receiveHead, .{http});
+    try race.concurrent(.timeout, std.Io.sleep, .{ io, idle, .awake });
     return switch (try race.await()) {
         .head => |head| head,
         .timeout => error.Idle,

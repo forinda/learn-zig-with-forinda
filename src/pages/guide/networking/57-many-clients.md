@@ -87,8 +87,8 @@ const Race = union(enum) {
 var buf: [2]Race = undefined;
 var race: std.Io.Select(Race) = .init(io, &buf);
 defer while (race.cancel()) |_| {}; // cancel whichever is still running, and wait for it to finish
-race.async(.line, std.Io.Reader.takeDelimiter, .{ in, '\n' });
-race.async(.timeout, std.Io.sleep, .{ io, idle, .awake });
+try race.concurrent(.line, std.Io.Reader.takeDelimiter, .{ in, '\n' });
+try race.concurrent(.timeout, std.Io.sleep, .{ io, idle, .awake });
 return switch (try race.await()) {
     .line => |line| line,
     .timeout => error.Idle,
@@ -104,6 +104,26 @@ bye: idle for too long
 ```
 
 The same pattern turns any wait into one with a time limit, and the Socket.IO server uses it for its heartbeat.
+
+### async or concurrent?
+
+`std.Io` has two ways to start a task, and the difference broke this very code on the course's own test machines:
+
+| Call | Promises | When it can't get a thread |
+|---|---|---|
+| `io.async`, `select.async` | the function will run, maybe at the same time | runs it **right there**, before returning |
+| `io.concurrent`, `select.concurrent` | the function runs **at the same time** as you | returns `error.ConcurrencyUnavailable` |
+
+`async` is for work that's fine either way: computing two things you'll wait for anyway. With `Io.Threaded`, at most
+one task per CPU core (less one) runs that way; past that, `async` simply calls the function. The first version of
+this page used `select.async` for the race. On a laptop with 12 cores it always got threads, and every test passed.
+On a CI machine with a few cores, a couple of connected clients used them up, and the next `async(.line, ...)` ran the read
+right there: it waited for a line that a silent client never sends, the timeout racer never started, and the tests
+hung or failed. Running the tests with `taskset -c 0-2` (three cores) showed it on the laptop too.
+
+A race only works if both racers really run at once, so it needs `concurrent`. The rule: **use `concurrent` when
+correctness depends on the other task running at the same time** (a timeout, a reader and a writer, a server's
+clients); `async` when it only makes things faster.
 
 ## Shared state needs a lock
 

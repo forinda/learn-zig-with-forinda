@@ -129,8 +129,8 @@ fn nextLine(io: std.Io, in: *std.Io.Reader, idle: std.Io.Duration) !?[]u8 {
     var buf: [2]Race = undefined;
     var race: std.Io.Select(Race) = .init(io, &buf);
     defer while (race.cancel()) |_| {}; // cancel whichever is still running, and wait for it to finish
-    race.async(.line, std.Io.Reader.takeDelimiter, .{ in, '\n' });
-    race.async(.timeout, std.Io.sleep, .{ io, idle, .awake });
+    try race.concurrent(.line, std.Io.Reader.takeDelimiter, .{ in, '\n' });
+    try race.concurrent(.timeout, std.Io.sleep, .{ io, idle, .awake });
     return switch (try race.await()) {
         .line => |line| line,
         .timeout => error.Idle,

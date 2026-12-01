@@ -44,6 +44,15 @@ Cancellation is an error like any other, so cleanup is `defer` like any other.
 Hold a lock for the shared work only.
 :::
 
+::: quiz Why does the idle-timeout race use select.concurrent and not select.async?
+- [ ] concurrent is faster
+- [x] async may run the function right there when no thread is free: the read would block, and the timeout would never start
+- [ ] async can't be cancelled
+- [ ] Select only has concurrent
+
+On a machine with few cores the async version hung; `concurrent` either really runs at once or says it can't.
+:::
+
 ## Predict
 
 The test server is started with an idle time of 200 ms. A client connects, reads the greeting, and sends nothing.
