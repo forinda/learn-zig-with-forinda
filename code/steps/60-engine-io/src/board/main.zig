@@ -340,8 +340,16 @@ const TestSocket = struct {
         if (!std.mem.startsWith(u8, status, "HTTP/1.1 101")) return error.NotUpgraded;
         while ((try s.r.interface.takeDelimiter('\n')).?.len > 1) {} // the rest of the head, to the "\r" line
     }
-    /// The next frame's text, or error.Closed for a close frame (or the connection ending).
+    /// The next frame's text, pings answered and skipped: a slow machine may see the heartbeat's ping first.
     fn next(s: *TestSocket, buf: []u8) ![]const u8 {
+        while (true) {
+            const text = try s.nextRaw(buf);
+            if (!std.mem.eql(u8, text, "2")) return text;
+            try s.send("3");
+        }
+    }
+    /// The next frame's text, whatever it is, or error.Closed for a close frame (or the connection ending).
+    fn nextRaw(s: *TestSocket, buf: []u8) ![]const u8 {
         const in = &s.r.interface;
         const b0 = in.takeByte() catch return error.Closed;
         const len: usize = switch (try in.takeByte()) {
@@ -384,11 +392,11 @@ test "Engine.IO: pings answered keep the connection; unanswered, it's closed" {
     var buf: [512]u8 = undefined;
     _ = try s.next(&buf); // the open packet
     for (0..3) |_| {
-        try std.testing.expectEqualStrings("2", try s.next(&buf)); // ping
+        try std.testing.expectEqualStrings("2", try s.nextRaw(&buf)); // ping
         try s.send("3"); // pong
     }
-    try std.testing.expectEqualStrings("2", try s.next(&buf)); // a ping we don't answer...
-    try std.testing.expectError(error.Closed, s.next(&buf)); // ...and the server gives up on us
+    try std.testing.expectEqualStrings("2", try s.nextRaw(&buf)); // a ping we don't answer...
+    try std.testing.expectError(error.Closed, s.nextRaw(&buf)); // ...and the server gives up on us
 }
 
 test "Engine.IO: only version 4 over WebSocket" {
