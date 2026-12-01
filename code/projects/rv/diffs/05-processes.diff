@@ -1,0 +1,31 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -63,21 +63,19 @@ test "a program Zig compiled for RISC-V runs, and prints through the serial port
+ 
+-test "the timer takes the CPU back from a program that never gives it up" {
++test "two processes take turns on the timer, and the kernel stops when both have exited" {
+     const ram = try std.testing.allocator.alloc(u8, 1 << 20);
+     defer std.testing.allocator.free(ram);
+     var console: std.Io.Writer.Allocating = .init(std.testing.allocator);
+     defer console.deinit();
+     _ = try run(ram, &console.writer, @embedFile("kernel.elf"), 10_000_000);
+-    try std.testing.expect(std.mem.startsWith(u8, console.written(),
+-        \\kernel: starting the program in user mode
+-        \\program: counting, and never stopping
+-        \\kernel: tick 1
+-        \\kernel: tick 2
+-        \\kernel: tick 3
+-        \\kernel: tick 4
+-        \\kernel: tick 5
+-        \\kernel: five ticks; the program's counter is at 0x
+-    ));
++    try std.testing.expectEqualStrings(
++        \\kernel: starting two processes
++        \\ABABABABABAB
++        \\kernel: process A exited with 0x00000000
++        \\kernel: process B exited with 0x00000000
++        \\kernel: every process has exited, after 0x00000011 switches
++        \\
++    , console.written());
+ }

@@ -1,0 +1,103 @@
+diff --git src/bus.zig src/bus.zig
+--- src/bus.zig
++++ src/bus.zig
+@@ -11,6 +11,9 @@ pub const uart_base: u32 = 0x1000_0000;
+ /// QEMU virt's "test finisher": write 0x5555 to switch the machine off (0x3333 with an exit code in the top half
+ /// for a failure). The same file stops itself on QEMU and here.
+ pub const finisher: u32 = 0x0010_0000;
++/// The CLINT's timer: mtime counts up, and when it reaches mtimecmp, a timer interrupt is due.
++pub const mtimecmp_addr: u32 = 0x0200_4000;
++pub const mtime_addr: u32 = 0x0200_bff8;
+ 
+ pub const Bus = struct {
+@@ -19,6 +22,11 @@ pub const Bus = struct {
+     console: *std.Io.Writer,
+     /// Set when the machine is switched off: 0 for 0x5555 (success), or the code given with 0x3333.
+     exit_code: ?u16 = null,
++    /// The timer. Here it counts instructions (the CPU adds one per step); QEMU's counts real time, at 10 MHz.
++    mtime: u64 = 0,
++    mtimecmp: u64 = std.math.maxInt(u64), // never, until a kernel sets it
+ 
+     pub fn load(bus: *Bus, comptime T: type, addr: u32) !T {
+@@ -27,6 +35,12 @@ pub const Bus = struct {
+             // The line status register (offset 5): bit 5 "ready to send", bit 6 "all sent". Always ready here.
+             return if (addr - uart_base == 5) 0x60 else 0;
+         }
++        if (T == u32) { // the timer's 64-bit registers, read as two 32-bit halves on a 32-bit CPU
++            if (addr == mtime_addr) return @truncate(bus.mtime);
++            if (addr == mtime_addr + 4) return @truncate(bus.mtime >> 32);
++            if (addr == mtimecmp_addr) return @truncate(bus.mtimecmp);
++            if (addr == mtimecmp_addr + 4) return @truncate(bus.mtimecmp >> 32);
++        }
+         return error.AccessFault;
+     }
+@@ -44,6 +58,11 @@ pub const Bus = struct {
+             return;
+         }
+         if (addr > uart_base and addr < uart_base + 8) return; // the UART's other registers: settings, ignored
++        if (T == u32 and addr >= mtimecmp_addr and addr < mtimecmp_addr + 8) {
++            const v: u64 = @as(u32, value);
++            bus.mtimecmp = if (addr == mtimecmp_addr) (bus.mtimecmp & 0xffff_ffff_0000_0000) | v else (bus.mtimecmp & 0xffff_ffff) | v << 32;
++            return;
++        }
+         return error.AccessFault;
+     }
+ 
+diff --git src/cpu.zig src/cpu.zig
+--- src/cpu.zig
++++ src/cpu.zig
+@@ -61,6 +61,8 @@ pub const Cpu = struct {
+     /// here, an `ecall`), that's a trap: the CPU jumps to the kernel's handler instead. The host only hears about
+     /// it if there's no handler yet.
+     pub fn step(cpu: *Cpu) !void {
++        cpu.bus.mtime +%= 1; // the timer ticks once per instruction
++        if (cpu.interruptDue()) return cpu.trap(0x8000_0007, 0); // a timer interrupt, taken before the next instruction
+         cpu.execute() catch |err| {
+             const cause: u32, const value: u32 = switch (err) {
+                 error.InstructionFault => .{ 1, cpu.pc },
+@@ -77,6 +79,19 @@ pub const Cpu = struct {
+     }
+ 
++    /// A timer interrupt is due when the time has reached mtimecmp (that's mip.MTIP), the kernel has enabled timer
++    /// interrupts (mie.MTIE), and interrupts are on: always in user mode, only with mstatus.MIE in machine mode
++    /// (which a trap turns off, so a handler isn't interrupted by the next tick).
++    fn interruptDue(cpu: *Cpu) bool {
++        const pending = cpu.bus.mtime >= cpu.bus.mtimecmp;
++        cpu.csr.mip = if (pending) cpu.csr.mip | 0x80 else cpu.csr.mip & ~@as(u32, 0x80);
++        const enabled = cpu.csr.mie & 0x80 != 0;
++        const on = cpu.mode == .user or cpu.csr.mstatus & 0x8 != 0;
++        return pending and enabled and on;
++    }
++
+     /// Into the kernel: remember where (mepc), why (mcause, mtval) and from which mode (mstatus.MPP), turn interrupts
+     /// off, switch to machine mode, and jump to the handler (mtvec).
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -63,19 +63,21 @@ test "a program Zig compiled for RISC-V runs, and prints through the serial port
+ 
+-test "the kernel runs a program in user mode, serves its system calls, and stops it when it oversteps" {
++test "the timer takes the CPU back from a program that never gives it up" {
+     const ram = try std.testing.allocator.alloc(u8, 1 << 20);
+     defer std.testing.allocator.free(ram);
+     var console: std.Io.Writer.Allocating = .init(std.testing.allocator);
+     defer console.deinit();
+-    _ = try run(ram, &console.writer, @embedFile("kernel.elf"), 1_000_000);
+-    const out = console.written();
+-    try std.testing.expect(std.mem.startsWith(u8, out,
++    _ = try run(ram, &console.writer, @embedFile("kernel.elf"), 10_000_000);
++    try std.testing.expect(std.mem.startsWith(u8, console.written(),
+         \\kernel: starting the program in user mode
+-        \\program: hello from user mode
+-        \\program: now reading a machine-mode register...
+-        \\kernel: the program was stopped: cause 0x00000002 at
++        \\program: counting, and never stopping
++        \\kernel: tick 1
++        \\kernel: tick 2
++        \\kernel: tick 3
++        \\kernel: tick 4
++        \\kernel: tick 5
++        \\kernel: five ticks; the program's counter is at 0x
+     ));
+-    try std.testing.expect(std.mem.indexOf(u8, out, "never printed") == null);
+ }
