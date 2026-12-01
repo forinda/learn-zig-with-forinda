@@ -72,7 +72,7 @@ if (db.end < size) {
 
 ```text
 src/db.zig:51:21: error: member function expected 2 argument(s), found 1
-/home/forinda/sdk/zig/lib/std/Io/File.zig:277:5: note: function declared here
+<zig>/lib/std/Io/File.zig:277:5: note: function declared here
 ```
 
 ::: quiz What's missing?

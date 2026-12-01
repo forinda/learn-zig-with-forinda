@@ -71,7 +71,7 @@ switch (frame.payload[0]) {
 
 ```text
 error: 'main.test.Engine.IO: pings answered keep the connection; unanswered, it's closed' failed:
-       /home/forinda/sdk/zig/lib/std/Io/net.zig:1376:17: 0x1266f7a in readVec (std.zig)
+       <zig>/lib/std/Io/net.zig:1376:17: 0x1266f7a in readVec (std.zig)
                        return error.EndOfStream;
 ```
 
