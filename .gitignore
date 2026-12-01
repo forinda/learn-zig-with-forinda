@@ -11,3 +11,4 @@ code/steps/*/save.json
 code/steps/*/save.json.tmp
 code/steps/*/best.bin
 code/steps/*/best.bin.tmp
+code/steps/*/tour.db
