@@ -14,5 +14,7 @@ export const theme: ThemeConfig = {
   // Lessons are the Course section's pages; progress (XP, quiz answers) stays in the browser.
   learn: { section: 'learn', progress: '/learn/progress' },
   pages,
+  // The source on GitHub: every page, every step's code, and the issues.
+  social: [{ label: 'GitHub', href: 'https://github.com/forinda/learn-zig-with-forinda', icon: 'github' }],
   footer: 'Zero to Hero in Zig: learn Zig 0.17 by building a terminal racing game.',
 }
