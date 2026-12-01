@@ -69,8 +69,8 @@ ownership and lifetimes across the boundary, `defer` for C resources, bound para
 
 ### Task 3: Lessons 51–54
 
-Competencies: 51–52 "I can call a C library from Zig and build it with build.zig" (course.ts, from the existing ones);
-53–54 "I can wrap a C API in safe, idiomatic Zig". Exercises: 51 a C function of your own (`gradient_label`); 52 a
+Competencies (as in course.ts): 51–52 "I can call a C library from Zig"; 53–54 "I can compile C code with build.zig
+and wrap its API safely". Exercises: 51 a C function of your own (`gradient_label`); 52 a
 `courses` table filled from the course files; 53 `Statement.columnInt` and `columnOptional`; 54 a `zig build stats`
 option that writes its results into the database. Stretch (54): a `history` command showing one rider's races.
 
