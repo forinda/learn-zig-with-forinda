@@ -1,0 +1,362 @@
+diff --git src/board/http.zig src/board/http.zig
+--- src/board/http.zig
++++ src/board/http.zig
+@@ -7,7 +7,6 @@
+ 
+ const std = @import("std");
+ 
+ pub const RequestLine = struct { method: []const u8, target: []const u8, version: []const u8 };
+ pub const Header = struct { name: []const u8, value: []const u8 };
+ 
+@@ -53,9 +52,7 @@ pub fn readHead(r: *std.Io.Reader, headers: []Header) !Head {
+     }
+     return .{ .line = line, .headers = headers[0..count] };
+ }
+ 
+ test "a request line: method, target, version" {
+     const line = try parseRequestLine("GET /leaderboard.json HTTP/1.1");
+     try std.testing.expectEqualStrings("GET", line.method);
+@@ -93,4 +90,3 @@ test "a head that doesn't end within the buffer is refused, not grown" {
+     var headers: [8]Header = undefined;
+     try std.testing.expectError(error.StreamTooLong, readHead(&r, &headers));
+ }
+diff --git src/board/main.zig src/board/main.zig
+--- src/board/main.zig
++++ src/board/main.zig
+@@ -22,7 +22,6 @@ pub fn main(init: std.process.Init) !void {
+     defer results.close(&shared.db);
+ 
+     // Only this computer can connect (127.0.0.1): a server open to the network is a decision, not a default.
+     // Two sockets: the line protocol, and HTTP for browsers. Each has its own accept loop, the web one as a task of
+     // its own, so both serve at once.
+     var lines = try (try net.IpAddress.parse("127.0.0.1", options.port)).listen(io, .{ .reuse_address = true });
+@@ -34,13 +33,14 @@ pub fn main(init: std.process.Init) !void {
+     var serving_web = try io.concurrent(serve, .{ io, init.gpa, &http, &shared, .fromSeconds(30), .http });
+     defer serving_web.cancel(io) catch {};
+     try serve(io, init.gpa, &lines, &shared, .fromSeconds(30), .lines);
+ }
+ 
+ /// What every client's task shares: the database, and the mutex that lets one task use it at a time.
+ pub const Shared = struct {
+     db: results.Db,
+     mutex: std.Io.Mutex = .init,
++    /// How long a second of a live race lasts: 100 ms, ten times faster than real (the tests use 1 ms).
++    tick: std.Io.Duration = .fromMilliseconds(100),
+ };
+ 
+ /// Accepts clients until cancelled, each served by its own task in `clients`. Cancelling this cancels them all: the
+@@ -141,6 +141,7 @@ test {
+     _ = protocol;
+     _ = @import("http.zig");
+     _ = web;
++    _ = @import("ws.zig");
+ }
+ 
+ /// A test client: connects, then sends lines and reads replies.
+@@ -184,7 +185,7 @@ const TestServer = struct {
+ 
+     fn start(t: *TestServer, idle: std.Io.Duration) !void {
+         const io = std.testing.io;
+-        t.shared = .{ .db = try results.open(":memory:") };
++        t.shared = .{ .db = try results.open(":memory:"), .tick = .fromMilliseconds(1) };
+         try results.add(t.shared.db, .{ .race = 1, .course = "Compile Pass", .rider = "Heap", .time_s = 1270 });
+         t.server = try (try net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{ .reuse_address = true });
+         t.serving = try io.concurrent(serve, .{ io, std.testing.allocator, &t.server, &t.shared, idle, .lines });
+@@ -265,3 +266,47 @@ test "the web side: the page, the JSON, a page that isn't there, and a request t
+     const garbage = try t.get(arena.allocator(), "HELLO\r\n\r\n");
+     try std.testing.expect(std.mem.startsWith(u8, garbage, "HTTP/1.1 400 Bad Request\r\n"));
+ }
++
++test "/live: the WebSocket handshake by hand, then the race, a frame a second" {
++    const io = std.testing.io;
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    const stream = try (try net.IpAddress.parse("127.0.0.1", t.web_server.socket.address.getPort())).connect(io, .{ .mode = .stream });
++    defer stream.close(io);
++    var wbuf: [512]u8 = undefined;
++    var w = stream.writer(io, &wbuf);
++    try w.interface.writeAll("GET /live?seed=7 HTTP/1.1\r\nHost: board\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" ++
++        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
++    try w.interface.flush();
++    var rbuf: [4096]u8 = undefined;
++    var r = stream.reader(io, &rbuf);
++    const in = &r.interface;
++    try std.testing.expectEqualStrings("HTTP/1.1 101 Switching Protocols\r", (try in.takeDelimiter('\n')).?);
++    var accept_seen = false;
++    while (true) { // the rest of the head, to the empty line
++        const line = std.mem.trimEnd(u8, (try in.takeDelimiter('\n')).?, "\r");
++        if (line.len == 0) break;
++        if (std.mem.eql(u8, line, "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")) accept_seen = true;
++    }
++    try std.testing.expect(accept_seen);
++    // Frames from the server: unmasked, so read by hand here (ws.readFrame is for a client's masked frames).
++    const first = try in.takeByte();
++    try std.testing.expectEqual(@as(u8, 0x81), first); // fin, text
++    const len: usize = switch (try in.takeByte()) { // 8 riders' JSON is over 125 bytes: a u16 length follows
++        126 => try in.takeInt(u16, .big),
++        else => |short| short,
++    };
++    const payload = try in.take(len);
++    try std.testing.expect(std.mem.startsWith(u8, payload, "{\"clock\":1,\"riders\":[{\"name\":\"A\",\"m\":"));
++}
++
++test "/live without the WebSocket headers is a bad request" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var t: TestServer = undefined;
++    try t.start(.fromSeconds(5));
++    defer t.stop();
++    const reply = try t.get(arena.allocator(), "GET /live HTTP/1.1\r\nConnection: close\r\n\r\n");
++    try std.testing.expect(std.mem.startsWith(u8, reply, "HTTP/1.1 400 Bad Request\r\n"));
++}
+diff --git src/board/web.zig src/board/web.zig
+--- src/board/web.zig
++++ src/board/web.zig
+@@ -4,8 +4,9 @@ const std = @import("std");
+ const net = std.Io.net;
+ const results = @import("sim").results;
+ const Shared = @import("main.zig").Shared;
++const ws = @import("ws.zig");
++const sim = @import("sim");
+ 
+ /// One browser connection: requests, answered one after another until the browser closes or goes quiet.
+ pub fn serveHttp(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream: net.Stream, idle: std.Io.Duration) void {
+     defer stream.close(io);
+@@ -22,6 +23,10 @@ pub fn serveHttp(io: std.Io, gpa: std.mem.Allocator, shared: *Shared, stream: ne
+             }
+             return; // closed, idle, too big, or the server is stopping
+         };
++        if (std.mem.startsWith(u8, request.head.target, "/live")) { // the connection becomes a WebSocket, or ends
++            live(io, shared, &request) catch {};
++            return;
++        }
+         respond(gpa, io, shared, &request) catch return;
+         if (!request.head.keep_alive) return;
+     }
+@@ -43,9 +48,7 @@ fn receiveHead(io: std.Io, http: *std.http.Server, idle: std.Io.Duration) !std.h
+         .timeout => error.Idle,
+     };
+ }
+ 
+ /// GET / is the leaderboard as a web page, GET /leaderboard.json the same as JSON; anything else is 404 or 405.
+ fn respond(gpa: std.mem.Allocator, io: std.Io, shared: *Shared, request: *std.http.Server.Request) !void {
+     if (request.head.method != .GET) {
+@@ -75,9 +78,72 @@ fn respond(gpa: std.mem.Allocator, io: std.Io, shared: *Shared, request: *std.ht
+     };
+     try request.respond(body.written(), .{ .extra_headers = &.{.{ .name = "content-type", .value = content_type }} });
+ }
+ 
++/// GET /live: the WebSocket handshake, written by hand, then a race streamed a second at a time as text frames.
++fn live(io: std.Io, shared: *Shared, request: *std.http.Server.Request) !void {
++    var key: ?[]const u8 = null;
++    var upgrade = false;
++    var headers = request.iterateHeaders();
++    while (headers.next()) |h| {
++        if (std.ascii.eqlIgnoreCase(h.name, "sec-websocket-key")) key = h.value;
++        if (std.ascii.eqlIgnoreCase(h.name, "upgrade") and std.ascii.eqlIgnoreCase(h.value, "websocket")) upgrade = true;
++    }
++    if (key == null or !upgrade) {
++        return request.respond("this address speaks WebSocket\n", .{ .status = .bad_request, .keep_alive = false });
++    }
++    var accept_buf: [28]u8 = undefined;
++    const out = request.server.out; // from here on, bytes go straight to the connection: no more HTTP
++    try out.print("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" ++
++        "Sec-WebSocket-Accept: {s}\r\n\r\n", .{ws.acceptKey(key.?, &accept_buf)});
++    try out.flush();
++    try streamRace(io, out, seedOf(io, request.head.target), shared.tick);
++}
++
++/// ?seed=N in the address, or a fresh one.
++fn seedOf(io: std.Io, target: []const u8) u64 {
++    const query = target[(std.mem.indexOfScalar(u8, target, '?') orelse return fresh(io)) + 1 ..];
++    if (!std.mem.startsWith(u8, query, "seed=")) return fresh(io);
++    return std.fmt.parseInt(u64, query["seed=".len..], 10) catch fresh(io);
++}
++
++fn fresh(io: std.Io) u64 {
++    var bytes: [8]u8 = undefined;
++    io.random(&bytes);
++    return std.mem.readInt(u64, &bytes, .little);
++}
++
++/// A race on Compile Pass from `seed`, every rider on the computer: each second of it, every rider's position as a
++/// JSON text frame, `tick` apart; then the winner, and a close frame.
++fn streamRace(io: std.Io, out: *std.Io.Writer, seed: u64, tick: std.Io.Duration) !void {
++    var field: [8]sim.race.Rider = undefined;
++    var race = sim.race.Race.init(&field, sim.course.compile_pass, &sim.race.field_speeds_mps, &sim.race.field_climb_mps);
++    var prng: std.Random.DefaultPrng = .init(seed);
++    race.applyForm(prng.random());
++    race.chance = prng.random();
++    for (race.riders) |*rider| rider.computer = true;
++    var events: [16]sim.race.Event = undefined;
++    var json_buf: [512]u8 = undefined;
++    while (!race.done()) {
++        _ = race.step(&events);
++        var json: std.Io.Writer = .fixed(&json_buf);
++        try json.print("{{\"clock\":{d},\"riders\":[", .{race.clock_s});
++        for (race.riders, 0..) |rider, i| {
++            try json.print("{s}{{\"name\":\"{c}\",\"m\":{d:.1}}}", .{ if (i > 0) "," else "", rider.name, rider.position_m });
++        }
++        try json.writeAll("]}");
++        try ws.writeFrame(out, .text, json.buffered());
++        try out.flush(); // a frame is sent when it's flushed: one a tick
++        try io.sleep(tick, .awake);
++    }
++    var json: std.Io.Writer = .fixed(&json_buf);
++    try json.print("{{\"winner\":\"{c}\",\"clock\":{d}}}", .{ race.winner orelse '?', race.clock_s });
++    try ws.writeFrame(out, .text, json.buffered());
++    try ws.writeFrame(out, .close, &.{ 0x03, 0xe8 }); // 1000: a normal close
++    try out.flush();
++}
++
+ /// What the pages show: wins per rider, and each course's fastest five.
+ const Board = struct {
+     wins: []const results.Wins,
+@@ -94,6 +160,7 @@ const Board = struct {
+ 
+     fn writeHtml(board: Board, w: *std.Io.Writer) !void {
+         try w.writeAll("<!doctype html><meta charset=utf-8><title>Tour board</title><h1>Tour board</h1>\n");
++        try w.writeAll(live_view);
+         try w.writeAll("<h2>Wins</h2><table>\n");
+         for (board.wins) |row| {
+             try w.writeAll("<tr><td>");
+@@ -115,6 +182,25 @@ const Board = struct {
+     }
+ };
+ 
++/// The page's live race: JavaScript opens a WebSocket to /live and draws a bar per rider for every frame.
++const live_view =
++    \\<h2>Live: Compile Pass</h2><div id=live style="font:14px monospace"></div>
++    \\<script>
++    \\const live = document.getElementById("live");
++    \\const socket = new WebSocket(`ws://${location.host}/live`);
++    \\socket.onmessage = (event) => {
++    \\  const race = JSON.parse(event.data);
++    \\  if (race.winner) { live.insertAdjacentHTML("beforeend", `<p>${race.winner} wins</p>`); return; }
++    \\  live.innerHTML = race.riders.map((r) =>
++    \\    `<div>${r.name} <span style="display:inline-block;background:#2f6fe0;height:10px;width:${r.m / 125}%"></span></div>`
++    \\  ).join("") + `<p>${Math.floor(race.clock / 60)}:${String(race.clock % 60).padStart(2, "0")}</p>`;
++    \\};
++    \\</script>
++    \\
++;
++
+ /// Text as HTML: the five characters that mean something in HTML written as entities, so text is only ever text.
+ pub fn writeEscaped(w: *std.Io.Writer, text: []const u8) !void {
+     for (text) |c| switch (c) {
+@@ -126,13 +212,10 @@ pub fn writeEscaped(w: *std.Io.Writer, text: []const u8) !void {
+         else => try w.writeByte(c),
+     };
+ }
+ 
+ test "text from players is escaped in HTML" {
+     var buf: [128]u8 = undefined;
+     var w: std.Io.Writer = .fixed(&buf);
+     try writeEscaped(&w, "<script>alert('Heap & co')</script>");
+     try std.testing.expectEqualStrings("&lt;script&gt;alert(&#39;Heap &amp; co&#39;)&lt;/script&gt;", w.buffered());
+ }
+diff --git src/board/ws.zig src/board/ws.zig
+new file mode 100644
+--- /dev/null
++++ src/board/ws.zig
+@@ -0,0 +1,109 @@
++//! WebSocket (RFC 6455) by hand: the handshake's key, and frames, bit by bit.
++
++const std = @import("std");
++
++/// The server's answer to a client's Sec-WebSocket-Key: SHA-1 of the key and a fixed GUID, in base64. It proves the
++/// server read the request and speaks WebSocket (a plain HTTP server couldn't produce it by accident).
++pub fn acceptKey(key: []const u8, buf: *[28]u8) []const u8 {
++    var sha1 = std.crypto.hash.Sha1.init(.{});
++    sha1.update(key);
++    sha1.update("258EAFA5-E914-47DA-95CA-C5AB0DC85B11"); // the same for every WebSocket server: RFC 6455
++    var digest: [20]u8 = undefined;
++    sha1.final(&digest);
++    return std.base64.standard.Encoder.encode(buf, &digest);
++}
++
++pub const Opcode = enum(u4) { continuation = 0, text = 1, binary = 2, close = 8, ping = 9, pong = 10, _ };
++
++/// A frame's first byte. Fields of a packed struct are laid out from the lowest bit up: the opcode is bits 0-3, the
++/// fin bit is bit 7. (RFC 6455 draws the same byte from the highest bit down.)
++const Byte0 = packed struct(u8) { opcode: Opcode, reserved: u3 = 0, fin: bool = true };
++
++/// The second byte: a 7-bit length (126 and 127 mean "a longer length follows"), and whether a mask follows.
++const Byte1 = packed struct(u8) { len: u7, masked: bool };
++
++/// Writes one frame from the server: never masked (only clients mask). The length is as short as it can be.
++pub fn writeFrame(w: *std.Io.Writer, opcode: Opcode, payload: []const u8) !void {
++    try w.writeByte(@bitCast(Byte0{ .opcode = opcode }));
++    if (payload.len < 126) {
++        try w.writeByte(@bitCast(Byte1{ .len = @intCast(payload.len), .masked = false }));
++    } else if (payload.len <= std.math.maxInt(u16)) {
++        try w.writeByte(@bitCast(Byte1{ .len = 126, .masked = false }));
++        try w.writeInt(u16, @intCast(payload.len), .big); // network byte order: biggest byte first
++    } else {
++        try w.writeByte(@bitCast(Byte1{ .len = 127, .masked = false }));
++        try w.writeInt(u64, payload.len, .big);
++    }
++    try w.writeAll(payload);
++}
++
++pub const Frame = struct { opcode: Opcode, payload: []u8, fin: bool };
++
++/// Reads one frame from a client into `buf`. A client must mask every frame; a length bigger than `buf` is refused
++/// before anything is read into it, so a frame claiming eight exabytes costs nothing.
++pub fn readFrame(r: *std.Io.Reader, buf: []u8) !Frame {
++    const b0: Byte0 = @bitCast(try r.takeByte());
++    const b1: Byte1 = @bitCast(try r.takeByte());
++    switch (b0.opcode) {
++        .continuation, .text, .binary, .close, .ping, .pong => {},
++        _ => return error.BadOpcode,
++    }
++    if (!b1.masked) return error.Unmasked;
++    const len: u64 = switch (b1.len) {
++        126 => try r.takeInt(u16, .big),
++        127 => try r.takeInt(u64, .big),
++        else => b1.len,
++    };
++    if (len > buf.len) return error.FrameTooBig;
++    const mask = (try r.takeArray(4)).*; // a copy: reading the payload may move the reader's buffer
++    const payload = buf[0..@intCast(len)];
++    try r.readSliceAll(payload);
++    for (payload, 0..) |*byte, i| byte.* ^= mask[i % 4]; // unmask: each byte XOR one of the four mask bytes
++    return .{ .opcode = b0.opcode, .payload = payload, .fin = b0.fin };
++}
++
++test "the accept key for the RFC's example key" {
++    var buf: [28]u8 = undefined;
++    try std.testing.expectEqualStrings("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", acceptKey("dGhlIHNhbXBsZSBub25jZQ==", &buf));
++}
++
++test "a frame's length takes 1, 3 or 9 bytes, by how long the payload is" {
++    var buf: [70_100]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try writeFrame(&w, .text, "Hello");
++    try std.testing.expectEqualSlices(u8, &.{ 0x81, 0x05, 'H', 'e', 'l', 'l', 'o' }, w.buffered());
++    w.end = 0;
++    try writeFrame(&w, .text, &(@as([300]u8, @splat('x'))));
++    try std.testing.expectEqualSlices(u8, &.{ 0x81, 126, 0x01, 0x2c }, w.buffered()[0..4]); // 126: a u16 follows
++    w.end = 0;
++    try writeFrame(&w, .binary, &(@as([70_000]u8, @splat('x'))));
++    try std.testing.expectEqualSlices(u8, &.{ 0x82, 127, 0, 0, 0, 0, 0, 0x01, 0x11, 0x70 }, w.buffered()[0..10]); // a u64
++}
++
++test "a client's masked frame, from the RFC: \"Hello\"" {
++    var r: std.Io.Reader = .fixed(&.{ 0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58 });
++    var payload: [64]u8 = undefined;
++    const frame = try readFrame(&r, &payload);
++    try std.testing.expectEqual(Opcode.text, frame.opcode);
++    try std.testing.expectEqualStrings("Hello", frame.payload);
++}
++
++test "frames a server must refuse: unmasked, too big, an unknown opcode" {
++    var payload: [64]u8 = undefined;
++    var unmasked: std.Io.Reader = .fixed(&.{ 0x81, 0x05, 'H', 'e', 'l', 'l', 'o' });
++    try std.testing.expectError(error.Unmasked, readFrame(&unmasked, &payload));
++    var huge: std.Io.Reader = .fixed(&.{ 0x82, 0xff, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 2, 3, 4 });
++    try std.testing.expectError(error.FrameTooBig, readFrame(&huge, &payload)); // and nothing allocated
++    var odd: std.Io.Reader = .fixed(&.{ 0x83, 0x80, 1, 2, 3, 4 });
++    try std.testing.expectError(error.BadOpcode, readFrame(&odd, &payload));
++}
