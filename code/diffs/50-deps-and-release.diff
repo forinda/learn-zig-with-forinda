@@ -249,45 +249,6 @@ diff --git tools/gen_courses.zig tools/gen_courses.zig
          \\
      , w.buffered());
  }
-diff --git packages/bars/.zig-cache/c/dbdf495043523f9e4eaeb20528e850f8 packages/bars/.zig-cache/c/dbdf495043523f9e4eaeb20528e850f8
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/c/dbdf495043523f9e4eaeb20528e850f8 differ
-diff --git packages/bars/.zig-cache/h/2075580650620652838e38f46edd1dc4 packages/bars/.zig-cache/h/2075580650620652838e38f46edd1dc4
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/h/2075580650620652838e38f46edd1dc4 differ
-diff --git packages/bars/.zig-cache/h/736d1ee5c965b5b10f97afa34ca2df85 packages/bars/.zig-cache/h/736d1ee5c965b5b10f97afa34ca2df85
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/h/736d1ee5c965b5b10f97afa34ca2df85 differ
-diff --git packages/bars/.zig-cache/h/ac0a536e20872a3d7fdacb0ff4f171d5 packages/bars/.zig-cache/h/ac0a536e20872a3d7fdacb0ff4f171d5
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/h/ac0a536e20872a3d7fdacb0ff4f171d5 differ
-diff --git packages/bars/.zig-cache/h/dcc6b940ecda74f339d91ce9d120ffcd packages/bars/.zig-cache/h/dcc6b940ecda74f339d91ce9d120ffcd
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/h/dcc6b940ecda74f339d91ce9d120ffcd differ
-diff --git packages/bars/.zig-cache/h/timestamp packages/bars/.zig-cache/h/timestamp
-new file mode 100644
-diff --git packages/bars/.zig-cache/o/169feb136fa564506bac17a75e1baa8a/test packages/bars/.zig-cache/o/169feb136fa564506bac17a75e1baa8a/test
-new file mode 100755
-Binary files /dev/null and packages/bars/.zig-cache/o/169feb136fa564506bac17a75e1baa8a/test differ
-diff --git packages/bars/.zig-cache/o/b51fd80c166c3e6d659e5244eccd28ba/configurer packages/bars/.zig-cache/o/b51fd80c166c3e6d659e5244eccd28ba/configurer
-new file mode 100755
-Binary files /dev/null and packages/bars/.zig-cache/o/b51fd80c166c3e6d659e5244eccd28ba/configurer differ
-diff --git packages/bars/.zig-cache/o/ce72526ee7fc0580e3a089da327c554a/dependencies.zig packages/bars/.zig-cache/o/ce72526ee7fc0580e3a089da327c554a/dependencies.zig
-new file mode 100644
---- /dev/null
-+++ packages/bars/.zig-cache/o/ce72526ee7fc0580e3a089da327c554a/dependencies.zig
-@@ -0,0 +1,2 @@
-+pub const packages = struct {};
-+pub const root_deps: []const struct { []const u8, []const u8 } = &.{};
-diff --git packages/bars/.zig-cache/z/1e230ae298b5e896c601e447f27332da packages/bars/.zig-cache/z/1e230ae298b5e896c601e447f27332da
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/z/1e230ae298b5e896c601e447f27332da differ
-diff --git packages/bars/.zig-cache/z/cffaa550289fc587849eb53eb342cc94 packages/bars/.zig-cache/z/cffaa550289fc587849eb53eb342cc94
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/z/cffaa550289fc587849eb53eb342cc94 differ
-diff --git packages/bars/.zig-cache/z/edb7adbae6ab7ec10a6b3fe1ac69d9fc packages/bars/.zig-cache/z/edb7adbae6ab7ec10a6b3fe1ac69d9fc
-new file mode 100644
-Binary files /dev/null and packages/bars/.zig-cache/z/edb7adbae6ab7ec10a6b3fe1ac69d9fc differ
 diff --git packages/bars/build.zig packages/bars/build.zig
 new file mode 100644
 --- /dev/null

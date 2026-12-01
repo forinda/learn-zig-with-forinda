@@ -3,8 +3,8 @@
 // of a guide page (code/diffs/NN-slug.diff, written by `pnpm diffs`, checked in CI with `--check`).
 // `node scripts/diff-steps.ts <from> <to>` prints the patch between two steps.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listSteps, STEPS } from './check-steps.ts'
 
@@ -38,13 +38,13 @@ export function diffStep(prev: string, cur: string): string {
   return out.replaceAll(`${a}/`, '').replaceAll(`${b}/`, '').replace(/^index [0-9a-f]+\.\.[0-9a-f]+.*\n/gm, '')
 }
 
-/** Files under `path` (itself, if it's a file), as suffixes of it: '' or '/name', sorted. */
+/** Files under `path` (itself, if it's a file), as suffixes of it: '' or '/name', sorted. Only files git would keep
+ * (tracked, or new and not ignored): a local `.zig-cache` or `zig-out` must never end up in a diff. */
 function filesUnder(path: string): string[] {
   if (!statSync(path).isDirectory()) return ['']
-  return readdirSync(path, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile())
-    .map((e) => '/' + relative(path, join(e.parentPath, e.name)).replaceAll('\\', '/'))
-    .sort()
+  const r = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '.'], { cwd: path, encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(`git ls-files ${path}: ${r.stderr}`)
+  return r.stdout.split('\0').filter(Boolean).map((f) => '/' + f).sort()
 }
 
 /** `diffStep` without the region marker lines: what a reader compares. */
