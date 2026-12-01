@@ -65,9 +65,10 @@ fn parseIdent(text: []const u8) !Ident {
 }
 
 // #region date
-/// A time as `git log` shows it: "Mon Dec 1 00:00:00 2025 +0000", in UTC (zit doesn't apply the zone's offset).
+/// A time as `git log` shows it: "Mon Dec 1 00:00:00 2025 +0000", the clock as it read where the commit was made:
+/// the time plus its zone's offset (+0300 is three hours ahead of UTC).
 pub fn writeDate(w: *Io.Writer, time: i64, zone: []const u8) !void {
-    const seconds: std.time.epoch.EpochSeconds = .{ .secs = @intCast(time) };
+    const seconds: std.time.epoch.EpochSeconds = .{ .secs = @intCast(time + offsetSeconds(zone)) };
     const day = seconds.getEpochDay();
     const year_day = day.calculateYearDay();
     const month_day = year_day.calculateMonthDay();
@@ -82,6 +83,25 @@ pub fn writeDate(w: *Io.Writer, time: i64, zone: []const u8) !void {
     });
 }
 // #endregion date
+
+/// "+0300" as seconds: +10800. Anything unreadable counts as UTC.
+fn offsetSeconds(zone: []const u8) i64 {
+    if (zone.len != 5 or (zone[0] != '+' and zone[0] != '-')) return 0;
+    const hours = std.fmt.parseInt(i64, zone[1..3], 10) catch return 0;
+    const minutes = std.fmt.parseInt(i64, zone[3..5], 10) catch return 0;
+    const s = hours * 3600 + minutes * 60;
+    return if (zone[0] == '-') -s else s;
+}
+
+test "a date in the commit's own zone, as git log shows it" {
+    var out: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try writeDate(&out.writer, 1764613597, "+0300"); // 18:26:37 UTC
+    try std.testing.expectEqualStrings("Mon Dec 1 21:26:37 2025 +0300", out.written());
+    out.clearRetainingCapacity();
+    try writeDate(&out.writer, 1764613597, "-0530");
+    try std.testing.expectEqualStrings("Mon Dec 1 12:56:37 2025 -0530", out.written());
+}
 
 // #region log
 /// The history from `start`, newest first, as `git log` prints it, following each commit's first parent.
