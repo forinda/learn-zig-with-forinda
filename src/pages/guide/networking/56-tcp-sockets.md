@@ -9,10 +9,9 @@ step: 56-tcp
 # TCP sockets
 
 Everything so far happens inside one program on one computer. The results are in `tour.db`, and only the game can
-read them. This part opens the game up: a server that other programs connect to and ask, first a terminal, then a
-web browser. It's the foundation for the last part of the course, where the server becomes a Socket.IO server.
-
-<img class="lesson-art" src="/art/agama-network.svg" alt="Agama, the course's lizard, with a laptop and lines connecting it to other computers" width="400" height="300" />
+read them. With the map from [the last page](/guide/networking/55-how-networks-work) in hand, this one opens the game
+up: a server that other programs connect to and ask, first from a terminal, later from a web browser. It's the
+foundation for the last part of the course, where the server becomes a Socket.IO server.
 
 The new program is called `board`. It's a third program in the project, like `stats`: it imports the rules (`sim`)
 and none of the game.

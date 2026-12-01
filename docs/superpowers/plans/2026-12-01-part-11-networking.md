@@ -84,3 +84,12 @@ public/art/agama-network.svg: Agama with a laptop and connection lines.
 ### Task 5: Check and PR
 
 All checks; self-review against the Review Focus; PR with rulings.
+
+## Decided (Felix, 2026-12-01): networks underneath first
+
+Felix: "add osi in the course, networking and ips and subnets ... basics of networks and packet flows, with supporting
+concepts and how knowing how to program at these levels can be important". A new first page, **55 How networks work**
+(OSI and TCP/IP layers, encapsulation, IPv4 addresses as 32-bit numbers, subnets and CIDR, routing and ARP, private
+ranges and NAT, ports, TCP vs UDP and the handshake, refused vs timeout, an IPv4 header and its checksum decoded by
+hand, why program at these levels). Its step adds `src/net/ip.zig` (a `net` module) and a `netinfo` program, carried
+into the later steps. The TCP, many-clients, HTTP and WebSocket steps above become 56-59.

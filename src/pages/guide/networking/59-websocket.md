@@ -16,7 +16,7 @@ It's what the Socket.IO server in the next part runs on.
 This page does it by hand, from the bits up. It's a small protocol, and a good one to learn binary protocols on:
 byte order, bit fields, lengths of different sizes, and input that mustn't be trusted.
 
-![The board's page in a browser, the eight riders' bars moving as the race streams in](/shots/58-live-race.png)
+![The board's page in a browser, the eight riders' bars moving as the race streams in](/shots/59-live-race.png)
 
 ## The upgrade
 
