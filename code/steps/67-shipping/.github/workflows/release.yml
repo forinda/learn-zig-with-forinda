@@ -1,0 +1,43 @@
+# A release, made by GitHub when you push a version tag:
+#   git tag v0.1.0 && git push origin v0.1.0
+# One Linux machine builds the game for all three systems (Zig cross-compiles), checks it first, packs each folder
+# in zig-out/release/ into an archive, and attaches the archives to a GitHub release named after the tag.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # to create the release and upload to it
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: The tag matches build.zig.zon
+        run: |
+          zig build run -- --version | grep -qx "tour ${GITHUB_REF_NAME#v}" \
+            || { echo "tag $GITHUB_REF_NAME, but build.zig.zon says $(zig build run -- --version)"; exit 1; }
+      - name: Test
+        run: zig build test
+      - name: Build for every system
+        run: zig build release
+      - name: Pack
+        working-directory: zig-out/release
+        run: |
+          for dir in tour-*; do
+            case "$dir" in
+              *windows*) zip -qr "$dir.zip" "$dir" ;;
+              *) tar -czf "$dir.tar.gz" "$dir" ;;
+            esac
+          done
+          ls -l
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --generate-notes zig-out/release/*.tar.gz zig-out/release/*.zip

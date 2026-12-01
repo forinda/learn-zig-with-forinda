@@ -1,0 +1,119 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -37,11 +37,14 @@ pub fn build(b: *std.Build) void {
+     const run_board = b.addRunArtifact(programs.board);
+     run_board.addPassthruArgs(); // zig build board -- --port 7171
+     b.step("board", "Run the results server").dependOn(&run_board.step);
++    // `zig build bench -Doptimize=ReleaseFast`: how long a race takes, in the mode you choose.
++    const run_bench = b.addRunArtifact(programs.bench);
++    b.step("bench", "Time how long a race takes to simulate").dependOn(&run_bench.step);
+ 
+     // Every module's tests: the game's, the rules', the stats tool's, the generator's, and the package's.
+     const test_step = b.step("test", "Run the tests");
+     const check = b.step("check", "Check that everything compiles");
+-    for ([_]*std.Build.Module{ programs.sim, programs.tour.root_module, programs.stats.root_module, programs.board.root_module, programs.net, programs.netinfo.root_module, gen.root_module, bars }) |mod| {
++    for ([_]*std.Build.Module{ programs.sim, programs.tour.root_module, programs.stats.root_module, programs.board.root_module, programs.net, programs.netinfo.root_module, programs.bench.root_module, gen.root_module, bars }) |mod| {
+         const tests = b.addTest(.{ .root_module = mod });
+         test_step.dependOn(&b.addRunArtifact(tests).step);
+         check.dependOn(&tests.step);
+@@ -50,6 +53,7 @@ pub fn build(b: *std.Build) void {
+     check.dependOn(&programs.stats.step);
+     check.dependOn(&programs.board.step);
+     check.dependOn(&programs.netinfo.step);
++    check.dependOn(&programs.bench.step);
+ 
+     // `zig build release`: the game for three systems, from whichever one you're on, each in zig-out/release/<name>.
+     const release = b.step("release", "Build the game for Linux, Windows and macOS");
+@@ -69,7 +73,7 @@ pub fn build(b: *std.Build) void {
+     }
+ }
+ 
+-const Programs = struct { sim: *std.Build.Module, net: *std.Build.Module, tour: *std.Build.Step.Compile, stats: *std.Build.Step.Compile, board: *std.Build.Step.Compile, netinfo: *std.Build.Step.Compile };
++const Programs = struct { sim: *std.Build.Module, net: *std.Build.Module, tour: *std.Build.Step.Compile, stats: *std.Build.Step.Compile, board: *std.Build.Step.Compile, netinfo: *std.Build.Step.Compile, bench: *std.Build.Step.Compile };
+ 
+ /// The rules module and the two programs, for one target and optimize mode: a function, so the release step can
+ /// build the same thing for each system.
+@@ -130,7 +134,15 @@ fn addPrograms(
+         .optimize = optimize,
+         .imports = &.{.{ .name = "net", .module = net }},
+     });
++    // The benchmark (step 64): the rules and a clock, nothing else.
++    const bench = b.createModule(.{
++        .root_source_file = b.path("src/bench.zig"),
++        .target = target,
++        .optimize = optimize,
++        .imports = &.{.{ .name = "sim", .module = sim }},
++    });
+     return .{
++        .bench = b.addExecutable(.{ .name = "bench", .root_module = bench }),
+         .net = net,
+         .netinfo = b.addExecutable(.{ .name = "netinfo", .root_module = netinfo }),
+         .board = b.addExecutable(.{ .name = "board", .root_module = board }),
+diff --git src/bench.zig src/bench.zig
+new file mode 100644
+--- /dev/null
++++ src/bench.zig
+@@ -0,0 +1,68 @@
++//! How long a race takes to simulate, measured so the number means something:
++//! `zig build bench -Doptimize=ReleaseFast` (try each mode: the differences are the point).
++
++const std = @import("std");
++const simulate = @import("sim").sim.simulate;
++
++const races_per_run = 500;
++const warm_up_runs = 2; // not counted: caches, page faults, the CPU raising its clock
++const runs = 9; // counted: an odd number has a middle one
++
++/// The work being measured: `races_per_run` races, from `first_seed` on. It returns something that depends on every
++/// race, and the caller hands it to `doNotOptimizeAway`: work whose result is never used can be deleted by the
++/// optimiser, and then you'd be timing an empty loop.
++fn work(first_seed: u64) u64 {
++    var total_s: u64 = 0;
++    for (0..races_per_run) |i| total_s += simulate(first_seed + i).clock_s;
++    return total_s;
++}
++
++/// The middle value: one slow run (another program woke up, the laptop throttled) moves the mean, not the median.
++fn median(times_ns: []u64) u64 {
++    std.mem.sortUnstable(u64, times_ns, {}, std.sort.asc(u64));
++    return times_ns[times_ns.len / 2];
++}
++
++pub fn main(init: std.process.Init) !void {
++    const io = init.io;
++    var buffer: [1024]u8 = undefined;
++    var stdout: std.Io.File.Writer = .init(.stdout(), io, &buffer);
++    const out = &stdout.interface;
++
++    // Each run reads its first seed through a `volatile` pointer: the optimiser must assume it could be anything, each
++    // time, so it can't work the races out once and reuse the answer.
++    var seed_zero: u64 = 0;
++    const first_seed: *volatile u64 = &seed_zero;
++    for (0..warm_up_runs) |_| std.mem.doNotOptimizeAway(work(first_seed.*));
++    var times_ns: [runs]u64 = undefined;
++    for (&times_ns) |*time_ns| {
++        const start = std.Io.Timestamp.now(io, .awake);
++        std.mem.doNotOptimizeAway(work(first_seed.*));
++        time_ns.* = @intCast(start.untilNow(io, .awake).toNanoseconds());
++    }
++    const fastest = std.mem.min(u64, &times_ns);
++    const middle = median(&times_ns);
++    try out.print("{s}: {d} runs of {d} races\n", .{ @tagName(@import("builtin").mode), runs, races_per_run });
++    try out.print("  per race: fastest {d:.1} us, median {d:.1} us\n", .{ perRace_us(fastest), perRace_us(middle) });
++    try out.flush();
++}
++
++fn perRace_us(run_ns: u64) f64 {
++    return @as(f64, @floatFromInt(run_ns)) / races_per_run / 1000;
++}
++
++test "the median is the middle, whatever the order" {
++    var times = [_]u64{ 9, 1, 5, 7, 3 };
++    try std.testing.expectEqual(@as(u64, 5), median(&times));
++}
++
++test "the work is the same every time: the same seeds, the same races" {
++    try std.testing.expectEqual(work(0), work(0));
++    try std.testing.expect(work(0) > 0);
++}
