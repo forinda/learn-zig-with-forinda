@@ -1,0 +1,10 @@
+# The game's own tactics (choosePlan in Tour's src/sim/race.zig), as a script.
+if energy < 20:
+    return recover
+if plan == recover and energy < 60:
+    return recover   # and stay easy until properly back
+if to_go < 1000:
+    return attack
+if terrain == climb and keen and energy > 50:
+    return attack
+return steady

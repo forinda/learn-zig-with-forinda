@@ -1,0 +1,8 @@
+.{
+    .name = .ride,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "riders" },
+    .dependencies = .{},
+    .fingerprint = 0x9b3d7cd06e379881,
+}

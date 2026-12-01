@@ -1,0 +1,494 @@
+diff --git build.zig build.zig
+--- build.zig
++++ build.zig
+@@ -13,6 +13,13 @@ pub fn build(b: *std.Build) void {
+     run.addPassthruArgs(); // zig build run -- tokens riders/default.ride
+     b.step("run", "Run ride").dependOn(&run.step);
+ 
++    // `zig build bench -Doptimize=ReleaseFast`: a million decisions, natively and by both interpreters.
++    const bench = b.addExecutable(.{
++        .name = "bench",
++        .root_module = b.createModule(.{ .root_source_file = b.path("src/bench.zig"), .target = target, .optimize = optimize }),
++    });
++    b.step("bench", "Time a million decisions three ways").dependOn(&b.addRunArtifact(bench).step);
++
+     const tests = b.addTest(.{ .root_module = exe.root_module });
+     b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+ }
+diff --git src/bench.zig src/bench.zig
+new file mode 100644
+--- /dev/null
++++ src/bench.zig
+@@ -0,0 +1,53 @@
++//! A million decisions, three ways: Tour's own Zig (choosePlan), the tree-walker, and the bytecode machine.
++//! `zig build bench -Doptimize=ReleaseFast`
++
++const std = @import("std");
++const value = @import("value.zig");
++const eval = @import("eval.zig");
++const vm = @import("vm.zig");
++
++const decisions = 1_000_000;
++
++fn choosePlan(in: value.Inputs) value.Plan {
++    if (in.energy < 20) return .recover;
++    if (in.plan == .recover and in.energy < 60) return .recover;
++    if (in.to_go < 1000) return .attack;
++    if (in.terrain == .climb and in.keen and in.energy > 50) return .attack;
++    return .steady;
++}
++
++pub fn main(init: std.process.Init) !void {
++    const io = init.io;
++    const gpa = init.gpa;
++    const text = try std.Io.Dir.cwd().readFileAlloc(io, "riders/default.ride", init.arena.allocator(), .limited(1 << 20));
++    const script, const code = try vm.build(init.arena.allocator(), text);
++    // The inputs are made first, so the timings are the decisions alone.
++    const inputs = try gpa.alloc(value.Inputs, decisions);
++    defer gpa.free(inputs);
++    var prng: std.Random.DefaultPrng = .init(1);
++    const r = prng.random();
++    for (inputs) |*in| in.* = .{ .energy = r.float(f64) * 100, .to_go = r.float(f64) * 12_500, .terrain = r.enumValue(value.Terrain), .keen = r.boolean(), .plan = r.enumValue(value.Plan) };
++
++    var counts: [3][3]u32 = @splat(@splat(0)); // per way, how many of each plan: used, so nothing is optimised away
++    var times: [3]i96 = undefined;
++    var e: eval.Evaluator = .{ .script = script, .gpa = gpa };
++    defer e.deinit();
++    for (0..3) |way| {
++        const start = std.Io.Timestamp.now(io, .awake);
++        for (inputs) |in| {
++            const plan = switch (way) {
++                0 => choosePlan(in),
++                1 => try e.run(in),
++                else => vm.run(code, in),
++            };
++            counts[way][@intFromEnum(plan)] += 1;
++        }
++        times[way] = start.untilNow(io, .awake).toNanoseconds();
++    }
++    std.debug.print("same answers all three ways: {}\n", .{std.meta.eql(counts[0], counts[1]) and std.meta.eql(counts[0], counts[2])});
++    for ([_][]const u8{ "Zig (choosePlan)", "tree-walker", "bytecode VM" }, times) |name, ns| {
++        std.debug.print("{s:<17} {d:>6.1} ns a decision\n", .{ name, @as(f64, @floatFromInt(ns)) / decisions });
++    }
++}
+diff --git src/compile.zig src/compile.zig
+new file mode 100644
+--- /dev/null
++++ src/compile.zig
+@@ -0,0 +1,172 @@
++//! The compiler: a checked tree in, a flat list of instructions out, for a small stack machine (vm.zig). Names are
++//! resolved now, once: an input becomes "load input 2", a local becomes "load slot 0". Running no longer looks
++//! anything up by name.
++
++const std = @import("std");
++const ast = @import("ast.zig");
++const value = @import("value.zig");
++const Value = value.Value;
++const Allocator = std.mem.Allocator;
++
++/// The race's inputs, by number instead of by name.
++pub const Input = enum { energy, to_go, terrain, keen, plan };
++
++/// One instruction. Most take their operands from the top of the stack and push their result.
++pub const Instr = union(enum) {
++    push: Value, // a constant: 20, True, climb, attack
++    load_input: Input,
++    load: u8, // a local, by slot
++    store: u8, // pop into a local
++    unary: ast.Op, // not, -
++    binary: ast.Op, // pop two, push one
++    jump: u32, // go to this instruction
++    jump_if_false: u32, // pop; jump if it was False
++    jump_if_false_or_pop: u32, // `and`: if the top is False, leave it and jump; else pop it
++    jump_if_true_or_pop: u32, // `or`: the same, for True
++    @"return", // pop a plan: the answer
++    end, // fell off the end: steady
++};
++
++pub const Code = struct {
++    instrs: []const Instr,
++    lines: []const u32, // each instruction's source line, for `ride disasm`
++    locals: u8, // how many slots the script uses
++};
++
++pub const Compiler = struct {
++    arena: Allocator,
++    script: ast.Script,
++    instrs: std.ArrayList(Instr) = .empty,
++    lines: std.ArrayList(u32) = .empty,
++    slots: std.StringHashMapUnmanaged(u8) = .empty,
++    line: u32 = 1,
++
++    pub fn compile(c: *Compiler) !Code {
++        try c.block(c.script.body);
++        try c.emit(.end);
++        return .{ .instrs = c.instrs.items, .lines = c.lines.items, .locals = @intCast(c.slots.count()) };
++    }
++
++    fn block(c: *Compiler, body: []const ast.Stmt) error{ OutOfMemory, TooManyLocals }!void {
++        for (body) |stmt| switch (stmt) {
++            .assign => |a| {
++                c.line = a.at.line;
++                try c.expr(a.value);
++                try c.emit(.{ .store = try c.slot(a.name) });
++            },
++            .@"return" => |r| {
++                c.line = r.at.line;
++                try c.expr(r.value);
++                try c.emit(.@"return");
++            },
++            .@"if" => |i| {
++                c.line = c.script.exprs[i.condition].at.line;
++                try c.expr(i.condition);
++                const to_else = try c.emitJump(.{ .jump_if_false = undefined });
++                try c.block(i.then);
++                if (i.@"else".len == 0) {
++                    c.patch(to_else);
++                } else {
++                    const to_end = try c.emitJump(.{ .jump = undefined });
++                    c.patch(to_else);
++                    try c.block(i.@"else");
++                    c.patch(to_end);
++                }
++            },
++        };
++    }
++
++    fn expr(c: *Compiler, index: ast.Index) error{ OutOfMemory, TooManyLocals }!void {
++        switch (c.script.exprs[index].kind) {
++            .number => |n| try c.emit(.{ .push = .{ .number = n } }),
++            .boolean => |b| try c.emit(.{ .push = .{ .boolean = b } }),
++            .name => |n| {
++                if (std.meta.stringToEnum(Input, n)) |input| return c.emit(.{ .load_input = input });
++                if (value.builtin(n, .{})) |constant| return c.emit(.{ .push = constant }); // climb, attack...
++                try c.emit(.{ .load = c.slots.get(n).? }); // the checker made sure it has a value
++            },
++            .unary => |u| {
++                try c.expr(u.operand);
++                try c.emit(.{ .unary = u.op });
++            },
++            .binary => |b| switch (b.op) {
++                // `a and b`: if a is False, that's the answer, and b is never looked at
++                .@"and", .@"or" => {
++                    try c.expr(b.lhs);
++                    const skip = try c.emitJump(if (b.op == .@"and") .{ .jump_if_false_or_pop = undefined } else .{ .jump_if_true_or_pop = undefined });
++                    try c.expr(b.rhs);
++                    c.patch(skip);
++                },
++                else => {
++                    try c.expr(b.lhs);
++                    try c.expr(b.rhs);
++                    try c.emit(.{ .binary = b.op });
++                },
++            },
++        }
++    }
++
++    fn slot(c: *Compiler, name: []const u8) !u8 {
++        const entry = try c.slots.getOrPut(c.arena, name);
++        if (!entry.found_existing) {
++            if (c.slots.count() > 255) return error.TooManyLocals;
++            entry.value_ptr.* = @intCast(c.slots.count() - 1);
++        }
++        return entry.value_ptr.*;
++    }
++
++    fn emit(c: *Compiler, instr: Instr) !void {
++        try c.instrs.append(c.arena, instr);
++        try c.lines.append(c.arena, c.line);
++    }
++
++    /// A jump whose target isn't known yet: emitted now, and `patch`ed when the compiler gets there.
++    fn emitJump(c: *Compiler, instr: Instr) !usize {
++        try c.emit(instr);
++        return c.instrs.items.len - 1;
++    }
++
++    fn patch(c: *Compiler, at: usize) void {
++        const here: u32 = @intCast(c.instrs.items.len);
++        switch (c.instrs.items[at]) {
++            inline .jump, .jump_if_false, .jump_if_false_or_pop, .jump_if_true_or_pop => |_, tag| c.instrs.items[at] = @unionInit(Instr, @tagName(tag), here),
++            else => unreachable,
++        }
++    }
++};
++
++/// The instructions written out, one a line, with the source line each came from (as Python's `dis` shows).
++pub fn disassemble(w: *std.Io.Writer, code: Code) !void {
++    var last_line: u32 = 0;
++    for (code.instrs, code.lines, 0..) |instr, line, i| {
++        if (line != last_line) try w.print("{d:>3}", .{line}) else try w.writeAll("   ");
++        last_line = line;
++        try w.print("  {d:>3}  {s}", .{ i, @tagName(instr) });
++        if (instr != .@"return" and instr != .end) try w.splatByteAll(' ', 22 - @tagName(instr).len);
++        switch (instr) {
++            .push => |v| switch (v) {
++                .number => |n| try w.print("{d}", .{n}),
++                .boolean => |b| try w.writeAll(if (b) "True" else "False"),
++                inline .terrain, .plan => |e| try w.writeAll(@tagName(e)),
++            },
++            .load_input => |input| try w.writeAll(@tagName(input)),
++            .load, .store => |s| try w.print("slot {d}", .{s}),
++            .unary, .binary => |op| try w.writeAll(ast.symbol(op)),
++            .jump, .jump_if_false, .jump_if_false_or_pop, .jump_if_true_or_pop => |to| try w.print("to {d}", .{to}),
++            .@"return", .end => {},
++        }
++        try w.writeAll("\n");
++    }
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -9,10 +9,11 @@ const ast = @import("ast.zig");
+ const parser = @import("parser.zig");
+ const check = @import("check.zig");
+ const value = @import("value.zig");
+-const Evaluator = @import("eval.zig").Evaluator;
++const compile = @import("compile.zig");
++const vm = @import("vm.zig");
+ 
+ const usage =
+-    \\usage: ride tokens|check|tree <file.ride>
++    \\usage: ride tokens|check|tree|disasm <file.ride>
+     \\       ride run <file.ride> [--energy N] [--to-go M] [--terrain flat|climb|descent] [--keen] [--plan P]
+     \\
+ ;
+@@ -26,7 +27,7 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+     const args = try init.minimal.args.toSlice(arena);
+     if (args.len < 3) return out.writeAll(usage);
+-    const command = std.meta.stringToEnum(enum { tokens, check, tree, run }, args[1]) orelse return out.writeAll(usage);
++    const command = std.meta.stringToEnum(enum { tokens, check, tree, disasm, run }, args[1]) orelse return out.writeAll(usage);
+     const inputs = parseInputs(args[3..]) catch return out.writeAll(usage);
+     if (command != .run and args.len != 3) return out.writeAll(usage);
+     const path = args[2];
+@@ -42,10 +43,11 @@ pub fn main(init: std.process.Init) !void {
+     switch (command) {
+         .check => try out.print("{s}: ok, {d} statements\n", .{ path, script.body.len }),
+         .tree => try ast.print(out, script, script.body, 0),
+-        .run => {
+-            var e: Evaluator = .{ .script = script, .gpa = init.gpa };
+-            defer e.deinit();
+-            try out.print("{s}\n", .{@tagName(try e.run(inputs))});
++        .run, .disasm => {
++            var c: compile.Compiler = .{ .arena = arena, .script = script };
++            const code = try c.compile();
++            if (command == .disasm) return compile.disassemble(out, code);
++            try out.print("{s}\n", .{@tagName(vm.run(code, inputs))}); // the machine, from this step on
+         },
+         .tokens => unreachable,
+     }
+@@ -108,4 +110,6 @@ test {
+     _ = ast;
+     _ = check;
+     _ = @import("eval.zig");
++    _ = @import("compile.zig");
++    _ = @import("vm.zig");
+ }
+diff --git src/vm.zig src/vm.zig
+new file mode 100644
+--- /dev/null
++++ src/vm.zig
+@@ -0,0 +1,210 @@
++//! The virtual machine: runs compiled instructions, one after another, with a stack for values in flight and a slot
++//! for each local. One loop and one switch: no tree to walk, no names to look up.
++
++const std = @import("std");
++const value = @import("value.zig");
++const compile = @import("compile.zig");
++const eval = @import("eval.zig");
++const Value = value.Value;
++const Plan = value.Plan;
++
++/// The plan `code` gives for these inputs. Like the tree-walker, it can't fail: the checker saw to that, and the
++/// compiler keeps the stack within its 256 places (expressions are nested at most 200 deep).
++pub fn run(code: compile.Code, inputs: value.Inputs) Plan {
++    var stack: [256]Value = undefined;
++    var top: usize = 0;
++    var slots: [256]Value = undefined;
++    var pc: usize = 0;
++    while (true) {
++        const instr = code.instrs[pc];
++        pc += 1;
++        switch (instr) {
++            .push => |v| {
++                stack[top] = v;
++                top += 1;
++            },
++            .load_input => |input| {
++                stack[top] = switch (input) {
++                    .energy => .{ .number = inputs.energy },
++                    .to_go => .{ .number = inputs.to_go },
++                    .terrain => .{ .terrain = inputs.terrain },
++                    .keen => .{ .boolean = inputs.keen },
++                    .plan => .{ .plan = inputs.plan },
++                };
++                top += 1;
++            },
++            .load => |s| {
++                stack[top] = slots[s];
++                top += 1;
++            },
++            .store => |s| {
++                top -= 1;
++                slots[s] = stack[top];
++            },
++            .unary => |op| stack[top - 1] = switch (op) {
++                .not => .{ .boolean = !stack[top - 1].boolean },
++                .neg => .{ .number = -stack[top - 1].number },
++                else => unreachable,
++            },
++            .binary => |op| {
++                top -= 1;
++                const l = stack[top - 1];
++                const r = stack[top];
++                stack[top - 1] = switch (op) {
++                    .eq => .{ .boolean = std.meta.eql(l, r) },
++                    .ne => .{ .boolean = !std.meta.eql(l, r) },
++                    else => eval.arithmetic(op, l.number, r.number),
++                };
++            },
++            .jump => |to| pc = to,
++            .jump_if_false => |to| {
++                top -= 1;
++                if (!stack[top].boolean) pc = to;
++            },
++            .jump_if_false_or_pop => |to| if (!stack[top - 1].boolean) {
++                pc = to;
++            } else {
++                top -= 1;
++            },
++            .jump_if_true_or_pop => |to| if (stack[top - 1].boolean) {
++                pc = to;
++            } else {
++                top -= 1;
++            },
++            .@"return" => return stack[top - 1].plan,
++            .end => return .steady,
++        }
++    }
++}
++
++/// Checks and compiles `text`, for the tests and the benchmark.
++pub fn build(arena: std.mem.Allocator, text: []const u8) !struct { @import("ast.zig").Script, compile.Code } {
++    var problem: []const u8 = "";
++    var at: @import("lexer.zig").Position = .{};
++    const script = try @import("check.zig").checkText(arena, text, &problem, &at);
++    var c: compile.Compiler = .{ .arena = arena, .script = script };
++    return .{ script, try c.compile() };
++}
++
++/// A random script that the checker accepts: ifs, elifs and elses, locals, and expressions of every kind, nested.
++const Generator = struct {
++    r: std.Random,
++    w: *std.Io.Writer,
++    locals: u8 = 0, // n0, n1, ...: numbers assigned at the top level
++
++    fn script(g: *Generator) !void {
++        for (0..g.r.uintAtMost(u8, 2)) |_| {
++            try g.w.print("n{d} = ", .{g.locals});
++            try g.number(2);
++            try g.w.writeAll("\n");
++            g.locals += 1;
++        }
++        for (0..1 + g.r.uintAtMost(u8, 3)) |_| try g.statement(0, 2);
++        try g.w.print("return {s}\n", .{@tagName(g.r.enumValue(Plan))});
++    }
++
++    fn statement(g: *Generator, indent: usize, depth: u8) !void {
++        try g.w.splatByteAll(' ', indent);
++        try g.w.writeAll("if ");
++        try g.boolean(3);
++        try g.w.writeAll(":\n");
++        if (depth > 0 and g.r.boolean()) try g.statement(indent + 4, depth - 1);
++        try g.w.splatByteAll(' ', indent + 4);
++        try g.w.print("return {s}\n", .{@tagName(g.r.enumValue(Plan))});
++        if (g.r.boolean()) {
++            try g.w.splatByteAll(' ', indent);
++            try g.w.writeAll(if (g.r.boolean()) "else:\n" else "elif keen:\n");
++            try g.w.splatByteAll(' ', indent + 4);
++            try g.w.print("return {s}\n", .{@tagName(g.r.enumValue(Plan))});
++        }
++    }
++
++    fn boolean(g: *Generator, depth: u8) !void {
++        switch (if (depth == 0) g.r.uintLessThan(u8, 3) else g.r.uintLessThan(u8, 7)) {
++            0 => try g.w.writeAll(if (g.r.boolean()) "keen" else "True"),
++            1 => try g.w.print("terrain == {s}", .{@tagName(g.r.enumValue(value.Terrain))}),
++            2 => try g.w.print("plan != {s}", .{@tagName(g.r.enumValue(Plan))}),
++            3, 4 => {
++                try g.w.writeAll("(");
++                try g.boolean(depth - 1);
++                try g.w.writeAll(if (g.r.boolean()) " and " else " or ");
++                try g.boolean(depth - 1);
++                try g.w.writeAll(")");
++            },
++            5 => {
++                try g.w.writeAll("not ");
++                try g.boolean(depth - 1);
++            },
++            else => {
++                try g.number(depth - 1);
++                const comparisons = [_][]const u8{ " < ", " <= ", " > ", " >= ", " == ", " != " };
++                try g.w.writeAll(comparisons[g.r.uintLessThan(usize, comparisons.len)]);
++                try g.number(depth - 1);
++            },
++        }
++    }
++
++    fn number(g: *Generator, depth: u8) !void {
++        switch (if (depth == 0) g.r.uintLessThan(u8, 3) else g.r.uintLessThan(u8, 5)) {
++            0 => try g.w.writeAll(if (g.r.boolean()) "energy" else "to_go"),
++            1 => try g.w.print("{d}", .{g.r.uintAtMost(u16, 2000)}),
++            2 => if (g.locals > 0) try g.w.print("n{d}", .{g.r.uintLessThan(u8, g.locals)}) else try g.w.writeAll("energy"),
++            else => {
++                try g.w.writeAll("(");
++                try g.number(depth - 1);
++                const operators = [_][]const u8{ " + ", " - ", " * ", " / " };
++                try g.w.writeAll(operators[g.r.uintLessThan(usize, operators.len)]);
++                try g.number(depth - 1);
++                try g.w.writeAll(")");
++            },
++        }
++    }
++};
++
++test "the VM and the tree-walker agree, on 2000 random scripts with 50 random inputs each" {
++    var prng: std.Random.DefaultPrng = .init(11);
++    const r = prng.random();
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    for (0..2000) |_| {
++        _ = arena.reset(.retain_capacity);
++        var text: std.Io.Writer.Allocating = .init(arena.allocator());
++        var g: Generator = .{ .r = r, .w = &text.writer };
++        try g.script();
++        const script, const code = try build(arena.allocator(), text.written());
++        var e: eval.Evaluator = .{ .script = script, .gpa = std.testing.allocator };
++        defer e.deinit();
++        for (0..50) |_| {
++            const in: value.Inputs = .{ .energy = r.float(f64) * 100, .to_go = r.float(f64) * 3000, .terrain = r.enumValue(value.Terrain), .keen = r.boolean(), .plan = r.enumValue(Plan) };
++            try std.testing.expectEqual(try e.run(in), run(code, in));
++        }
++    }
++}
++
++test "and and or skip their right side: the instructions" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    _, const code = try build(arena.allocator(), "if energy < 20 and keen:\n    return recover\n");
++    var out: std.Io.Writer.Allocating = .init(arena.allocator());
++    try compile.disassemble(&out.writer, code);
++    try std.testing.expectEqualStrings(
++        \\  1    0  load_input            energy
++        \\       1  push                  20
++        \\       2  binary                <
++        \\       3  jump_if_false_or_pop  to 5
++        \\       4  load_input            keen
++        \\       5  jump_if_false         to 8
++        \\  2    6  push                  recover
++        \\       7  return
++        \\       8  end
++        \\
++    , out.written());
++}

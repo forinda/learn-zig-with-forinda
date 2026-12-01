@@ -39,8 +39,8 @@ with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Windows.
 13. **Shipping**: Profiling, making it faster where it matters, release builds for every system, and handing it over.
 
 After the parts come projects, built the same way: first **a key-value database** (a log, an index, crash recovery
-and compaction), then **a Redis-compatible server** that real `redis-cli` and `redis-benchmark` talk to, then an
-interpreter.
+and compaction), then **a Redis-compatible server** that real `redis-cli` and `redis-benchmark` talk to, then **an
+interpreter** for `ride`, a Python-looking language for computer riders' tactics.
 
 ## Running a step
 

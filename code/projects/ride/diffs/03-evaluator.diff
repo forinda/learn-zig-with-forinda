@@ -1,0 +1,522 @@
+diff --git src/check.zig src/check.zig
+new file mode 100644
+--- /dev/null
++++ src/check.zig
+@@ -0,0 +1,212 @@
++//! The checker: reads a script's tree before it ever runs, and refuses anything running couldn't do. A name nobody
++//! gave a value, a number compared with a terrain, an `if` on a number, a plan that isn't one. A script that passes
++//! can't fail while it runs, so the race never has to deal with a script error mid-race.
++
++const std = @import("std");
++const ast = @import("ast.zig");
++const value = @import("value.zig");
++const Position = @import("lexer.zig").Position;
++const Type = value.Type;
++const Allocator = std.mem.Allocator;
++
++/// The local names known at a point in the script, and their types.
++const Locals = std.StringHashMapUnmanaged(Type);
++
++pub const Checker = struct {
++    arena: Allocator,
++    script: ast.Script,
++    problem: []const u8 = "",
++    problem_at: Position = .{},
++
++    pub fn check(c: *Checker) error{ Check, OutOfMemory }!void {
++        var locals: Locals = .empty;
++        try c.block(c.script.body, &locals);
++    }
++
++    /// Checks a block, leaving in `locals` the names certainly given a value by the end of it, on every path.
++    fn block(c: *Checker, body: []const ast.Stmt, locals: *Locals) !void {
++        for (body) |stmt| switch (stmt) {
++            .assign => |a| {
++                if (value.builtin(a.name, .{}) != null) return c.fail(a.at, "{s} comes from the race, and can't be assigned", .{a.name});
++                const t = try c.expr(a.value, locals);
++                if (locals.get(a.name)) |was| if (was != t) {
++                    return c.fail(a.at, "{s} was {s}, and can't become {s}", .{ a.name, value.typeName(was), value.typeName(t) });
++                };
++                try locals.put(c.arena, a.name, t);
++            },
++            .@"return" => |r| {
++                const t = try c.expr(r.value, locals);
++                if (t != .plan) return c.fail(r.at, "return needs a plan (steady, attack or recover), not {s}", .{value.typeName(t)});
++            },
++            .@"if" => |i| {
++                const t = try c.expr(i.condition, locals);
++                if (t != .boolean) return c.fail(c.script.exprs[i.condition].at, "an if needs True or False, not {s}", .{value.typeName(t)});
++                var then = try locals.clone(c.arena);
++                try c.block(i.then, &then);
++                var otherwise = try locals.clone(c.arena);
++                try c.block(i.@"else", &otherwise);
++                // After the if: names given a value on both sides. A side that always returns doesn't count: the
++                // script never gets past the if that way.
++                locals.* = if (returns(i.then)) otherwise else if (returns(i.@"else")) then else try both(c.arena, then, otherwise);
++            },
++        };
++    }
++
++    /// The type an expression always has, or an error saying why it can't have one.
++    fn expr(c: *Checker, index: ast.Index, locals: *const Locals) !Type {
++        const e = c.script.exprs[index];
++        switch (e.kind) {
++            .number => return .number,
++            .boolean => return .boolean,
++            .name => |n| {
++                if (value.builtin(n, .{})) |v| return v;
++                if (locals.get(n)) |t| return t;
++                return c.fail(e.at, "{s} has no value here{s}", .{ n, try c.suggest(n, locals) });
++            },
++            .unary => |u| {
++                const t = try c.expr(u.operand, locals);
++                const want: Type = if (u.op == .not) .boolean else .number;
++                if (t != want) return c.fail(e.at, "{s} needs {s}, not {s}", .{ ast.symbol(u.op), value.typeName(want), value.typeName(t) });
++                return t;
++            },
++            .binary => |b| {
++                const l = try c.expr(b.lhs, locals);
++                const r = try c.expr(b.rhs, locals);
++                const want: ?Type = switch (b.op) {
++                    .add, .sub, .mul, .div, .lt, .le, .gt, .ge => .number,
++                    .@"and", .@"or" => .boolean,
++                    .eq, .ne => null, // any type, the same on both sides
++                    .not, .neg => unreachable,
++                };
++                if (want) |w| if (l != w or r != w) {
++                    return c.fail(e.at, "{s} needs {s} on both sides, not {s} and {s}", .{ ast.symbol(b.op), value.typeName(w), value.typeName(l), value.typeName(r) });
++                };
++                if (l != r) return c.fail(e.at, "{s} compares {s} with {s}: they're never equal", .{ ast.symbol(b.op), value.typeName(l), value.typeName(r) });
++                return switch (b.op) {
++                    .add, .sub, .mul, .div => .number,
++                    else => .boolean,
++                };
++            },
++        }
++    }
++
++    /// ", did you mean energy?" when a known name is one or two letters away (edit distance, as in Part 5).
++    fn suggest(c: *Checker, name: []const u8, locals: *const Locals) ![]const u8 {
++        const known = [_][]const u8{ "energy", "to_go", "terrain", "keen", "plan", "flat", "climb", "descent", "steady", "attack", "recover" };
++        var best: ?[]const u8 = null;
++        var best_distance: usize = 3;
++        var names = locals.keyIterator();
++        for (known) |k| try consider(name, k, &best, &best_distance);
++        while (names.next()) |k| try consider(name, k.*, &best, &best_distance);
++        return if (best) |b| std.fmt.allocPrint(c.arena, ", did you mean {s}?", .{b}) else "";
++    }
++
++    fn fail(c: *Checker, at: Position, comptime fmt: []const u8, args: anytype) error{ Check, OutOfMemory } {
++        c.problem = try std.fmt.allocPrint(c.arena, fmt, args);
++        c.problem_at = at;
++        return error.Check;
++    }
++};
++
++fn consider(name: []const u8, candidate: []const u8, best: *?[]const u8, best_distance: *usize) !void {
++    const d = editDistance(name, candidate);
++    if (d < best_distance.*) {
++        best.* = candidate;
++        best_distance.* = d;
++    }
++}
++
++/// How many one-letter changes turn `a` into `b` (Levenshtein), for names of at most 32 letters.
++fn editDistance(a: []const u8, b: []const u8) usize {
++    if (a.len > 32 or b.len > 32) return 99;
++    var row: [33]usize = undefined;
++    for (&row, 0..) |*cell, j| cell.* = j;
++    for (a, 1..) |ca, i| {
++        var diagonal = row[0];
++        row[0] = i;
++        for (b, 1..) |cb, j| {
++            const above = row[j];
++            row[j] = @min(@min(row[j] + 1, row[j - 1] + 1), diagonal + @intFromBool(ca != cb));
++            diagonal = above;
++        }
++    }
++    return row[b.len];
++}
++
++/// Whether running `body` always reaches a return.
++fn returns(body: []const ast.Stmt) bool {
++    if (body.len == 0) return false;
++    return switch (body[body.len - 1]) {
++        .@"return" => true,
++        .@"if" => |i| returns(i.then) and returns(i.@"else"),
++        .assign => false,
++    };
++}
++
++/// The names in both maps (with the same type: the checker has already refused a change of type).
++fn both(arena: Allocator, a: Locals, b: Locals) !Locals {
++    var out: Locals = .empty;
++    var it = a.iterator();
++    while (it.next()) |e| if (b.contains(e.key_ptr.*)) try out.put(arena, e.key_ptr.*, e.value_ptr.*);
++    return out;
++}
++
++/// Parses and checks `text`; the problem and where, if there is one.
++pub fn checkText(arena: Allocator, text: []const u8, problem: *[]const u8, at: *Position) !ast.Script {
++    const script = try @import("parser.zig").parse(arena, text, problem, at);
++    var c: Checker = .{ .arena = arena, .script = script };
++    c.check() catch |err| {
++        problem.* = c.problem;
++        at.* = c.problem_at;
++        return err;
++    };
++    return script;
++}
++
++test "the checker's errors, in plain words, and where" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const cases = [_]struct { []const u8, []const u8, u32, u32 }{
++        .{ "if energy:\n    return attack\n", "an if needs True or False, not a number", 1, 4 },
++        .{ "if terrain == 3:\n    return attack\n", "== compares a terrain with a number: they're never equal", 1, 12 },
++        .{ "return energy\n", "return needs a plan (steady, attack or recover), not a number", 1, 1 },
++        .{ "energy = 5\n", "energy comes from the race, and can't be assigned", 1, 1 },
++        .{ "if enrgy < 20:\n    return recover\n", "enrgy has no value here, did you mean energy?", 1, 4 },
++        .{ "x = 1\nx = keen\n", "x was a number, and can't become True or False", 2, 1 },
++        .{ "if keen:\n    t = 5\nreturn steady if t\n", "expected the end of the line, found if", 3, 15 },
++        .{ "if keen:\n    t = 5\nif t > 3:\n    return attack\n", "t has no value here", 3, 4 },
++        .{ "x = keen and 3\n", "and needs True or False on both sides, not True or False and a number", 1, 10 },
++    };
++    for (cases) |c| {
++        var problem: []const u8 = "";
++        var at: Position = .{};
++        _ = checkText(arena.allocator(), c[0], &problem, &at) catch {};
++        try std.testing.expectEqualStrings(c[1], problem);
++        try std.testing.expectEqual(Position{ .line = c[2], .column = c[3] }, at);
++    }
++}
++
++test "a name given a value on every path is fine after the if; a returning branch doesn't count" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var problem: []const u8 = "";
++    var at: Position = .{};
++    _ = try checkText(arena.allocator(),
++        \\if keen:
++        \\    push = 60
++        \\else:
++        \\    push = 80
++        \\if energy < 10:
++        \\    return recover
++        \\else:
++        \\    late = to_go < 1000
++        \\if late and energy > push:
++        \\    return attack
++        \\return steady
++        \\
++    , &problem, &at);
++}
+diff --git src/eval.zig src/eval.zig
+new file mode 100644
+--- /dev/null
++++ src/eval.zig
+@@ -0,0 +1,168 @@
++//! The tree-walking evaluator: runs a checked script by visiting its tree, statement by statement, expression by
++//! expression. It has no errors to return: the checker has already refused everything that could go wrong.
++
++const std = @import("std");
++const ast = @import("ast.zig");
++const value = @import("value.zig");
++const Value = value.Value;
++const Plan = value.Plan;
++
++pub const Evaluator = struct {
++    script: ast.Script,
++    inputs: value.Inputs = .{},
++    /// The script's own names and their values, for one run (kept between runs, emptied, to reuse the memory).
++    locals: std.StringHashMapUnmanaged(Value) = .empty,
++    gpa: std.mem.Allocator,
++
++    pub fn deinit(e: *Evaluator) void {
++        e.locals.deinit(e.gpa);
++    }
++
++    /// The plan the script gives for these inputs; falling off the end is `steady`.
++    pub fn run(e: *Evaluator, inputs: value.Inputs) error{OutOfMemory}!Plan {
++        e.inputs = inputs;
++        e.locals.clearRetainingCapacity();
++        return try e.block(e.script.body) orelse .steady;
++    }
++
++    /// Runs statements; a plan if one of them returned.
++    fn block(e: *Evaluator, body: []const ast.Stmt) error{OutOfMemory}!?Plan {
++        for (body) |stmt| switch (stmt) {
++            .assign => |a| try e.locals.put(e.gpa, a.name, e.expr(a.value)),
++            .@"return" => |r| return e.expr(r.value).plan,
++            .@"if" => |i| {
++                const taken = if (e.expr(i.condition).boolean) i.then else i.@"else";
++                if (try e.block(taken)) |plan| return plan;
++            },
++        };
++        return null;
++    }
++
++    fn expr(e: *Evaluator, index: ast.Index) Value {
++        return switch (e.script.exprs[index].kind) {
++            .number => |n| .{ .number = n },
++            .boolean => |b| .{ .boolean = b },
++            .name => |n| value.builtin(n, e.inputs) orelse e.locals.get(n).?, // .?: the checker made sure it's set
++            .unary => |u| switch (u.op) {
++                .not => .{ .boolean = !e.expr(u.operand).boolean },
++                .neg => .{ .number = -e.expr(u.operand).number },
++                else => unreachable,
++            },
++            .binary => |b| switch (b.op) {
++                // `and` and `or` look at their right side only when they need to, as in Python
++                .@"and" => .{ .boolean = e.expr(b.lhs).boolean and e.expr(b.rhs).boolean },
++                .@"or" => .{ .boolean = e.expr(b.lhs).boolean or e.expr(b.rhs).boolean },
++                .eq => .{ .boolean = equal(e.expr(b.lhs), e.expr(b.rhs)) },
++                .ne => .{ .boolean = !equal(e.expr(b.lhs), e.expr(b.rhs)) },
++                else => arithmetic(b.op, e.expr(b.lhs).number, e.expr(b.rhs).number),
++            },
++        };
++    }
++};
++
++fn equal(a: Value, b: Value) bool {
++    return switch (a) {
++        .number => |n| n == b.number,
++        .boolean => |x| x == b.boolean,
++        .terrain => |t| t == b.terrain,
++        .plan => |p| p == b.plan,
++    };
++}
++
++/// The number operators. Dividing by zero gives infinity (f64's rule), not an error: a script can't fail.
++pub fn arithmetic(op: ast.Op, l: f64, r: f64) Value {
++    return switch (op) {
++        .add => .{ .number = l + r },
++        .sub => .{ .number = l - r },
++        .mul => .{ .number = l * r },
++        .div => .{ .number = l / r },
++        .lt => .{ .boolean = l < r },
++        .le => .{ .boolean = l <= r },
++        .gt => .{ .boolean = l > r },
++        .ge => .{ .boolean = l >= r },
++        else => unreachable,
++    };
++}
++
++const default_script =
++    \\if energy < 20:
++    \\    return recover
++    \\if plan == recover and energy < 60:
++    \\    return recover
++    \\if to_go < 1000:
++    \\    return attack
++    \\if terrain == climb and keen and energy > 50:
++    \\    return attack
++    \\return steady
++    \\
++;
++
++/// Tour's choosePlan, copied here so the test can hold the script to it.
++fn choosePlan(in: value.Inputs) Plan {
++    if (in.energy < 20) return .recover;
++    if (in.plan == .recover and in.energy < 60) return .recover;
++    if (in.to_go < 1000) return .attack;
++    if (in.terrain == .climb and in.keen and in.energy > 50) return .attack;
++    return .steady;
++}
++
++test "the game's tactics as a script give choosePlan's answer, for every combination of inputs" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var problem: []const u8 = "";
++    var at: @import("lexer.zig").Position = .{};
++    var e: Evaluator = .{ .script = try @import("check.zig").checkText(arena.allocator(), default_script, &problem, &at), .gpa = std.testing.allocator };
++    defer e.deinit();
++    var tried: usize = 0;
++    for (0..101) |energy| for ([_]f64{ 0, 500, 999, 1000, 5000 }) |to_go| for (std.enums.values(value.Terrain)) |terrain| {
++        for ([_]bool{ false, true }) |keen| for (std.enums.values(Plan)) |plan| {
++            const in: value.Inputs = .{ .energy = @floatFromInt(energy), .to_go = to_go, .terrain = terrain, .keen = keen, .plan = plan };
++            try std.testing.expectEqual(choosePlan(in), try e.run(in));
++            tried += 1;
++        };
++    };
++    try std.testing.expectEqual(@as(usize, 9090), tried);
++}
++
++test "damaged scripts that pass the checker always run, for any inputs" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(3);
++    const r = prng.random();
++    var buffer: [default_script.len + 8]u8 = undefined;
++    var passed: usize = 0;
++    for (0..20_000) |_| {
++        _ = arena.reset(.retain_capacity);
++        const len = default_script.len;
++        @memcpy(buffer[0..len], default_script);
++        for (0..r.uintAtMost(u8, 2)) |_| { // swap two characters, or blank one out
++            const i = r.uintLessThan(usize, len);
++            const j = r.uintLessThan(usize, len);
++            if (r.boolean()) std.mem.swap(u8, &buffer[i], &buffer[j]) else buffer[i] = ' ';
++        }
++        var problem: []const u8 = "";
++        var at: @import("lexer.zig").Position = .{};
++        const script = @import("check.zig").checkText(arena.allocator(), buffer[0..len], &problem, &at) catch continue;
++        passed += 1;
++        var e: Evaluator = .{ .script = script, .gpa = std.testing.allocator };
++        defer e.deinit();
++        for (0..20) |_| _ = try e.run(.{
++            .energy = r.float(f64) * 100,
++            .to_go = r.float(f64) * 20_000,
++            .terrain = r.enumValue(value.Terrain),
++            .keen = r.boolean(),
++            .plan = r.enumValue(Plan),
++        });
++    }
++    try std.testing.expect(passed > 1000); // enough scripts got through to mean something
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,15 +1,19 @@
+ //! ride: a small language for computer riders' tactics, and its interpreter.
+ //!
+ //!     zig build run -- check riders/default.ride
+-//!     zig build run -- tree riders/default.ride
++//!     zig build run -- run riders/default.ride --energy 30 --to-go 800 --terrain climb --keen
+ 
+ const std = @import("std");
+ const lexer = @import("lexer.zig");
+ const ast = @import("ast.zig");
+ const parser = @import("parser.zig");
++const check = @import("check.zig");
++const value = @import("value.zig");
++const Evaluator = @import("eval.zig").Evaluator;
+ 
+ const usage =
+     \\usage: ride tokens|check|tree <file.ride>
++    \\       ride run <file.ride> [--energy N] [--to-go M] [--terrain flat|climb|descent] [--keen] [--plan P]
+     \\
+ ;
+ 
+@@ -21,25 +25,58 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+     const args = try init.minimal.args.toSlice(arena);
+-    if (args.len != 3) return out.writeAll(usage);
+-    const command = std.meta.stringToEnum(enum { tokens, check, tree }, args[1]) orelse return out.writeAll(usage);
++    if (args.len < 3) return out.writeAll(usage);
++    const command = std.meta.stringToEnum(enum { tokens, check, tree, run }, args[1]) orelse return out.writeAll(usage);
++    const inputs = parseInputs(args[3..]) catch return out.writeAll(usage);
++    if (command != .run and args.len != 3) return out.writeAll(usage);
+     const path = args[2];
+     const text = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(1024 * 1024));
+ 
+     if (command == .tokens) return tokens(out, path, text);
+     var problem: []const u8 = "";
+     var at: lexer.Position = .{};
+-    const script = parser.parse(arena, text, &problem, &at) catch |err| switch (err) {
++    const script = check.checkText(arena, text, &problem, &at) catch |err| switch (err) {
+         error.OutOfMemory => return err,
+         else => return report(out, path, text, at, problem),
+     };
+     switch (command) {
+         .check => try out.print("{s}: ok, {d} statements\n", .{ path, script.body.len }),
+         .tree => try ast.print(out, script, script.body, 0),
++        .run => {
++            var e: Evaluator = .{ .script = script, .gpa = init.gpa };
++            defer e.deinit();
++            try out.print("{s}\n", .{@tagName(try e.run(inputs))});
++        },
+         .tokens => unreachable,
+     }
+ }
+ 
++/// `--energy 30 --to-go 800 --terrain climb --keen --plan recover`: the race's inputs, by hand.
++fn parseInputs(args: []const [:0]const u8) !value.Inputs {
++    var in: value.Inputs = .{};
++    var i: usize = 0;
++    while (i < args.len) : (i += 1) {
++        const a = args[i];
++        if (std.mem.eql(u8, a, "--keen")) {
++            in.keen = true;
++            continue;
++        }
++        if (i + 1 >= args.len) return error.Usage;
++        i += 1;
++        const v = args[i];
++        if (std.mem.eql(u8, a, "--energy")) {
++            in.energy = try std.fmt.parseFloat(f64, v);
++        } else if (std.mem.eql(u8, a, "--to-go")) {
++            in.to_go = try std.fmt.parseFloat(f64, v);
++        } else if (std.mem.eql(u8, a, "--terrain")) {
++            in.terrain = std.meta.stringToEnum(value.Terrain, v) orelse return error.Usage;
++        } else if (std.mem.eql(u8, a, "--plan")) {
++            in.plan = std.meta.stringToEnum(value.Plan, v) orelse return error.Usage;
++        } else return error.Usage;
++    }
++    return in;
++}
++
+ /// An error as Zig and Python show theirs: where, what, the line itself, and a caret under the place.
+ fn report(out: *std.Io.Writer, path: []const u8, text: []const u8, at: lexer.Position, problem: []const u8) !void {
+@@ -69,4 +106,6 @@ test {
+     _ = lexer;
+     _ = parser;
+     _ = ast;
++    _ = check;
++    _ = @import("eval.zig");
+ }
+diff --git src/value.zig src/value.zig
+new file mode 100644
+--- /dev/null
++++ src/value.zig
+@@ -0,0 +1,51 @@
++//! What a script works with: the race's inputs, and the values expressions have.
++
++const std = @import("std");
++
++/// The same as Tour's: what's under a rider's wheels, and what it has decided to do.
++pub const Terrain = enum { flat, climb, descent };
++pub const Plan = enum { steady, attack, recover };
++
++/// A value while the script runs. The checker has made sure each expression is always the same kind.
++pub const Value = union(enum) {
++    number: f64,
++    boolean: bool,
++    terrain: Terrain,
++    plan: Plan,
++};
++
++/// A value's kind, as the checker reasons about it before anything runs.
++pub const Type = std.meta.Tag(Value);
++
++/// What the race tells a script each second. Scripts can read these, not change them.
++pub const Inputs = struct {
++    energy: f64 = 100, // 0 to 100
++    to_go: f64 = 5000, // metres to the line
++    terrain: Terrain = .flat,
++    keen: bool = false,
++    plan: Plan = .steady, // what the rider is doing now
++};
++
++/// The names a script can read without assigning them: the inputs, and the terrain and plan names.
++pub fn builtin(name: []const u8, inputs: Inputs) ?Value {
++    if (std.mem.eql(u8, name, "energy")) return .{ .number = inputs.energy };
++    if (std.mem.eql(u8, name, "to_go")) return .{ .number = inputs.to_go };
++    if (std.mem.eql(u8, name, "terrain")) return .{ .terrain = inputs.terrain };
++    if (std.mem.eql(u8, name, "keen")) return .{ .boolean = inputs.keen };
++    if (std.mem.eql(u8, name, "plan")) return .{ .plan = inputs.plan };
++    if (std.meta.stringToEnum(Terrain, name)) |t| return .{ .terrain = t };
++    if (std.meta.stringToEnum(Plan, name)) |p| return .{ .plan = p };
++    return null;
++}
++
++/// How a type is named in an error.
++pub fn typeName(t: Type) []const u8 {
++    return switch (t) {
++        .number => "a number",
++        .boolean => "True or False",
++        .terrain => "a terrain",
++        .plan => "a plan",
++    };
++}
