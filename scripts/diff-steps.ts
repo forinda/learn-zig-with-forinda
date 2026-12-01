@@ -3,8 +3,9 @@
 // of a guide page (code/diffs/NN-slug.diff, written by `pnpm diffs`, checked in CI with `--check`).
 // `node scripts/diff-steps.ts <from> <to>` prints the patch between two steps.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listSteps, STEPS } from './check-steps.ts'
 
@@ -12,39 +13,50 @@ export const DIFFS = fileURLToPath(new URL('../code/diffs/', import.meta.url))
 
 const FILES = ['build.zig', 'build.zig.zon', 'src', 'courses', 'tools', 'packages']
 
-/** The diff from step folder `prev` to its sibling `cur`, with paths as the reader sees them (src/main.zig). */
+/** The diff from step folder `prev` to its sibling `cur`, with paths as the reader sees them (src/main.zig).
+ * Only files git would keep are compared (never a local .zig-cache or zig-pkg): each step's kept files are copied into
+ * a scratch folder first, and git diffs the copies, so moved files still show as renames. */
 export function diffStep(prev: string, cur: string): string {
-  const parent = dirname(cur)
   const [a, b] = [basename(prev), basename(cur)]
-  let out = ''
-  for (const f of FILES) {
-    const [inPrev, inCur] = [existsSync(join(prev, f)), existsSync(join(cur, f))]
-    if (!inPrev && !inCur) continue
-    // A folder on one side only (a step that adds `courses/`): each of its files against /dev/null, added or removed.
-    const pairs: [string, string][] = inPrev && inCur
-      ? [[`${a}/${f}`, `${b}/${f}`]]
-      : filesUnder(join(inCur ? cur : prev, f)).map((rel) => {
-          const path = `${inCur ? b : a}/${f}${rel}`
-          return inCur ? ['/dev/null', path] : [path, '/dev/null']
-        })
-    for (const [x, y] of pairs) {
+  const scratch = mkdtempSync(join(tmpdir(), 'diff-steps-'))
+  try {
+    for (const [from, name] of [[prev, a], [cur, b]]) {
+      for (const f of FILES) {
+        if (!existsSync(join(from, f))) continue
+        for (const rel of filesUnder(join(from, f))) cpSync(join(from, f) + rel, join(scratch, name, f) + rel)
+      }
+    }
+    let out = ''
+    for (const f of FILES) {
+      const [inPrev, inCur] = [existsSync(join(scratch, a, f)), existsSync(join(scratch, b, f))]
+      if (!inPrev && !inCur) continue
+      // A folder on one side only: an empty one on the other, so its files show as added or removed.
+      const isDir = statSync(join(scratch, inPrev ? a : b, f)).isDirectory()
+      if (isDir) for (const name of [a, b]) mkdirSync(join(scratch, name, f), { recursive: true })
+      const x = isDir || inPrev ? `${a}/${f}` : '/dev/null'
+      const y = isDir || inCur ? `${b}/${f}` : '/dev/null'
       // exit 1 means "they differ"; anything else is an error
-      const r = spawnSync('git', ['diff', '--no-index', '--no-prefix', '--', x, y], { cwd: parent, encoding: 'utf8' })
+      const r = spawnSync('git', ['diff', '--no-index', '--no-prefix', '--', x, y], { cwd: scratch, encoding: 'utf8' })
       if (r.status !== 0 && r.status !== 1) throw new Error(`git diff ${x} ${y}: ${r.stderr}`)
       out += r.stdout
     }
+    // plain paths, and no `index <hash>..<hash>` lines: not needed to apply the patch
+    return out.replaceAll(`${a}/`, '').replaceAll(`${b}/`, '').replace(/^index [0-9a-f]+\.\.[0-9a-f]+.*\n/gm, '')
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
   }
-  // plain paths, and no `index <hash>..<hash>` lines: not needed to apply the patch
-  return out.replaceAll(`${a}/`, '').replaceAll(`${b}/`, '').replace(/^index [0-9a-f]+\.\.[0-9a-f]+.*\n/gm, '')
 }
 
-/** Files under `path` (itself, if it's a file), as suffixes of it: '' or '/name', sorted. Only files git would keep
- * (tracked, or new and not ignored): a local `.zig-cache` or `zig-out` must never end up in a diff. */
+/** Files under `path` (itself, if it's a file), as suffixes of it: '' or '/name', sorted. Inside a git repository,
+ * only files git would keep (tracked, or new and not ignored); outside one (the scripts' own tests), every file. */
 function filesUnder(path: string): string[] {
   if (!statSync(path).isDirectory()) return ['']
   const r = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '.'], { cwd: path, encoding: 'utf8' })
-  if (r.status !== 0) throw new Error(`git ls-files ${path}: ${r.stderr}`)
-  return r.stdout.split('\0').filter(Boolean).map((f) => '/' + f).sort()
+  if (r.status === 0) return r.stdout.split('\0').filter(Boolean).map((f) => '/' + f).sort()
+  return readdirSync(path, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => '/' + relative(path, join(e.parentPath, e.name)).replaceAll('\\', '/'))
+    .sort()
 }
 
 /** `diffStep` without the region marker lines: what a reader compares. */
