@@ -1,0 +1,6 @@
+# Compile Pass: up and over, then a long run to the line
+name "Compile Pass"
+flat 4 km
+climb 2 km 6%
+descent 2 km -6%
+flat 4.5 km
