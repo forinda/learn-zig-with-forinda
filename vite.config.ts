@@ -21,6 +21,9 @@ export default defineConfig({
     clarusjs({
       // Moving between pages swaps the page instead of reloading it.
       fragments: true,
+      // The site's address (the path comes from base): vite build writes sitemap.xml and robots.txt, and pages get
+      // canonical URLs and social cards.
+      site: { url: 'https://forinda.github.io', name: 'Zero to Hero in Zig' },
       head: {
         titleTemplate: '%s · Zero to Hero in Zig',
         // ```mermaid blocks become diagrams in the browser (public/diagrams.js).
