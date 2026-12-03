@@ -176,8 +176,8 @@ importers:
   .:
     dependencies:
       '@clarusjs/theme-docs':
-        specifier: 0.7.0
-        version: 0.7.0(clarusjs@0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))
+        specifier: 0.9.1
+        version: 0.9.1(clarusjs@0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))
       '@fontsource-variable/geist':
         specifier: ^5.3.0
         version: 5.3.0
@@ -185,15 +185,15 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       clarusjs:
-        specifier: 0.20.0
-        version: 0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
+        specifier: 0.23.0
+        version: 0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
     devDependencies:
       '@clarusjs/content':
-        specifier: 0.9.0
-        version: 0.9.0(clarusjs@0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))
+        specifier: 0.10.0
+        version: 0.10.0(clarusjs@0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))
       '@clarusjs/prettier-plugin':
         specifier: 0.3.1
-        version: 0.3.1(clarusjs@0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))(prettier@3.10.1)
+        version: 0.3.1(clarusjs@0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))(prettier@3.10.1)
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.11
@@ -209,11 +209,11 @@ importers:
 
 packages:
 
-  '@clarusjs/content@0.9.0':
-    resolution: {integrity: sha512-q4zne+RsP44mqqCondqRV50K+AebTa3AdgZGlcmLWCSBXBB1T8ZABvB6wu1m2Z+7BeCWz1c8F0yKHDR0SVoT5Q==}
+  '@clarusjs/content@0.10.0':
+    resolution: {integrity: sha512-uNaRiwKMQul1JRZ9kiwMQSmJ+/ig7PCyX4wAiIaNgzjpZKRLPxpLIUDjdY9FdWuki0XO6Wc2N/nrVBzlJl9dAA==}
     engines: {node: ^22.12.0 || ^24.0.0 || >=26.0.0}
     peerDependencies:
-      clarusjs: ^0.20.0
+      clarusjs: ^0.23.0
 
   '@clarusjs/prettier-plugin@0.3.1':
     resolution: {integrity: sha512-o7Xhnpp3dPJNco/kKqP7KtHc0oW2TLT7Op1PDE2SbgV3KW4zpPHl5AOizz+Ipqcr4Cdb0ANnmfOkrMSgXEeX0A==}
@@ -221,11 +221,12 @@ packages:
       clarusjs: '>=0.20.0'
       prettier: ^3.6.0
 
-  '@clarusjs/theme-docs@0.7.0':
-    resolution: {integrity: sha512-P524H5eupGfJ3UOV1zOn/4xc7LHkPq2i0xK4kYKjGWYZbUv7N3MlGIAfpb5pv5Yb8P1na1odUpEXulXbDRtlDg==}
+  '@clarusjs/theme-docs@0.9.1':
+    resolution: {integrity: sha512-ediFwP1BXxmRLyMmrB/j1KE8HLVDVnSZDA6mqlvSNze+gsbY06GDwMmTJyjNFEpJHAOv4CKYw7qzhyayWM1Ayg==}
     engines: {node: ^22.12.0 || ^24.0.0 || >=26.0.0}
+    hasBin: true
     peerDependencies:
-      clarusjs: ^0.20.0
+      clarusjs: ^0.23.0
       mermaid: '>=11'
     peerDependenciesMeta:
       mermaid:
@@ -542,8 +543,8 @@ packages:
   character-entities-legacy@3.0.0:
     resolution: {integrity: sha512-RpPp0asT/6ufRm//AJVwpViZbGM/MkjQFxJccQRHmISF/22NBtsHqAWmL+/pmkPWoIUJdWyeVleTl1wydHATVQ==}
 
-  clarusjs@0.20.0:
-    resolution: {integrity: sha512-W/+csSycOZLoC6RnF0jzDe6eYysv2WXYATkA/tcWZoaJfghHipSsjoDJNn9ibOU1L0T+jlHNcEoUR2TP8o5o0w==}
+  clarusjs@0.23.0:
+    resolution: {integrity: sha512-63D5ZtZe66upIUjGEjZ0SLnGncCzDSCBH2aXLmgWX/dMX5h2E30m+sm4Jqr7asIg1/TaO5E9JBVaiRBygNupmQ==}
     engines: {node: ^22.12.0 || ^24.0.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
@@ -856,22 +857,22 @@ packages:
 
 snapshots:
 
-  '@clarusjs/content@0.9.0(clarusjs@0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))':
+  '@clarusjs/content@0.10.0(clarusjs@0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))':
     dependencies:
       '@shikijs/transformers': 4.6.0
-      clarusjs: 0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
+      clarusjs: 0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
       markdown-it: 15.0.3
       shiki: 4.6.0
       yaml: 2.9.1
 
-  '@clarusjs/prettier-plugin@0.3.1(clarusjs@0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))(prettier@3.10.1)':
+  '@clarusjs/prettier-plugin@0.3.1(clarusjs@0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))(prettier@3.10.1)':
     dependencies:
-      clarusjs: 0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
+      clarusjs: 0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
       prettier: 3.10.1
 
-  '@clarusjs/theme-docs@0.7.0(clarusjs@0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))':
+  '@clarusjs/theme-docs@0.9.1(clarusjs@0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)))':
     dependencies:
-      clarusjs: 0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
+      clarusjs: 0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
 
   '@fontsource-variable/geist-mono@5.3.0': {}
 
@@ -1069,7 +1070,7 @@ snapshots:
 
   character-entities-legacy@3.0.0: {}
 
-  clarusjs@0.20.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)):
+  clarusjs@0.23.0(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1)):
     dependencies:
       '@sveltejs/acorn-typescript': 1.0.13(acorn@8.19.0)
       acorn: 8.19.0

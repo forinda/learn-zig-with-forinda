@@ -6,8 +6,8 @@
 <footer class="site-footer">
   <slot />
   <p>
-    <a href="https://github.com/forinda/learn-zig-with-forinda">Zero to Hero in Zig</a> by Felix Orinda.
-    Pages and art: <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-    Code: <a href="https://github.com/forinda/learn-zig-with-forinda/blob/main/LICENSE">GNU AGPL v3.0 or later</a>.
+    <a href="https://github.com/forinda/learn-zig-with-forinda">Zero to Hero in Zig</a> by Felix Orinda. Pages and art:
+    <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Code:
+    <a href="https://github.com/forinda/learn-zig-with-forinda/blob/main/LICENSE">GNU AGPL v3.0 or later</a>.
   </p>
 </footer>
