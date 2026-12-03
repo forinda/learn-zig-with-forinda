@@ -41,7 +41,7 @@
 </ol>
 
 <style scoped>
-  .course-map {
+  :scope.course-map {
     list-style: none;
     padding: 0;
     display: grid;
