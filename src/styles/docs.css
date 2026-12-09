@@ -487,3 +487,65 @@ figure.diagram svg {
   height: auto;
   margin: 16px auto;
 }
+
+/* Footer (src/parts/footer.tscl): the mark and the course's line, link columns, then the licenses. */
+.site-footer.course-footer {
+  text-align: left;
+  padding-top: 48px;
+  background: var(--surface);
+}
+.course-footer .grid,
+.course-footer .legal {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.course-footer .grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  padding-bottom: 32px;
+}
+.course-footer .mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fg);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+.course-footer .about p {
+  max-width: 42ch;
+  margin: 12px 0 0;
+}
+.course-footer nav p {
+  margin: 0 0 10px;
+  color: var(--fg);
+  font-weight: 600;
+}
+.course-footer ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.course-footer nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+.course-footer nav a:hover {
+  color: var(--accent);
+}
+.course-footer .legal {
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+}
+@media (max-width: 699px) {
+  .course-footer .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .course-footer .about {
+    grid-column: 1 / -1;
+  }
+}

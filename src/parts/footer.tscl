@@ -1,11 +1,43 @@
 {{--
-  The site footer, in place of the theme's (vite.config.ts: themeDocs components.footer): the theme's line (config.footer,
-  passed in as the slot) and who made the course, under which licenses.
+  The site footer, in place of the theme's (vite.config.ts: themeDocs components.footer): the mark with the theme's line
+  (config.footer, passed in as the slot), link columns, and who made the course, under which licenses.
 --}}
 
-<footer class="site-footer">
-  <slot />
-  <p>
+<footer class="site-footer course-footer">
+  <div class="grid">
+    <div class="about">
+      <a class="mark" href="/"><img src="/logo.svg" width="28" height="28" alt="" />Zero to Hero in Zig</a>
+      <slot />
+    </div>
+    <nav aria-label="Learn">
+      <p>Learn</p>
+      <ul>
+        <li><a href="/start/how-it-works">How the course works</a></li>
+        <li><a href="/start/set-up">Set up Zig</a></li>
+        <li><a href="/guide/start/01-install-and-hello">The Guide</a></li>
+        <li><a href="/learn/progress">Your progress</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="The code">
+      <p>The code</p>
+      <ul>
+        <li><a href="https://github.com/forinda/learn-zig-with-forinda/tree/main/code/steps">Every step of Tour</a></li>
+        <li><a href="https://github.com/forinda/learn-zig-with-forinda/tree/main/code/projects">The projects</a></li>
+        <li><a href="https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml">CI</a></li>
+        <li><a href="https://ziglang.org/download/">Zig 0.17.0</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Help out">
+      <p>Help out</p>
+      <ul>
+        <li><a href="https://github.com/forinda/learn-zig-with-forinda/blob/main/CONTRIBUTING.md">Contributing</a></li>
+        <li><a href="https://github.com/forinda/learn-zig-with-forinda/issues">Issues</a></li>
+        <li><a href="/start/brand">Brand</a></li>
+        <li><a href="https://github.com/forinda/learn-zig-with-forinda">Source</a></li>
+      </ul>
+    </nav>
+  </div>
+  <p class="legal">
     <a href="https://github.com/forinda/learn-zig-with-forinda">Zero to Hero in Zig</a> by Felix Orinda. Pages and art:
     <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Code:
     <a href="https://github.com/forinda/learn-zig-with-forinda/blob/main/LICENSE">GNU AGPL v3.0 or later</a>.
