@@ -23,11 +23,17 @@ export default defineConfig({
       fragments: true,
       // The site's address (the path comes from base): vite build writes sitemap.xml and robots.txt, and pages get
       // canonical URLs and social cards.
-      site: { url: 'https://forinda.github.io', name: 'Zero to Hero in Zig' },
+      site: { url: 'https://forinda.github.io', name: 'Zero to Hero in Zig', image: '/og.png' },
       head: {
         titleTemplate: '%s · Zero to Hero in Zig',
         tags: [
+          // The SVG for browsers that take it, the .ico for the rest, a full-bleed square for iOS home screens, and
+          // the browser's bar in the page's own colour, light and dark.
           ['link', { rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }],
+          ['link', { rel: 'icon', href: '/favicon.ico', sizes: '48x48' }],
+          ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
+          ['meta', { name: 'theme-color', content: '#f8fafe', media: '(prefers-color-scheme: light)' }],
+          ['meta', { name: 'theme-color', content: '#0c1221', media: '(prefers-color-scheme: dark)' }],
           // ```mermaid blocks become diagrams in the browser (public/diagrams.js); output blocks that hold a compiler
           // error are marked as one (public/code-output.js).
           ['script', { type: 'module', src: '/diagrams.js' }],
