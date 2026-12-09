@@ -9,6 +9,8 @@ export const theme: ThemeConfig = {
   brand: { text: 'Zero to Hero', accent: ' in Zig', logo: '/logo.svg' },
   sections,
   menuLinks: sections.map((s) => ({ label: s.title, href: s.href })),
+  // "Edit this page" under every Guide, project and Course page.
+  editLink: 'https://github.com/forinda/learn-zig-with-forinda/edit/main/src/pages/:file',
   search: true,
   viewTransitions: true,
   // Lessons are the Course section's pages; progress (XP, quiz answers) stays in the browser.

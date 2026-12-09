@@ -1,0 +1,166 @@
+{{--
+  The home page (src/pages/index.md, frontmatter `layout`): the docs theme's header and footer around full-width
+  sections. The order follows a newcomer's questions: what will I build (the hero, with Tour itself), can I trust it
+  (every snippet run, CI on three systems), how does a topic work (the Guide and the Course side by side), what's the
+  whole route (the parts and projects), then how to start (index.md's own Markdown, in the slot) and how to help.
+  Copy comes from the pages each section links to: change them together.
+--}}
+@import docsTheme from '@clarusjs/theme-docs/layout.tscl'
+@import courseMap from '~/components/course-map.tscl'
+@import { theme } from '~/nav.ts'
+@import type { Heading } from '@clarusjs/theme-docs/nav.ts'
+@import '~/styles/docs.css'
+@import '~/styles/home.css'
+@input title: string
+@input path: string = '/'
+@input url: string = ''
+@input description: string = ''
+@input headings: Heading[] = []
+
+<docsTheme [config]="theme" [title]="title" [path]="path" [url]="url" [description]="description" [headings]="headings">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="pill"><a href="/start/set-up">Free, for Zig 0.17.0</a> No programming experience needed</p>
+        <h1 id="hero-title">Learn Zig by building a bike race.</h1>
+        <p class="lede">
+          Zero to Hero in Zig starts at <code>zig init</code> and ends with a release of <strong>Tour</strong>, a
+          cycling race in your terminal: rivals that choose for themselves, saved careers, a SQLite leaderboard, and
+          races you watch live in a browser.
+        </p>
+        <div class="actions">
+          <a class="button primary" href="/guide/start/01-install-and-hello">Start with Part 1</a>
+          <a class="button" href="/start/how-it-works">How the course works</a>
+        </div>
+      </div>
+      <figure class="hero-game">
+        <img
+          class="rider"
+          src="/art/agama-rider.svg"
+          width="480"
+          height="360"
+          alt="Agama, the course's red-headed lizard, racing a road bike"
+        />
+        <div class="terminal">
+          <p class="terminal-bar" aria-hidden="true"><span></span><span></span><span></span>zig build run</p>
+          <pre
+            tabindex="0"
+            role="img"
+            aria-label="Tour in a terminal: the breakaway of 3 riders ahead, the bunch of 42 chasing 24 seconds behind, you in the bunch at km 9.8 of 12.5, with your power, energy and speed below"
+          ><span>TERMINAL TOUR  Compile Pass  12.5 km          km 9.8 / 12.5</span>
+<span class="dim">────────────────────────────────────────────────────────────</span>
+<span> Break   3 riders                     <b>▶▶▶</b></span>
+<span> Bunch  42 riders   +0:24      <b>▶▶▶▶▶▶▶▶▶▶▶▶▶▶</b></span>
+<span> You    in the bunch          <i>▲</i></span>
+<span class="dim">────────────────────────────────────────────────────────────</span>
+<span> Power 285 W  ███████████░░░░   Energy ██████████████░░░</span>
+<span> 9.6 km  The chase is on: Team Allocator pull at the front</span>
+<span class="dim"> [↑↓] power  [space] sprint  [s] sit in  [q] quit</span></pre>
+        </div>
+        <figcaption>Tour at its last step: the bunch chasing a breakaway of three, 2.7 km from the line.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="proof" aria-label="Why you can trust what it shows">
+    <ul class="wrap proof-grid">
+      <li>
+        <h2>Every snippet was run</h2>
+        <p>Each program, output, compiler error and timing on the site came from running real code.</p>
+      </li>
+      <li>
+        <h2>Tested on three systems</h2>
+        <p>
+          <a href="https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml">CI</a> builds and tests
+          every step on Linux, macOS and Windows.
+        </p>
+      </li>
+      <li>
+        <h2>Zig 0.17.0, start anywhere</h2>
+        <p>All 67 steps are complete projects. Copy one, run <code>zig build test</code>, and it passes.</p>
+      </li>
+    </ul>
+  </section>
+
+  <section class="band" aria-labelledby="two-sides">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="two-sides">Two sides to every topic</h2>
+        <p>
+          Read a topic in the Guide, then check it in the Course. Both carry the same name, and each Guide page links to
+          its lesson.
+        </p>
+      </div>
+      <div class="sides">
+        <article class="side">
+          <h3>The Guide teaches</h3>
+          <p>
+            What a concept is, every form of it with examples that were run, and when to use which. It ends with
+            <em>In the game</em>: where the concept lands in Tour, with the step's code.
+          </p>
+          <div class="mini mini-guide" aria-hidden="true">
+            <p class="mini-title">Loops</p>
+            <p class="mini-h">while: repeat until something changes</p>
+            <pre><span class="k">while</span> (position_m &lt; <span class="n">12_500</span>) {
+    position_m += <span class="n">10</span>; <span class="c">// one second</span>
+}</pre>
+            <p class="mini-game">In the game</p>
+          </div>
+          <a class="side-link" href="/guide/basics/06-loops">Read Loops in the Guide</a>
+        </article>
+        <article class="side">
+          <h3>The Course checks</h3>
+          <p>
+            Four steps, one at a time: <strong>Recall</strong> with quizzes, <strong>Predict</strong> what a snippet
+            prints, <strong>Fix it</strong> from a real compiler error, then <strong>Build it</strong> yourself, checked
+            by <code>zig build test</code>.
+          </p>
+          <div class="mini mini-course" aria-hidden="true">
+            <p class="mini-steps"><span class="on"></span><span class="on"></span><span></span><span></span></p>
+            <p class="mini-q">How many times does <code>for (1..4) |lap|</code> run?</p>
+            <p class="mini-opt">4</p>
+            <p class="mini-opt right">3 (lap is 1, 2, 3)<span>Right answer</span></p>
+            <p class="mini-opt">5</p>
+          </div>
+          <a class="side-link" href="/learn/basics/06-loops">Try the Loops lesson</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="route-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="route-title">The route: 13 parts, then 5 projects</h2>
+        <p>
+          From your first <code>zig build run</code> to a release on every system. Each part adds to the same game, so
+          what you learn always has somewhere to go.
+        </p>
+      </div>
+      <courseMap />
+    </div>
+  </section>
+
+  <section class="band start" aria-labelledby="start-riding">
+    <div class="wrap prose"><slot /></div>
+  </section>
+
+  <section class="band help" aria-labelledby="help-title">
+    <div class="wrap help-grid">
+      <img src="/art/agama-hello.svg" width="400" height="300" alt="" loading="lazy" />
+      <div>
+        <h2 id="help-title">Help build the course</h2>
+        <p>
+          Found a typo, a wrong output, a sentence that lost you? Fixes of any size are welcome. For a new page or a
+          project, open an issue first so we can agree on it.
+        </p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/forinda/learn-zig-with-forinda/blob/main/CONTRIBUTING.md"
+            >Read the contributing guide</a
+          >
+          <a class="button" href="https://github.com/forinda/learn-zig-with-forinda/issues">Open issues</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</docsTheme>

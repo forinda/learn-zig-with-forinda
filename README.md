@@ -1,26 +1,62 @@
+<div align="center">
+
+<img src="public/logo.svg" alt="" width="64" height="64" />
+
 # Zero to Hero in Zig
 
-A free course that teaches [Zig](https://ziglang.org) by building one program from the first line to a release:
-**Tour**, a cycling race in your terminal. It grows from `zig init` into a game with computer riders, saves and
-courses on disk, a SQLite leaderboard, its own TCP, HTTP, WebSocket and Socket.IO servers, a page that watches races
-live in the browser, and releases for Linux, Windows and macOS.
+**Learn Zig by building a bike race.**
 
-**Read it at [forinda.github.io/learn-zig-with-forinda](https://forinda.github.io/learn-zig-with-forinda/).**
+A free course that takes you from `zig init` to a release of **Tour**, a cycling race in your terminal,<br />
+one step at a time. No programming experience needed.
 
-<img src="public/art/agama-hello.svg" alt="Agama, the course's lizard, waving" width="240" />
+[**Start the course**](https://forinda.github.io/learn-zig-with-forinda/) &nbsp;·&nbsp;
+[How it works](https://forinda.github.io/learn-zig-with-forinda/start/how-it-works) &nbsp;·&nbsp;
+[Set up Zig](https://forinda.github.io/learn-zig-with-forinda/start/set-up) &nbsp;·&nbsp;
+[Your progress](https://forinda.github.io/learn-zig-with-forinda/learn/progress)
+
+[![CI](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml/badge.svg)](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml)
+[![Pages](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/pages.yml/badge.svg)](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/pages.yml)
+![Zig 0.17.0](https://img.shields.io/badge/zig-0.17.0-2f6fe0?style=flat-square)
+![67 steps](https://img.shields.io/badge/steps-67-f8682f?style=flat-square)
+![Built with clarusjs](https://img.shields.io/badge/built_with-clarusjs-172137?style=flat-square)
+
+<a href="https://forinda.github.io/learn-zig-with-forinda/"><img src=".github/assets/demo.gif" alt="The course site: the home page prints Tour's race screen as Agama rides in, scrolls to the Guide and the Course side by side and the route of 13 parts, then opens the Loops page, follows Check yourself to its lesson and answers a quiz" width="100%" /></a>
+
+</div>
+
+## What you build
+
+Tour grows from `zig init` into a game with computer riders that choose for themselves, saves and courses on disk, a
+SQLite leaderboard, its own TCP, HTTP, WebSocket and Socket.IO servers, a page that watches races live in the
+browser, and releases for Linux, Windows and macOS.
+
+```text
+ TERMINAL TOUR · Compile Pass · 12.5 km                       km 9.8 / 12.5
+ ──────────────────────────────────────────────────────────────────────────
+  Break   3 riders                     ▶▶▶
+  Bunch  42 riders   +0:24      ▶▶▶▶▶▶▶▶▶▶▶▶▶▶
+  You    in the bunch          ▲
+ ──────────────────────────────────────────────────────────────────────────
+  Power 285 W  ███████████░░░░   Energy ██████████████░░░   Speed 41 km/h
+```
 
 ## How it works
 
-Every topic has two sides:
+Every topic has two sides, with the same name:
 
 - **The Guide** teaches a concept: what it is, every variation of it with examples that were run, and when to use
   which. It ends with *In the game*: where the concept lands in Tour, with the code.
-- **The Course** checks you understood it: quizzes, a snippet to predict, a real compiler error to fix, and the step
-  to build yourself.
+- **The Course** checks you understood it, one step at a time: quizzes (**Recall**), a snippet to **Predict**, a
+  real compiler error to **Fix**, and the step to **Build** yourself, checked by `zig build test`. Progress and XP stay
+  in your browser.
 
-Each step of the game is a complete project in [`code/steps/`](code/steps), from `01-hello` to `67-shipping`. Copy one,
-run `zig build test`, and it works. Every snippet, error message and timing on the site was produced by real code
-with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Windows.
+<img src=".github/assets/guide.png" alt="The Loops page of the Guide in dark mode: the sidebar of parts, where you are in Part 2 with a link to check yourself in the Course, and a code example" width="100%" />
+
+<img src=".github/assets/lesson.png" alt="The Loops lesson in dark mode: the path through the Course on the left, a quiz in the middle and the step's progress in the header" width="100%" />
+
+Each step of the game is a complete project in [`code/steps/`](code/steps), from `01-hello` to `67-shipping`. Copy
+one, run `zig build test`, and it passes. **Every snippet, error message and timing on the site was produced by real
+code with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Windows.**
 
 ## The parts
 
@@ -38,49 +74,56 @@ with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Windows.
 12. **Socket.IO and a web server**: Engine.IO and Socket.IO built in Zig, served by a web server of your own: the race, live, in a browser.
 13. **Shipping**: Profiling, making it faster where it matters, release builds for every system, and handing it over.
 
-After the parts come projects, built the same way: first **a key-value database** (a log, an index, crash recovery
-and compaction), then **a Redis-compatible server** that real `redis-cli` and `redis-benchmark` talk to, then **an
-interpreter** for `ride`, a Python-looking language for computer riders' tactics, then **version control**: `zit`, which keeps
-history in a `.git` folder exactly as git does, then **an emulator and a kernel**: a RISC-V computer and the
-kernel that runs on it, both in Zig.
+After the finish come five projects, built the same way:
 
-## Running a step
+| Project | What you build |
+|---|---|
+| [A key-value database](https://forinda.github.io/learn-zig-with-forinda/projects/kv-database/01-a-log) | A log, an index, crash recovery and compaction |
+| [A Redis-compatible server](https://forinda.github.io/learn-zig-with-forinda/projects/redis-server/01-resp) | A server real `redis-cli` and `redis-benchmark` talk to |
+| [An interpreter](https://forinda.github.io/learn-zig-with-forinda/projects/interpreter/01-a-lexer) | `ride`, a Python-looking language for computer riders' tactics |
+| [Version control](https://forinda.github.io/learn-zig-with-forinda/projects/version-control/01-objects) | `zit`, which keeps history in a `.git` folder exactly as git does |
+| [An emulator and a kernel](https://forinda.github.io/learn-zig-with-forinda/projects/emulator-and-kernel/01-a-cpu) | A RISC-V computer and the kernel that runs on it, both in Zig |
+
+## Run a step
 
 You need Zig **0.17.0** ([download](https://ziglang.org/download/)).
 
 ```sh
-cd code/steps/67-shipping
+git clone https://github.com/forinda/learn-zig-with-forinda.git
+cd learn-zig-with-forinda/code/steps/67-shipping
 zig build run      # play
 zig build test     # its tests
 ```
 
-## Working on the site
+## Run the site locally
 
-The site is built with [clarusjs](https://www.npmjs.com/package/clarusjs). You need Node 24 and pnpm.
+The site is built with [clarusjs](https://www.npmjs.com/package/clarusjs) and
+[`@clarusjs/theme-docs`](https://www.npmjs.com/package/@clarusjs/theme-docs). You need Node 24 and pnpm.
 
 ```sh
 pnpm install
-pnpm dev           # the site, locally
-pnpm test          # page rules and script tests
-pnpm check         # templates and frontmatter
-pnpm steps         # build and test every step (or: pnpm steps 42 for the ones matching)
-pnpm diffs         # regenerate each step's "what changed" diff
+pnpm dev           # http://localhost:5173
 ```
 
-| Folder | Holds |
+| Command | What it does |
 |---|---|
-| `src/pages/guide/` | the Guide's pages, one folder per part |
-| `src/pages/projects/` | the projects' pages, one folder per project |
-| `src/pages/learn/` | the Course's lessons, the same names |
-| `src/course.ts` | the parts and projects, in order, and the "I can" competencies |
-| `code/steps/` | every step of the game, complete |
-| `code/projects/<name>/steps/` | every step of each project, complete (its diffs in `code/projects/<name>/diffs/`) |
-| `code/diffs/` | generated: what changed from each step to the next |
-| `public/art/` | Agama, the course's mascot, hand-drawn SVG |
-| `scripts/` | checking steps, generating diffs, carrying a fix through later steps |
-| `docs/superpowers/` | the course's design and the plan for each part |
+| `pnpm dev` | The site with hot reload |
+| `pnpm test` | Page rules (every Guide page has its lesson, every lesson its quizzes) and script tests |
+| `pnpm check` | Templates, frontmatter and types (strict) |
+| `pnpm format:check` | Formatting, as CI runs it (`pnpm format` fixes it) |
+| `pnpm steps` | Build and test every step (`pnpm steps 42` for the ones matching) |
+| `pnpm diffs` | Regenerate each step's "what changed" diff |
+| `pnpm build` | The static site, into `dist/client` (`BASE=/learn-zig-with-forinda/` for GitHub Pages) |
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to fix something or add to it.
+The look (Agama's cobalt and orange, Geist, the road and its kilometre stones) is written down on the
+[Brand](https://forinda.github.io/learn-zig-with-forinda/start/brand) page.
+
+## Contributing
+
+Fixes are welcome at any size: a typo, a wrong output, a confusing sentence, a bug in a step. For a new page, a new
+project or a change to how a part teaches, open an issue first. [CONTRIBUTING.md](CONTRIBUTING.md) covers the ground
+rules (everything is run, steps are complete projects, a fix flows forward), carrying a fix through later steps,
+writing a page, and the checks to run before a pull request.
 
 ## License
 

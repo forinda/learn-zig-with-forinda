@@ -155,6 +155,7 @@ export const projects: Project[] = [
     code: 'kv',
     title: 'A key-value database',
     summary: 'An append-only log, an index, crash recovery and compaction: what goes on inside a database, small enough to read.',
+    art: '/art/agama-kv.svg',
     buildsOn: ['file-io', 'memory', 'data-structures', 'build-system'],
     competencies: [
       'I can store data so it survives a crash',
@@ -166,6 +167,7 @@ export const projects: Project[] = [
     code: 'redis',
     title: 'A Redis-compatible server',
     summary: 'The protocol redis-cli speaks, commands, expiring keys, data kept in your own database, and pipelining: a server real clients use.',
+    art: '/art/agama-redis.svg',
     buildsOn: ['networking', 'socket-io', 'memory'],
     competencies: [
       'I can implement a protocol that existing clients speak',
@@ -177,6 +179,7 @@ export const projects: Project[] = [
     code: 'ride',
     title: 'An interpreter',
     summary: 'A small language that looks like Python, for writing computer riders\' tactics: a lexer, a parser, a checker, a tree-walker and a bytecode machine, then scripts racing in Tour.',
+    art: '/art/agama-ride.svg',
     buildsOn: ['file-io', 'structure', 'data-structures', 'chance-and-computer-riders'],
     competencies: [
       'I can turn text into a program a computer can run',
@@ -188,6 +191,7 @@ export const projects: Project[] = [
     code: 'zit',
     title: 'Version control',
     summary: 'zit keeps history the way git does: objects named by their hashes, trees, commits, branches, diffs and packfiles, in a .git folder git itself reads.',
+    art: '/art/agama-zit.svg',
     buildsOn: ['file-io', 'data-structures', 'memory'],
     competencies: [
       'I can store data so that its name proves its contents',
@@ -199,6 +203,7 @@ export const projects: Project[] = [
     code: 'rv',
     title: 'An emulator and a kernel',
     summary: 'A RISC-V computer in Zig, then a kernel for it written in Zig: instructions, memory-mapped devices, traps, a timer and processes taking turns, checked on QEMU too.',
+    art: '/art/agama-rv.svg',
     buildsOn: ['structure', 'file-io', 'build-system', 'socket-io'],
     competencies: [
       'I can build a computer in software, instruction by instruction',

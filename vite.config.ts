@@ -23,13 +23,22 @@ export default defineConfig({
       fragments: true,
       // The site's address (the path comes from base): vite build writes sitemap.xml and robots.txt, and pages get
       // canonical URLs and social cards.
-      site: { url: 'https://forinda.github.io', name: 'Zero to Hero in Zig' },
+      site: { url: 'https://forinda.github.io', name: 'Zero to Hero in Zig', image: '/og.png' },
       head: {
         titleTemplate: '%s · Zero to Hero in Zig',
-        // ```mermaid blocks become diagrams in the browser (public/diagrams.js).
         tags: [
+          // The SVG for browsers that take it, the .ico for the rest, a full-bleed square for iOS home screens, and
+          // the browser's bar in Agama's cobalt (the mark's tile). One colour for both modes: clarusjs keeps one
+          // <meta name="theme-color"> per name, whatever its media, so a light and a dark one can't both be sent:
+          // https://github.com/forinda/clarusjs/issues/1188
           ['link', { rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }],
+          ['link', { rel: 'icon', href: '/favicon.ico', sizes: '48x48' }],
+          ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
+          ['meta', { name: 'theme-color', content: '#2f6fe0' }],
+          // ```mermaid blocks become diagrams in the browser (public/diagrams.js); output blocks that hold a compiler
+          // error are marked as one (public/code-output.js).
           ['script', { type: 'module', src: '/diagrams.js' }],
+          ['script', { type: 'module', src: '/code-output.js' }],
           // Google tag (gtag.js): Google Analytics.
           ['script', { async: true, src: 'https://www.googletagmanager.com/gtag/js?id=G-RV6YZYYD1F' }],
           ['script', {}, "window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\ngtag('config', 'G-RV6YZYYD1F');"],
