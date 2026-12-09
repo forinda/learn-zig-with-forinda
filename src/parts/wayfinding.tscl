@@ -1,7 +1,8 @@
 {{--
   Where a Guide or project page is in the course (the docs layout's content-top): the part's kilometre stone, how far
   into the part this page is, and its lesson in the Course, which has the same name (tests/rules.ts keeps them
-  paired). Nothing on other pages.
+  paired). Nothing on other pages. Walks `sections` by hand until theme-docs has groupOf():
+  https://github.com/forinda/clarusjs/issues/1192
 --}}
 @import { sections } from '~/nav.ts'
 @input path: string

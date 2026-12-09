@@ -29,7 +29,8 @@ export default defineConfig({
         tags: [
           // The SVG for browsers that take it, the .ico for the rest, a full-bleed square for iOS home screens, and
           // the browser's bar in Agama's cobalt (the mark's tile). One colour for both modes: clarusjs keeps one
-          // <meta name="theme-color"> per name, whatever its media, so a light and a dark one can't both be sent.
+          // <meta name="theme-color"> per name, whatever its media, so a light and a dark one can't both be sent:
+          // https://github.com/forinda/clarusjs/issues/1188
           ['link', { rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }],
           ['link', { rel: 'icon', href: '/favicon.ico', sizes: '48x48' }],
           ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
