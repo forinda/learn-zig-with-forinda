@@ -1,48 +1,401 @@
-/* The course's look: Zig's orange as the accent in light and dark, Geist for text, Geist Mono for headings and
-   code. theme-docs reads these variables; the three selectors match its own light/dark switch. */
+/* The course's look (the why: /start/brand). Agama's colours: the cobalt of the lizard's body for what you can act on
+   (links, buttons, where you are), the orange of its head for the road and the rider (the mark, the kilometre stones,
+   the road's centre line, progress), on neutrals tinted towards the same blue, like tarmac at dusk. Geist for reading
+   and headings, Geist Mono for code, terminal output and step names.
+
+   Colours are OKLCH: lightness is set per role, so dark mode is a remap (a night road), not an inversion. theme-docs
+   reads these variables; the three selectors match its own light/dark switch.
+   Contrast (WCAG 2.2 AA wants 4.5:1 for text), light / dark:
+   - --fg on --bg 15.4 / 16.1, on --surface 14.4 / 14.8; --muted on --bg 6.6 / 8.7, on --surface 6.1 / 8.0.
+   - --accent on --bg 6.0 / 9.3, on --surface 5.6 / 8.5, on --accent-soft 5.2 / 6.8; --on-accent on --accent 6.0 / 9.3.
+   - --brand (Agama orange) is for fills and edges, never text on the page: --on-brand on it 5.4 / 6.0. Orange text
+     uses --brand-ink: 5.5 / 8.7 on --bg.
+   - Status (--ok, --bad, --warn) on --bg at least 5.4 / 7.6, on --surface 5.0 / 7.0.
+   - Terminal text (--term-fg) on --term-bg 12.7 / 16.5, --term-muted 7.0 / 9.2, the compiler error label 7.6 / 9.9. */
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 
 :root {
   --sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
   --mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --accent: #c76d00;
-  --accent-soft: rgba(247, 164, 29, 0.12);
-  --line-highlight: rgba(247, 164, 29, 0.1);
+  --radius: 8px; /* controls, inline code, callouts */
+  --radius-lg: 14px; /* code, quizzes, cards: rounder and friendlier than a toolkit */
+
+  --bg: oklch(0.985 0.005 265); /* #f8fafe */
+  --surface: oklch(0.962 0.01 265); /* #eff2f9 */
+  --fg: oklch(0.25 0.045 266); /* #172137, navy ink */
+  --muted: oklch(0.47 0.035 265); /* #515b6f */
+  --rule: oklch(0.9 0.014 265); /* #d9dee8 */
+  --code-bg: var(--surface);
+  --shiki-bg: oklch(0.993 0.003 265);
+  --accent: oklch(0.5 0.19 262); /* #1e59cd, Agama's cobalt, deepened for text */
+  --accent-soft: oklch(0.94 0.035 262); /* #dfecff */
+  --on-accent: oklch(0.985 0.005 265);
+  --brand: oklch(0.69 0.19 40); /* #f8682f, Agama's head */
+  --brand-ink: oklch(0.53 0.17 38); /* #b83b07, an orange that can be text */
+  --on-brand: oklch(0.25 0.045 266);
+  --line-highlight: oklch(0.5 0.19 262 / 0.08);
+  --ok: oklch(0.5 0.13 150); /* #137738 */
+  --ok-soft: oklch(0.5 0.13 150 / 0.09);
+  --bad: oklch(0.52 0.19 25); /* #be222a */
+  --bad-soft: oklch(0.52 0.19 25 / 0.07);
+  --warn: oklch(0.52 0.12 65); /* #975800 */
+  --xp: var(--brand-ink);
+  --xp-soft: oklch(0.955 0.03 50); /* #ffebdf */
+  /* The terminal: Tour's screen and every program's output, dark in both modes, like a real one. */
+  --term-bg: oklch(0.27 0.045 266); /* #1c263d */
+  --term-fg: oklch(0.94 0.012 265);
+  --term-muted: oklch(0.76 0.03 265);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --accent: #f7a41d;
-    --accent-soft: rgba(247, 164, 29, 0.14);
-    --line-highlight: rgba(247, 164, 29, 0.14);
+    --bg: oklch(0.185 0.032 266); /* #0c1221 */
+    --surface: oklch(0.225 0.036 266); /* #141b2d */
+    --fg: oklch(0.95 0.01 265); /* #ebeef5 */
+    --muted: oklch(0.76 0.03 265); /* #a8b1c5 */
+    --rule: oklch(0.33 0.04 266); /* #2c354a */
+    --shiki-bg: oklch(0.205 0.034 266);
+    --accent: oklch(0.78 0.12 255); /* #82baff */
+    --accent-soft: oklch(0.3 0.07 262); /* #1a2d51 */
+    --on-accent: oklch(0.185 0.032 266);
+    --brand: oklch(0.72 0.18 42); /* #fe773d */
+    --brand-ink: oklch(0.78 0.15 48); /* #ff975c */
+    --line-highlight: oklch(0.78 0.12 255 / 0.12);
+    --ok: oklch(0.8 0.15 150);
+    --ok-soft: oklch(0.8 0.15 150 / 0.12);
+    --bad: oklch(0.74 0.15 25);
+    --bad-soft: oklch(0.74 0.15 25 / 0.12);
+    --warn: oklch(0.84 0.13 80);
+    --xp: var(--brand-ink);
+    --xp-soft: oklch(0.29 0.06 45);
+    --term-bg: oklch(0.15 0.03 266);
   }
 }
 :root[data-theme='dark'] {
-  --accent: #f7a41d;
-  --accent-soft: rgba(247, 164, 29, 0.14);
-  --line-highlight: rgba(247, 164, 29, 0.14);
+  --bg: oklch(0.185 0.032 266);
+  --surface: oklch(0.225 0.036 266);
+  --fg: oklch(0.95 0.01 265);
+  --muted: oklch(0.76 0.03 265);
+  --rule: oklch(0.33 0.04 266);
+  --shiki-bg: oklch(0.205 0.034 266);
+  --accent: oklch(0.78 0.12 255);
+  --accent-soft: oklch(0.3 0.07 262);
+  --on-accent: oklch(0.185 0.032 266);
+  --brand: oklch(0.72 0.18 42);
+  --brand-ink: oklch(0.78 0.15 48);
+  --line-highlight: oklch(0.78 0.12 255 / 0.12);
+  --ok: oklch(0.8 0.15 150);
+  --ok-soft: oklch(0.8 0.15 150 / 0.12);
+  --bad: oklch(0.74 0.15 25);
+  --bad-soft: oklch(0.74 0.15 25 / 0.12);
+  --warn: oklch(0.84 0.13 80);
+  --xp: var(--brand-ink);
+  --xp-soft: oklch(0.29 0.06 45);
+  --term-bg: oklch(0.15 0.03 266);
 }
 
-/* Diagrams rendered by public/diagrams.js: centred, never wider than the column, on a light card (mermaid's
-   neutral theme draws dark lines) that stays readable in dark mode. */
+/* Type: one family, Geist, in two cuts. Headings semibold and tighter as they grow; Guide pages at 17px, a reading
+   size; three heading sizes on a page (42, 26, 20). */
+body {
+  font-synthesis: none;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--sans);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.site-header .brand {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.content {
+  font-size: 17px;
+  line-height: 1.7;
+}
+.content h1,
+.lesson h1 {
+  font-size: clamp(32px, 4.6vw, 42px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.content h2 {
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  margin-top: 52px;
+}
+.content h3 {
+  font-size: 20px;
+  letter-spacing: -0.015em;
+}
+.lead {
+  font-size: 19px;
+}
+::selection {
+  background: oklch(0.69 0.19 40 / 0.3);
+}
+
+/* The permalink shows where it can be used: on hover of its heading, or keyboard focus. */
+.header-anchor {
+  margin-left: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  opacity: 0;
+}
+:is(h1, h2, h3, h4):hover .header-anchor,
+.header-anchor:focus-visible {
+  opacity: 1;
+}
+.content a:not(.header-anchor) {
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+}
+.content a:not(.header-anchor):hover {
+  text-decoration-color: currentColor;
+}
+/* The crumb says where you are; it isn't a label to shout. */
+.crumb {
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* "In the game" (and "In the project"): where a Guide page's concept reaches Tour. The road's centre line marks it. */
+.content h2:is(#in-the-game, #in-the-project) {
+  padding-top: 28px;
+  background: repeating-linear-gradient(90deg, var(--brand) 0 18px, transparent 18px 30px) top left / 100% 3px no-repeat;
+}
+
+/* Header: the current section underlined in cobalt; the bar translucent over the page. */
+.site-header {
+  background: color-mix(in oklab, var(--bg) 90%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+}
+.site-header .top-nav a {
+  position: relative;
+  font-weight: 500;
+}
+.site-header .top-nav a[aria-current] {
+  color: var(--fg);
+}
+.site-header .top-nav a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -21px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+}
+.theme-toggle,
+.search-button {
+  border-radius: var(--radius);
+}
+
+/* Sidebar: quiet groups; the page you're on gets the cobalt edge. */
+.sidebar .group-icon {
+  background: transparent;
+  color: var(--muted);
+}
+.sidebar a[aria-current='page'] {
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+/* Code: inline code in a hairline box; blocks as a panel; line numbers quiet. */
+:not(pre) > code {
+  font-size: 0.86em;
+  padding: 0.1em 0.34em;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+pre,
+.shiki {
+  border-radius: var(--radius-lg);
+}
+pre code {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.line-numbers-column {
+  line-height: 1.6;
+}
+.code-block .lang {
+  top: 10px;
+}
+.copy {
+  border-radius: 6px;
+}
+
+/* Terminal output (```text: Tour's screen, a program's output, the compiler's messages): a dark screen in both
+   modes, without line numbers (output is read, not referred to by line). Its label and copy button sit in a bar above
+   the first line rather than over it, as long lines of output would run under them
+   (https://github.com/forinda/clarusjs/issues/914). */
+.code-block.language-text pre {
+  padding-top: 44px;
+  padding-right: 18px;
+  padding-left: 18px;
+  border-color: transparent;
+  background: var(--term-bg);
+}
+.code-block.language-text .shiki span {
+  color: var(--term-fg);
+}
+.code-block.language-text .line-numbers-column {
+  display: none;
+}
+.code-block.language-text .lang {
+  color: var(--term-muted);
+}
+.code-block.language-text .copy {
+  background: transparent;
+  border-color: oklch(1 0 0 / 0.22);
+  color: var(--term-muted);
+}
+/* A compiler error: a red edge and a name. In a lesson's Fix it step every output block is the error; elsewhere
+   public/code-output.js marks the blocks whose text is one (CSS can't read text). */
+.code-block.language-text:is(.compiler-error, .step[aria-labelledby='fix-it'] *) pre {
+  border-left: 4px solid oklch(0.66 0.2 25);
+  border-radius: 6px var(--radius-lg) var(--radius-lg) 6px;
+}
+.code-block.language-text:is(.compiler-error, .step[aria-labelledby='fix-it'] *) .lang {
+  font-size: 0;
+}
+.code-block.language-text:is(.compiler-error, .step[aria-labelledby='fix-it'] *) .lang::after {
+  content: 'compiler error';
+  font-size: 12px;
+  color: oklch(0.8 0.12 25);
+}
+
+/* Step diffs ("What changed", a <details> at the end of a Guide page), and any other open-me box in a page. */
+.docs .content > details:not(.toc-inline) {
+  margin: 24px 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.docs .content > details:not(.toc-inline) > summary {
+  padding: 12px 16px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.docs .content > details:not(.toc-inline)[open] > summary {
+  border-bottom: 1px solid var(--rule);
+}
+.docs .content > details:not(.toc-inline) > :not(summary) {
+  margin: 16px;
+}
+
+/* Callouts. theme-docs colours each kind with fixed hex values (https://github.com/forinda/clarusjs/issues/1167), so
+   these rules win on specificity and read the status tokens instead. */
+aside.callout.callout {
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px var(--radius) var(--radius) 6px;
+  background: color-mix(in oklab, var(--accent) 6%, var(--bg));
+}
+aside.callout.callout.tip {
+  border-left-color: var(--ok);
+  background: color-mix(in oklab, var(--ok) 6%, var(--bg));
+}
+aside.callout.callout.warning {
+  border-left-color: var(--brand);
+  background: color-mix(in oklab, var(--brand) 8%, var(--bg));
+}
+aside.callout.callout.danger {
+  border-left-color: var(--bad);
+  background: color-mix(in oklab, var(--bad) 6%, var(--bg));
+}
+aside.callout .callout-title {
+  font-weight: 650;
+}
+
+/* Tables: a heavier rule under the header row, numbers tabular. */
+.content table {
+  font-variant-numeric: tabular-nums;
+}
+.content th {
+  border-bottom: 2px solid var(--rule);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Quizzes: a card with big options; the question leads. */
+.quiz {
+  border-radius: var(--radius-lg);
+}
+.quiz-question {
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+.quiz-options label {
+  border-radius: 10px;
+}
+.quiz-options label:hover {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--rule));
+}
+.quiz-check,
+.lesson-actions .primary {
+  color: var(--on-accent);
+}
+
+/* Previous / next: the frame turns cobalt on hover. */
+.pager a {
+  border-radius: var(--radius-lg);
+  color: var(--fg);
+}
+.pager a:hover {
+  border-color: var(--accent);
+}
+
+/* Lessons. The header's segments are the road's centre line: one dash per step, orange once ridden. */
+.lesson-name .eyebrow {
+  letter-spacing: 0;
+}
+.segments li.done a::before {
+  background: var(--brand);
+}
+.segments li.current a::before {
+  background: linear-gradient(90deg, var(--brand) 50%, var(--rule) 50%);
+}
+.lesson-actions button {
+  border-radius: 10px;
+}
+.lesson-bar.ok .primary,
+.lesson-bar.bad .primary {
+  color: var(--bg);
+}
+/* The path's heading is a name, not a shout. */
+.learn-path .uppercase {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.path-progress::-webkit-progress-value {
+  background: var(--brand);
+}
+.path-progress::-moz-progress-bar {
+  background: var(--brand);
+}
+
+/* Diagrams rendered by public/diagrams.js: centred, never wider than the column, on a light card (mermaid's neutral
+   theme draws dark lines) that stays readable in dark mode. */
 figure.diagram {
   margin: 1.5rem 0;
   padding: 16px;
   text-align: center;
   overflow-x: auto;
   background: #fff;
-  border: 1px solid var(--rule, #e5e7eb);
-  border-radius: 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
 }
 figure.diagram svg {
   max-width: 100%;
   height: auto;
-}
-
-h1, h2, h3, h4,
-.site-header .brand {
-  font-family: var(--mono);
-  letter-spacing: -0.02em;
 }
 
 /* The course's illustrations (public/art): Agama, the red-headed lizard who rides through the course. */

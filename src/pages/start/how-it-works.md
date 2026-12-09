@@ -36,8 +36,8 @@ flowchart TB
         fix --> build["Build it"]
     end
     guide --> course
-    classDef teach fill:#fff1dc,stroke:#c76d00,color:#2a1d14
-    classDef check fill:#e3ecff,stroke:#2457b8,color:#2a1d14
+    classDef teach fill:#ffebdf,stroke:#b83b07,color:#172137
+    classDef check fill:#dfecff,stroke:#1e59cd,color:#172137
     class engage,explore,explain,elaborate teach
     class recall,predict,fix,build check
 ```

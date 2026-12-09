@@ -26,10 +26,12 @@ export default defineConfig({
       site: { url: 'https://forinda.github.io', name: 'Zero to Hero in Zig' },
       head: {
         titleTemplate: '%s · Zero to Hero in Zig',
-        // ```mermaid blocks become diagrams in the browser (public/diagrams.js).
         tags: [
           ['link', { rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }],
+          // ```mermaid blocks become diagrams in the browser (public/diagrams.js); output blocks that hold a compiler
+          // error are marked as one (public/code-output.js).
           ['script', { type: 'module', src: '/diagrams.js' }],
+          ['script', { type: 'module', src: '/code-output.js' }],
           // Google tag (gtag.js): Google Analytics.
           ['script', { async: true, src: 'https://www.googletagmanager.com/gtag/js?id=G-RV6YZYYD1F' }],
           ['script', {}, "window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\ngtag('config', 'G-RV6YZYYD1F');"],
