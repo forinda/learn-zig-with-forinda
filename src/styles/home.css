@@ -1,0 +1,593 @@
+/* The home page (src/layouts/home.tscl, src/components/course-map.tscl). Tokens from docs.css. The one loud thing is
+   the hero: Tour itself on a terminal, with Agama racing past it; the route below is the road the course follows,
+   kilometre stones and all. Everything else stays quiet. */
+
+.content.home {
+  max-width: none;
+  padding: 0;
+  font-size: 17px;
+}
+.wrap {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 max(20px, env(safe-area-inset-left, 0px));
+}
+.content.home h2 {
+  margin: 0 0 12px;
+  font-size: clamp(28px, 3.4vw, 38px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+.content.home h3,
+.content.home h4 {
+  margin: 0;
+}
+
+/* Buttons: one primary (cobalt), the rest outlined. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.content.home .button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+  font-size: 16px;
+  text-decoration: none;
+}
+.content.home .button:hover {
+  border-color: var(--fg);
+}
+.content.home .button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.content.home .button.primary:hover {
+  background: color-mix(in oklab, var(--accent) 86%, var(--fg));
+}
+
+/* Hero: the promise left, the game right. A road runs under it: tarmac grey, the centre line in Agama's orange. */
+.hero {
+  position: relative;
+  isolation: isolate;
+  padding: 72px 0 88px;
+  overflow: hidden;
+}
+.hero::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 34px;
+  z-index: -1;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, var(--brand) 0 28px, transparent 28px 48px);
+  opacity: 0.85;
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 56px;
+  align-items: center;
+}
+.pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 0 22px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.content.home .pill a {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+}
+.hero h1 {
+  margin: 0 0 20px;
+  font-size: clamp(42px, 6vw, 72px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+.lede {
+  max-width: 52ch;
+  margin: 0 0 32px;
+  font-size: 19px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.lede strong {
+  color: var(--fg);
+}
+
+.hero-game {
+  position: relative;
+  margin: 0;
+  padding-top: 116px;
+}
+.hero-game .rider {
+  position: absolute;
+  top: 0;
+  right: -8px;
+  z-index: 1;
+  width: 200px;
+  height: auto;
+}
+.terminal {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--term-bg);
+  box-shadow:
+    0 1px 0 oklch(1 0 0 / 0.06) inset,
+    0 30px 60px -28px oklch(0.2 0.05 266 / 0.55);
+}
+.terminal-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid oklch(1 0 0 / 0.08);
+  font: 12px var(--mono);
+  color: var(--term-muted);
+}
+.terminal-bar span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: oklch(1 0 0 / 0.16);
+}
+.terminal-bar span:last-of-type {
+  margin-right: 8px;
+}
+.terminal pre {
+  margin: 0;
+  padding: 16px 18px 20px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow-x: auto;
+  white-space: normal;
+  color: var(--term-fg);
+  font: 13px/1.65 var(--mono);
+}
+.terminal pre span {
+  display: block;
+  white-space: pre;
+}
+.terminal pre .dim {
+  color: var(--term-muted);
+}
+.terminal pre b {
+  color: oklch(0.8 0.14 48);
+  font-weight: 400;
+}
+.terminal pre i {
+  color: oklch(0.82 0.11 255);
+  font-style: normal;
+}
+.hero-game figcaption {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Proof: three plain facts under the hero, on the surface. */
+.proof {
+  border-block: 1px solid var(--rule);
+  background: var(--surface);
+}
+.proof-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  margin: 0 auto;
+  padding-block: 32px;
+  list-style: none;
+}
+.proof-grid li {
+  margin: 0;
+}
+.content.home .proof h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  letter-spacing: -0.015em;
+}
+.proof p {
+  margin: 0;
+  font-size: 15.5px;
+  color: var(--muted);
+}
+
+/* Sections. */
+.band {
+  padding: 96px 0;
+}
+.band + .band {
+  border-top: 1px solid var(--rule);
+}
+.section-head {
+  max-width: 680px;
+  margin-bottom: 40px;
+}
+.section-head p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* The Guide and the Course, side by side, each with a sketch of its page. */
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  padding: 28px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+.content.home .side h3 {
+  font-size: 22px;
+  letter-spacing: -0.025em;
+}
+.side > p {
+  margin: 8px 0 20px;
+  color: var(--muted);
+  font-size: 16px;
+}
+.mini {
+  flex: 1;
+  margin-bottom: 20px;
+  padding: 18px;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 14px;
+}
+.mini p {
+  margin: 0;
+}
+.mini-title {
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.mini-h {
+  margin-top: 6px !important;
+  font-weight: 600;
+}
+.mini pre {
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--shiki-bg);
+  font: 12.5px/1.6 var(--mono);
+  white-space: pre;
+  overflow-x: auto;
+}
+.mini .k {
+  color: var(--accent);
+}
+.mini .n {
+  color: var(--brand-ink);
+}
+.mini .c {
+  color: var(--muted);
+}
+.mini-game {
+  padding-top: 12px;
+  font-weight: 600;
+  background: repeating-linear-gradient(90deg, var(--brand) 0 12px, transparent 12px 20px) top left / 100% 3px no-repeat;
+}
+.mini-steps {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px !important;
+}
+.mini-steps span {
+  flex: 1;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--rule);
+}
+.mini-steps .on {
+  background: var(--brand);
+}
+.mini-q {
+  margin-bottom: 10px !important;
+  font-weight: 600;
+}
+.mini-opt {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px !important;
+  padding: 8px 12px;
+  border: 1.5px solid var(--rule);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.mini-opt.right {
+  border-color: var(--ok);
+  background: color-mix(in oklab, var(--ok) 9%, var(--bg));
+}
+.mini-opt span {
+  color: var(--ok);
+  font-weight: 700;
+  font-size: 13px;
+}
+.content.home .side-link {
+  font-weight: 600;
+}
+
+/* The route: one road down the page, a kilometre stone at each part, the finish, then the projects. */
+.road {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.road::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 14px;
+  width: 3px;
+  background: repeating-linear-gradient(180deg, var(--brand) 0 14px, transparent 14px 24px);
+  opacity: 0.55;
+}
+.stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  max-width: 760px;
+  margin: 0;
+  padding: 0 0 32px;
+}
+.stage .km {
+  position: relative;
+  margin-top: 2px;
+  box-shadow: 0 0 0 5px var(--bg);
+}
+.content.home .stage h3 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.stage-text > p {
+  max-width: 64ch;
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 16px;
+}
+.stage details {
+  font-size: 15px;
+}
+.stage summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--muted);
+}
+.stage details ul {
+  margin: 8px 0 4px;
+  padding-left: 1.2em;
+}
+.content.home .stage-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 8px 0 0;
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.stage-soon {
+  color: var(--muted);
+  font-size: 15px;
+}
+.finish {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 0 0 64px;
+  font-weight: 650;
+}
+/* The finish line: a chequered banner. */
+.flag {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: repeating-conic-gradient(var(--fg) 0 25%, var(--bg) 0 50%) 0 0 / 10px 10px;
+  box-shadow: 0 0 0 1px var(--rule);
+}
+.content.home .projects-title {
+  font-size: 24px;
+  letter-spacing: -0.03em;
+}
+.projects-lead {
+  max-width: 64ch;
+  margin: 8px 0 24px;
+  color: var(--muted);
+}
+.projects {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.projects li {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+.projects img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 8px;
+}
+.content.home .projects h4 {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+.projects p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* Start riding: index.md's own Markdown, at reading width. */
+.prose > * {
+  max-width: 760px;
+}
+.start {
+  background: var(--surface);
+}
+.start .code-block pre {
+  background: var(--bg);
+}
+
+/* Help build the course: Agama waves you in. */
+.help-grid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 48px;
+  align-items: center;
+}
+.help-grid img {
+  width: 100%;
+  height: auto;
+}
+.help-grid p {
+  max-width: 58ch;
+  margin: 0 0 24px;
+  color: var(--muted);
+}
+
+@media (max-width: 1023px) {
+  .hero {
+    padding: 40px 0 72px;
+  }
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .band {
+    padding: 64px 0;
+  }
+  .projects {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 699px) {
+  .hero-game {
+    padding-top: 82px;
+  }
+  .hero-game .rider {
+    width: 140px;
+    right: -4px;
+  }
+  .terminal pre {
+    font-size: 11px;
+  }
+  .proof-grid,
+  .sides {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .side {
+    padding: 20px;
+  }
+  .stage {
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 16px;
+  }
+  .projects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .help-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .help-grid img {
+    width: 200px;
+  }
+}
+
+/* Motion: one moment. On load the game's frame prints line by line, as a terminal draws it, and Agama rides in.
+   Off under reduced motion (theme-docs also ends animations at once there). */
+@media (prefers-reduced-motion: no-preference) {
+  .terminal pre span {
+    animation: print 0.01s steps(1) both;
+  }
+  .terminal pre span:nth-child(1) {
+    animation-delay: 0.15s;
+  }
+  .terminal pre span:nth-child(2) {
+    animation-delay: 0.22s;
+  }
+  .terminal pre span:nth-child(3) {
+    animation-delay: 0.29s;
+  }
+  .terminal pre span:nth-child(4) {
+    animation-delay: 0.36s;
+  }
+  .terminal pre span:nth-child(5) {
+    animation-delay: 0.43s;
+  }
+  .terminal pre span:nth-child(6) {
+    animation-delay: 0.5s;
+  }
+  .terminal pre span:nth-child(7) {
+    animation-delay: 0.57s;
+  }
+  .terminal pre span:nth-child(8) {
+    animation-delay: 0.64s;
+  }
+  .terminal pre span:nth-child(9) {
+    animation-delay: 0.71s;
+  }
+  .hero-game .rider {
+    animation: ride-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.5s both;
+  }
+  .content.home .button {
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+}
+@keyframes print {
+  from {
+    visibility: hidden;
+  }
+}
+@keyframes ride-in {
+  from {
+    opacity: 0;
+    transform: translateX(-120px);
+  }
+}

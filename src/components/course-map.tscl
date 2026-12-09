@@ -1,98 +1,70 @@
-{{-- The course at a glance (home page): each part with its summary, its "I can ..." competencies, and links to its
-     first guide page (read) and first lesson (check), from the pages theme-docs read; "Coming soon" until it has them. --}}
-@import { parts } from '~/course.ts'
+{{-- The course as a route (the home page): the 13 parts along one road, each at its kilometre stone with its summary,
+     its "I can ..." competencies, and links to its first Guide page (read) and first lesson (check), from the pages
+     theme-docs read; "Coming soon" until it has them. Then the projects, after the finish. Styled in home.css. --}}
+@import { parts, projects } from '~/course.ts'
 @import pages from 'virtual:theme-docs/pages'
 
 <script>
-  // A part's first page in a section (/guide/ or /learn/): its lowest-ordered one.
+  // A part's first page in a section (/guide/, /projects/ or /learn/): its lowest-ordered one.
   const first = (title, section) =>
     pages
       .filter((p) => p.group === title && p.href.startsWith(section) && !p.hidden)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))[0]
 </script>
 
-<ol class="course-map">
-  @for (part of parts; track part.slug) {
-    <li class="course-part">
-      @if (part.art) {
-        <img class="course-art" [src]="part.art" alt="" width="400" height="300" loading="lazy" />
-      }
-      <h3>
-        <span class="course-part-no">Part {{ $index + 1 }}</span> {{ part.title }}
-      </h3>
-      <p>{{ part.summary }}</p>
-      <ul class="course-can">
-        @for (c of part.competencies; track c) {
-          <li>{{ c }}</li>
-        }
-      </ul>
-      @if (first(part.title, '/guide/')) {
-        <span class="course-links">
-          <a class="course-go" [href]="first(part.title, '/guide/').href">Read Part {{ $index + 1 }} →</a>
-          @if (first(part.title, '/learn/')) {
-            <a class="course-check" [href]="first(part.title, '/learn/').href">Check yourself</a>
+<div class="route">
+  <ol class="road" aria-label="The parts, in order">
+    @for (part of parts; track part.slug) {
+      <li class="stage">
+        <span class="km" aria-hidden="true">{{ $index + 1 }}</span>
+        <div class="stage-text">
+          <h3>Part {{ $index + 1 }}: {{ part.title }}</h3>
+          <p>{{ part.summary }}</p>
+          <details>
+            <summary>What you'll be able to do</summary>
+            <ul>
+              @for (c of part.competencies; track c) {
+                <li>{{ c }}</li>
+              }
+            </ul>
+          </details>
+          @if (first(part.title, '/guide/')) {
+            <p class="stage-links">
+              <a [href]="first(part.title, '/guide/').href">Read Part {{ $index + 1 }}</a>
+              @if (first(part.title, '/learn/')) {
+                <a [href]="first(part.title, '/learn/').href">Check yourself</a>
+              }
+            </p>
+          } @else {
+            <p class="stage-soon">Coming soon</p>
           }
-        </span>
-      } @else {
-        <span class="course-soon">Coming soon</span>
-      }
-    </li>
-  }
-</ol>
-
-<style scoped>
-  :scope.course-map {
-    list-style: none;
-    padding: 0;
-    display: grid;
-    gap: 16px;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  }
-  .course-part {
-    border: 1px solid var(--rule);
-    border-radius: 12px;
-    padding: 16px 18px;
-    background: var(--surface);
-  }
-  .course-art {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-height: 150px;
-    object-fit: contain;
-    margin-bottom: 8px;
-  }
-  .course-part h3 {
-    margin: 0 0 6px;
-  }
-  .course-part-no {
-    display: block;
-    font-size: 0.75rem;
-    color: var(--accent);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .course-part p {
-    margin: 0 0 8px;
-    color: var(--muted);
-  }
-  .course-can {
-    margin: 0 0 10px;
-    padding-left: 1.1em;
-    font-size: 0.92rem;
-  }
-  .course-links {
-    display: flex;
-    gap: 14px;
-    flex-wrap: wrap;
-    align-items: baseline;
-  }
-  .course-check {
-    font-size: 0.9rem;
-    color: var(--muted);
-  }
-  .course-soon {
-    font-size: 0.85rem;
-    color: var(--muted);
-  }
-</style>
+        </div>
+      </li>
+    }
+  </ol>
+  <p class="finish">
+    <span class="flag" aria-hidden="true"></span>The finish: Tour, released for Linux, macOS and Windows.
+  </p>
+  <h3 class="projects-title" id="projects">After the finish: five projects</h3>
+  <p class="projects-lead">
+    Real software built the same way, with concept pages, complete code for every step, and lessons. Each starts from
+    what the course taught.
+  </p>
+  <ul class="projects">
+    @for (project of projects; track project.slug) {
+      <li>
+        @if (project.art) {
+          <img [src]="project.art" alt="" width="400" height="300" loading="lazy" />
+        }
+        <h4>
+          @if (first(project.title, '/projects/')) {
+            <a [href]="first(project.title, '/projects/').href">{{ project.title }}</a>
+          } @else {
+            {{ project.title }}
+          }
+        </h4>
+        <p>{{ project.summary }}</p>
+      </li>
+    }
+  </ul>
+</div>
