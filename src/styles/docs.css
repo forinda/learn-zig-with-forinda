@@ -382,6 +382,82 @@ aside.callout .callout-title {
   background: var(--brand);
 }
 
+/* Guide and project pages: where you are in the course (src/parts/wayfinding.tscl, in the docs layout's
+   content-top). */
+.wayfinding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.wayfinding .where {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.wayfinding .where strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.wayfinding progress {
+  appearance: none;
+  width: 72px;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rule);
+  overflow: hidden;
+}
+.wayfinding progress::-webkit-progress-bar {
+  background: var(--rule);
+}
+.wayfinding progress::-webkit-progress-value {
+  background: var(--brand);
+}
+.wayfinding progress::-moz-progress-bar {
+  background: var(--brand);
+}
+.content .wayfinding .check {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.wayfinding .check:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+@media (max-width: 520px) {
+  .content .wayfinding .check {
+    margin-left: 0;
+  }
+}
+/* A kilometre stone: the part's (or project's) number on the road, at the top of Guide pages and on the home page's
+   route. */
+.km {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 13px 13px 5px 5px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font: 700 14px/1 var(--mono);
+}
+
 /* Diagrams rendered by public/diagrams.js: centred, never wider than the column, on a light card (mermaid's neutral
    theme draws dark lines) that stays readable in dark mode. */
 figure.diagram {
