@@ -28,12 +28,12 @@ export default defineConfig({
         titleTemplate: '%s · Zero to Hero in Zig',
         tags: [
           // The SVG for browsers that take it, the .ico for the rest, a full-bleed square for iOS home screens, and
-          // the browser's bar in the page's own colour, light and dark.
+          // the browser's bar in Agama's cobalt (the mark's tile). One colour for both modes: clarusjs keeps one
+          // <meta name="theme-color"> per name, whatever its media, so a light and a dark one can't both be sent.
           ['link', { rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }],
           ['link', { rel: 'icon', href: '/favicon.ico', sizes: '48x48' }],
           ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
-          ['meta', { name: 'theme-color', content: '#f8fafe', media: '(prefers-color-scheme: light)' }],
-          ['meta', { name: 'theme-color', content: '#0c1221', media: '(prefers-color-scheme: dark)' }],
+          ['meta', { name: 'theme-color', content: '#2f6fe0' }],
           // ```mermaid blocks become diagrams in the browser (public/diagrams.js); output blocks that hold a compiler
           // error are marked as one (public/code-output.js).
           ['script', { type: 'module', src: '/diagrams.js' }],

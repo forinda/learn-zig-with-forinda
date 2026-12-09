@@ -40,6 +40,8 @@
   --bad: oklch(0.52 0.19 25); /* #be222a */
   --bad-soft: oklch(0.52 0.19 25 / 0.07);
   --warn: oklch(0.52 0.12 65); /* #975800 */
+  /* XP is set again in both dark blocks: theme-docs sets its own --xp there, which outranks :root
+     (https://github.com/forinda/clarusjs/issues/915). */
   --xp: var(--brand-ink);
   --xp-soft: oklch(0.955 0.03 50); /* #ffebdf */
   /* The terminal: Tour's screen and every program's output, dark in both modes, like a real one. */
@@ -351,7 +353,9 @@ aside.callout .callout-title {
   border-color: var(--accent);
 }
 
-/* Lessons. The header's segments are the road's centre line: one dash per step, orange once ridden. */
+/* Lessons. The header's segments are the road's centre line: one dash per step, orange once ridden. Prefixed with
+   .lesson-header to win over theme-docs' lesson.css, which the bundle puts after this file
+   (https://github.com/forinda/clarusjs/issues/824). */
 .lesson-name .eyebrow {
   letter-spacing: 0;
 }
