@@ -210,6 +210,19 @@ export const projects: Project[] = [
       'I can write code that runs with no operating system beneath it',
     ],
   },
+  {
+    slug: 'neural-network',
+    code: 'neuro',
+    title: 'A neural network',
+    summary: 'The mathematics of learning from multiplication up, NumPy\'s arrays and pandas\' tables written in Zig, and a network that tags parts of speech and writes sentences.',
+    art: '/art/agama-neuro.svg',
+    buildsOn: ['basics', 'structure', 'memory', 'chance-and-computer-riders'],
+    competencies: [
+      'I can work out and check the mathematics a network learns with',
+      'I can work with arrays and tables of data without a library',
+      'I can train a model and judge how good it is',
+    ],
+  },
 ]
 
 /** The parts and the projects: every group a lesson can belong to. */

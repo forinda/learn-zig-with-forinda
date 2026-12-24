@@ -40,6 +40,7 @@ const projects = [
   { title: 'An interpreter', icon: 'code' },
   { title: 'Version control', icon: 'layers' },
   { title: 'An emulator and a kernel', icon: 'terminal' },
+  { title: 'A neural network', icon: 'sparkles' },
 ] as const
 
 export const groups = {

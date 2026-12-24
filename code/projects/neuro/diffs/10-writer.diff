@@ -1,0 +1,234 @@
+diff --git src/corpus.zig src/corpus.zig
+--- src/corpus.zig
++++ src/corpus.zig
+@@ -89,6 +89,21 @@ pub fn draw(r: std.Random, held_out: bool) Sentence {
+ }
+ 
++/// The mean loss of a writer that knows the grammar itself. No writer can do better in the long run: it is how much
++/// is left to chance (the entropy).
++pub fn floor() f64 {
++    var surprise: f64 = 0; // of a whole sentence: which pattern, then which word at each place
++    var words: f64 = 0;
++    for (patterns) |pattern| {
++        surprise += @log(@as(f64, patterns.len));
++        for (pattern) |slot| surprise += @log(@as(f64, @floatFromInt(slot.to - slot.from)));
++        words += @floatFromInt(pattern.len + 1); // and the edge that ends it
++    }
++    return surprise / words;
++}
++
+ /// Whether the grammar could have written these words.
+ pub fn allows(words: []const u8) bool {
+     for (patterns) |pattern| {
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,13 @@
+-//! neuro: a neural network from nothing. Step 9: a tagger that beats the baseline.
++//! neuro: a neural network from nothing. Step 10: a writer of sentences.
+ //!
+-//!     neuro                                train it, and watch it improve
+-//!     neuro "the rider can climb"          then tag this sentence
++//!     neuro                                train a writer, and let it write
++//!     neuro compare                        writers that see 1, 2, 3 and 5 words back
++//!     neuro tag "the rider can climb"      train the tagger, and tag this sentence
+ 
+ const std = @import("std");
+-const baseline = @import("baseline.zig");
+ const corpus = @import("corpus.zig");
+ const tagger = @import("tagger.zig");
++const Writer = @import("writer.zig").Writer;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -15,47 +16,65 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const text = if (args.len > 1) args[1] else "the rider can climb with that team";
+-    const sentence = tagger.read(text) catch |err| {
+-        try out.print("can't read \"{s}\": {t}\n", .{ text, err });
+-        return;
+-    };
+-
+     var prng: std.Random.DefaultPrng = .init(1);
+     const random = prng.random();
+-    const model = try tagger.init(arena, random);
+-    try out.writeAll("sentences   loss   all words   ambiguous\n");
+-    var seen: usize = 0;
+-    for ([_]usize{ 0, 25, 50, 100, 200, 500, 2000 }) |goal| {
+-        const loss = if (goal > 0) tagger.train(model, random, goal - seen) else @log(@as(f64, corpus.tag_count));
+-        seen = goal;
+-        const s = tagger.score(model, random, 1000);
+-        try out.print("{d:>9}  {d:.3}  {d:>9.1}%  {d:>9.1}%\n", .{
+-            seen, loss, baseline.Score.percent(s.right, s.total), baseline.Score.percent(s.ambiguous_right, s.ambiguous_total),
+-        });
++
++    if (args.len == 1) {
++        try write(arena, random, out);
++    } else if (args.len == 2 and std.mem.eql(u8, args[1], "compare")) {
++        try compare(arena, random, out);
++    } else if (args.len == 3 and std.mem.eql(u8, args[1], "tag")) {
++        try tag(arena, random, out, args[2]);
++    } else {
++        try out.writeAll("usage: neuro | neuro compare | neuro tag \"<sentence>\"\n");
+     }
++}
+ 
+-    try out.writeAll("\n");
+-    for (0..sentence.len) |i| {
+-        try out.print("{s}/{t} ", .{ corpus.vocabulary[sentence.words[i]], tagger.guess(model, sentence, i) });
++fn write(arena: std.mem.Allocator, random: std.Random, out: *std.Io.Writer) !void {
++    const writer: Writer = try .init(arena, random, 5);
++    writer.train(random, 10_000);
++    for (0..8) |_| {
++        const s = writer.write(random);
++        for (s.words[0..s.len]) |word| try out.print("{s} ", .{corpus.vocabulary[word]});
++        try out.writeAll(if (corpus.allows(s.words[0..s.len])) "\n" else "  (not a sentence)\n");
+     }
++}
+ 
+-    try out.writeAll("\n\nhow alike the words' numbers are\n");
+-    for ([_][2][]const u8{ .{ "can", "will" }, .{ "rider", "team" }, .{ "climb", "sprint" }, .{ "climb", "rider" }, .{ "rider", "the" } }) |pair| {
+-        try out.print("{s:<6} {s:<6} {d:>5.2}\n", .{ pair[0], pair[1], model.similarity(corpus.find(pair[0]).?, corpus.find(pair[1]).?) });
++fn compare(arena: std.mem.Allocator, random: std.Random, out: *std.Io.Writer) !void {
++    try out.writeAll("words back   loss   choices   sentences the grammar allows\n");
++    for ([_]usize{ 1, 2, 3, 5 }) |context| {
++        const writer: Writer = try .init(arena, random, context);
++        writer.train(random, 10_000);
++        var allowed: usize = 0;
++        for (0..1000) |_| {
++            const s = writer.write(random);
++            allowed += @intFromBool(corpus.allows(s.words[0..s.len]));
++        }
++        const loss = writer.testLoss(random, 1000);
++        try out.print("{d:>10}  {d:.3}  {d:>8.2}  {d:>5} of 1000\n", .{ context, loss, @exp(loss), allowed });
+     }
++    try out.print("the grammar  {d:.3}  {d:>7.2}\n", .{ corpus.floor(), @exp(corpus.floor()) });
++}
++
++fn tag(arena: std.mem.Allocator, random: std.Random, out: *std.Io.Writer, text: []const u8) !void {
++    const sentence = tagger.read(text) catch |err| return out.print("can't read \"{s}\": {t}\n", .{ text, err });
++    const model = try tagger.init(arena, random);
++    _ = tagger.train(model, random, 2000);
++    for (0..sentence.len) |i| {
++        try out.print("{s}/{t} ", .{ corpus.vocabulary[sentence.words[i]], tagger.guess(model, sentence, i) });
++    }
++    try out.writeAll("\n");
+ }
+ 
+ test {
++    _ = @import("writer.zig");
+     _ = tagger;
+     _ = corpus;
+-    _ = baseline;
++    _ = @import("baseline.zig");
+     _ = @import("table.zig");
+     _ = @import("net.zig");
+     _ = @import("probability.zig");
+diff --git src/writer.zig src/writer.zig
+new file mode 100644
+--- /dev/null
++++ src/writer.zig
+@@ -0,0 +1,113 @@
++//! Writes sentences: from the last few words, a chance for each word to come next; pick one, and again.
++
++const std = @import("std");
++const corpus = @import("corpus.zig");
++const Model = @import("model.zig").Model;
++const probability = @import("probability.zig");
++
++pub const max_context = 5;
++
++pub const Writer = struct {
++    model: Model,
++    context: usize, // how many words back it sees, at most max_context
++
++    pub fn init(arena: std.mem.Allocator, random: std.Random, context: usize) !Writer {
++        std.debug.assert(context >= 1 and context <= max_context);
++        return .{ .model = try .init(arena, random, context, corpus.vocabulary.len), .context = context };
++    }
++
++    /// The `context` words before place `i`, edges where the sentence hadn't started.
++    fn before(w: Writer, s: corpus.Sentence, i: usize, buffer: *[max_context]u8) []const u8 {
++        for (buffer[0..w.context], 0..) |*word, k| {
++            word.* = s.at(@as(isize, @intCast(i + k)) - @as(isize, @intCast(w.context)));
++        }
++        return buffer[0..w.context];
++    }
++
++    /// Learns from `n` training sentences: after each word, which came next, the edge at the end included.
++    pub fn train(w: Writer, random: std.Random, n: usize) void {
++        var buffer: [max_context]u8 = undefined;
++        for (0..n) |i| {
++            const s = corpus.draw(random, false);
++            // Large steps first, small ones at the end, to settle rather than keep jumping.
++            const rate = 0.05 * (1 - @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(n)));
++            for (0..s.len + 1) |at| _ = w.model.learn(w.before(s, at, &buffer), s.at(@intCast(at)), rate);
++        }
++    }
++
++    /// The mean loss for each next word of `n` held-out sentences.
++    pub fn testLoss(w: Writer, random: std.Random, n: usize) f64 {
++        var buffer: [max_context]u8 = undefined;
++        var total: f64 = 0;
++        var count: f64 = 0;
++        for (0..n) |_| {
++            const s = corpus.draw(random, true);
++            for (0..s.len + 1) |at| {
++                total += probability.loss(w.model.forward(w.before(s, at, &buffer)), s.at(@intCast(at)));
++                count += 1;
++            }
++        }
++        return total / count;
++    }
++
++    /// One new sentence. It ends when the edge is picked, or at `longest` words.
++    pub fn write(w: Writer, random: std.Random) corpus.Sentence {
++        var buffer: [max_context]u8 = undefined;
++        var s: corpus.Sentence = .{};
++        while (s.len < corpus.longest) {
++            const next = pick(w.model.forward(w.before(s, s.len, &buffer)), random.float(f32));
++            if (next == corpus.edge) break;
++            s.words[s.len] = next;
++            s.len += 1;
++        }
++        return s;
++    }
++};
++
++/// Picks a place in `chances` as often as its chance says: walk along them until `at` (0 to 1) is used up.
++fn pick(chances: []const f32, at: f32) u8 {
++    var left = at;
++    for (chances, 0..) |chance, i| {
++        left -= chance;
++        if (left < 0) return @intCast(i);
++    }
++    return @intCast(chances.len - 1); // rounding can leave a crumb
++}
++
++test "pick follows the chances" {
++    const chances = [_]f32{ 0.5, 0.25, 0.25 };
++    try std.testing.expectEqual(0, pick(&chances, 0));
++    try std.testing.expectEqual(0, pick(&chances, 0.49));
++    try std.testing.expectEqual(1, pick(&chances, 0.5));
++    try std.testing.expectEqual(2, pick(&chances, 0.99));
++    try std.testing.expectEqual(2, pick(&chances, 1));
++}
++
++test "more words of context write better sentences" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const random = prng.random();
++    var allowed: [2]usize = @splat(0);
++    for (&allowed, [_]usize{ 1, 5 }) |*count, context| {
++        const w: Writer = try .init(arena.allocator(), random, context);
++        w.train(random, 2000);
++        for (0..200) |_| {
++            const s = w.write(random);
++            count.* += @intFromBool(corpus.allows(s.words[0..s.len]));
++        }
++    }
++    try std.testing.expect(allowed[1] > 2 * allowed[0]);
++}
