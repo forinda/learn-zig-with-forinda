@@ -1,0 +1,90 @@
+{{-- A space that gets flat: its area shrinks to nothing, and three points end in one place (the Matrices as movement page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const FLAT = [1, 0.5, 2, 1]
+  const points = [
+    { name: 'A', x: 2, y: 0 },
+    { name: 'B', x: 0, y: 1 },
+    { name: 'C', x: 4, y: -1 },
+  ]
+  let part = state(0)
+  let time = 0
+  const now = () => FLAT.map((goal, i) => (i % 3 === 0 ? 1 : 0) * (1 - part) + goal * part)
+  const area = () => now()[0]! * now()[3]! - now()[1]! * now()[2]!
+  const moved = (p: { x: number; y: number }) => ({
+    x: now()[0]! * p.x + now()[2]! * p.y,
+    y: -(now()[1]! * p.x + now()[3]! * p.y),
+  })
+  /** Every line of the squared paper, moved by the matrix with the columns a, b and c, d. */
+  const paper = (m: number[]) => {
+    const [a = 0, b = 0, c = 0, d = 0] = m
+    let out = ''
+    for (let i = -10; i <= 10; i++) {
+      out += `M${a * i - 10 * c} ${-(b * i - 10 * d)}L${a * i + 10 * c} ${-(b * i + 10 * d)}`
+      out += `M${c * i - 10 * a} ${-(d * i - 10 * b)}L${c * i + 10 * a} ${-(d * i + 10 * b)}`
+    }
+    return out
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.03
+    part = (1 - Math.cos(time)) / 2
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      part = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -4 12 8"
+    role="img"
+    aria-label="Squared paper that is pressed onto a line, with three points on it that come together"
+  >
+    <path class="grid" [d]="grid(-6, -4, 12, 8)" />
+    <path class="ring" [d]="paper(now())" />
+    @for (point of points; track point.name) {
+      <circle class="rider" r="0.16" [cx]="moved(point).x" [cy]="moved(point).y" />
+      <text font-size="0.7" text-anchor="middle" fill="currentColor" [x]="moved(point).x" [y]="moved(point).y - 0.35">
+        {{ point.name }}
+      </text>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >How flat
+      <input type="range" min="0" max="1" step="0.01" [value]="part" (input)="part = Number($event.target.value)" />
+      <output>{{ part.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    every area gets {{ Math.abs(area()).toFixed(2) }} times as large{{ part === 1 ? ': flat' : '' }}
+  </p>
+  <figcaption>
+    A pale square is 1 wide and 1 high. The darker lines are the paper as the matrix moves it. When it's flat, look at
+    the one point that's left: was it A, B or C?
+  </figcaption>
+</figure>

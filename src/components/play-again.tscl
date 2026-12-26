@@ -1,0 +1,94 @@
+{{-- One matrix, used on a point again and again: it turns, and makes it longer or shorter each time (the Matrices as movement page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const FULL = 60
+  let turn = state(15)
+  let longer = state(0.95)
+  let times = state(60)
+  const at = (i: number) => {
+    const length = 2 * longer ** i
+    const angle = (i * turn * Math.PI) / 180
+    return { i, x: length * Math.cos(angle), y: -length * Math.sin(angle) }
+  }
+  const inAll = () => {
+    const all = longer ** times
+    return all < 1000 ? all.toPrecision(3) : all.toFixed(0)
+  }
+  const dots = () => Array.from({ length: times + 1 }, (_, i) => at(i)).filter((p) => Math.hypot(p.x, p.y) < 9)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    times = times >= FULL ? 0 : times + 1
+    timer = setTimeout(tick, times >= FULL ? 1500 : 80)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      times = FULL
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -4.5 12 9"
+    role="img"
+    aria-label="Dots that go round in a spiral, each one the last one moved by the same matrix"
+  >
+    <path class="grid" [d]="grid(-6, -4.5, 12, 9)" />
+    <path class="ring" d="M-6 0H6M0 -4.5V4.5" />
+    <circle class="ring" r="2" cx="0" cy="0" />
+    @for (dot of dots(); track dot.i) {
+      <circle class="rider" [r]="dot.i === times ? 0.18 : 0.08" [cx]="dot.x" [cy]="dot.y" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Turn
+      <input type="range" min="0" max="45" step="5" [value]="turn" (input)="turn = Number($event.target.value)" />
+      <output>{{ turn + '°' }}</output></label
+    >
+    <label
+      >Longer
+      <input
+        type="range"
+        min="0.8"
+        max="1.2"
+        step="0.01"
+        [value]="longer"
+        (input)="longer = Number($event.target.value)"
+      />
+      <output>{{ longer.toFixed(2) }}</output></label
+    >
+    <label
+      >Times
+      <input type="range" min="0" max="60" step="1" [value]="times" (input)="times = Number($event.target.value)" />
+      <output>{{ times }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ longer.toFixed(2) }} times as long, {{ times }} times over: {{ inAll() }} times as long in all
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high, and the circle is where the point began, 2 from the middle. Find a value for "longer"
+    where the point is still in the picture after 60 times, and not in the middle.
+  </figcaption>
+</figure>

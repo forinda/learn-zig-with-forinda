@@ -1,0 +1,85 @@
+{{-- A cube in space on flat paper: each corner has three numbers, and a 2 × 3 matrix makes two of them (the Matrices as movement
+     page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let round = state(30)
+  let down = state(25)
+  const rad = (n: number) => (n * Math.PI) / 180
+  const camera = () => {
+    const [r, d] = [rad(round), rad(down)]
+    return [
+      [Math.cos(r), 0, Math.sin(r)],
+      [Math.sin(r) * Math.sin(d), Math.cos(d), -Math.cos(r) * Math.sin(d)],
+    ]
+  }
+  // Each corner is three yes or no: right, up, near.
+  const corner = (i: number) => [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1]
+  const flat = (p: number[]) => {
+    const [x, y] = camera().map((row) => row.reduce((sum, weight, i) => sum + weight * p[i]!, 0))
+    return x!.toFixed(3) + ' ' + (-y!).toFixed(3)
+  }
+  const edges = () => {
+    let out = ''
+    for (let i = 0; i < 8; i++)
+      for (const bit of [1, 2, 4]) if (!(i & bit)) out += 'M' + flat(corner(i)) + 'L' + flat(corner(i | bit))
+    return out
+  }
+  const row = (i: number) =>
+    camera()
+      [i]!.map((n) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2).padStart(5))
+      .join(' ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    round = (round + 1) % 361
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      round = 0
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-3 -2 6 4" role="img" aria-label="The twelve edges of a cube, seen from outside">
+    <path class="grid" [d]="grid(-3, -2, 6, 4)" />
+    <path class="path" [d]="edges()" />
+    <circle class="rider" r="0.06" [cx]="flat(corner(7)).split(' ')[0]" [cy]="flat(corner(7)).split(' ')[1]" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Round
+      <input type="range" min="0" max="360" step="1" [value]="round" (input)="round = Number($event.target.value)" />
+      <output>{{ round + '°' }}</output></label
+    >
+    <label
+      >Down
+      <input type="range" min="0" max="90" step="1" [value]="down" (input)="down = Number($event.target.value)" />
+      <output>{{ down + '°' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">across: {{ row(0) }}<br />up: {{ row(1) }}</p>
+  <figcaption>
+    A square is 1 wide and 1 high, and the cube's sides are 2 long. The six numbers are the whole camera. Look down at
+    90 degrees: what has become of the cube's height, and which column says so?
+  </figcaption>
+</figure>
