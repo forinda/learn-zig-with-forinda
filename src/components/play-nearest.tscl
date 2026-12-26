@@ -1,0 +1,109 @@
+{{-- Two boards from above, and what each pixel of one row sees of them (the What is in front page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let turn = state(30)
+  let pixel = state(4)
+  let running = state(false)
+  let growing = true
+  const COUNT = 12
+  const RED = -20
+  const radians = (degrees: number) => (degrees * Math.PI) / 180
+  /** How far to the side a pixel looks, for each metre ahead. */
+  const way = (i: number) => ((i + 0.5) / COUNT - 0.5) * 1.3
+  /** How far ahead a pixel sees a board, or nothing if it looks past it. Both turn round a place 5 metres ahead. */
+  function hit(i: number, degrees: number) {
+    const a = radians(degrees)
+    const ahead = (5 * Math.cos(a)) / (Math.cos(a) - way(i) * Math.sin(a))
+    const along = (way(i) * ahead) / Math.cos(a)
+    return ahead > 0 && Math.abs(along) <= 3 ? ahead : undefined
+  }
+  const rows = () =>
+    Array.from({ length: COUNT }, (_, i) => {
+      const red = hit(i, RED)
+      const blue = hit(i, turn)
+      const nearest = Math.min(red ?? Infinity, blue ?? Infinity)
+      return {
+        red,
+        blue,
+        color: nearest === Infinity ? 'transparent' : nearest === red ? '#e2572b' : '#2f6fe0',
+        ray: Math.min(nearest, 8.4),
+      }
+    })
+  const board = (degrees: number) => {
+    const x = 3 * Math.cos(radians(degrees))
+    const y = 3 * Math.sin(radians(degrees))
+    return `M${-x} ${-5 + y}L${x} ${-5 - y}`
+  }
+  const metres = (ahead: number | undefined) => (ahead === undefined ? 'none' : ahead.toFixed(2))
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (turn >= 60) growing = false
+    if (turn <= -60) growing = true
+    turn += growing ? 1 : -1
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      turn = turn >= 60 ? -60 : Math.min(60, turn + 20)
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -9.6 12 10"
+    role="img"
+    aria-label="From above: an eye at the bottom, two boards that cross, and a ray from the eye for each pixel, which ends at the first board it meets. At the top, the row of pixels in the colour each one sees"
+  >
+    <path class="grid" [d]="grid(-6, -9.6, 12, 10)" />
+    @for (row of rows(); track $index; let i = $index) {
+      <path
+        class="ring"
+        [style]="i === pixel - 1 ? 'stroke-width: 3; opacity: 1' : ''"
+        [d]="'M0 0L' + way(i) * row.ray + ' ' + -row.ray"
+      />
+      <rect [x]="i - 6" y="-9.6" width="1" height="1" [fill]="row.color" />
+    }
+    <path class="grid" style="stroke: #fff; opacity: 0.4" [d]="grid(-6, -9.6, 12, 1)" />
+    <path class="path" style="stroke: #e2572b; stroke-width: 4" [d]="board(RED)" />
+    <path class="path" style="stroke: #2f6fe0; stroke-width: 4" [d]="board(turn)" />
+    <path class="path" style="stroke-width: 2" [d]="'M' + (pixel - 7) + ' -9.6h1v1h-1z'" />
+    <circle class="rider" r="0.2" cx="0" cy="0" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Turn
+      <input type="range" min="-60" max="60" [value]="turn" (input)="turn = Number($event.target.value)" />
+      <output>{{ turn }}°</output></label
+    >
+    <label
+      >Pixel
+      <input type="range" min="1" max="12" [value]="pixel" (input)="pixel = Number($event.target.value)" />
+      <output>{{ pixel }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    pixel {{ pixel }}: red {{ metres(rows()[pixel - 1]?.red) }}, blue {{ metres(rows()[pixel - 1]?.blue) }}
+  </p>
+  <figcaption>
+    From above. A square is a metre, and the eye is the dot. The 12 squares at the top are one row of the picture. Turn
+    the blue board: where the two cross, the row changes its colour.
+  </figcaption>
+</figure>
