@@ -101,10 +101,8 @@ Then get a fair result for free. Every tree has missed some rows in its draw, ab
 
 Tests first: a draw of 300 out of 300 misses between 30% and 44% of the rows. (Why 37%? A row is missed with $(1 - \frac{1}{300})^{300}$. Do you know that number?) And the result out of bag is within 5 percentage points of the one on 2000 other rows. Then use it: how many questions deep should your trees go?
 
+If you'd like more: let each new tree correct the ones before it. Begin with the share of yes for everybody. Then grow a small tree, three questions deep, that predicts how far off you are for each row, and add a tenth of its answer. Repeat that 100 times. For this, the tree has to predict numbers, so a good question is now one that makes the variance in both groups small. That's gradient boosting. In what way is it walking downhill? And can it overfit, unlike the forest, if you take more and more trees?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Let each new tree correct the ones before it. Begin with the share of yes for everybody. Then grow a small tree, three questions deep, that predicts how far off you are for each row, and add a tenth of its answer. Repeat that 100 times. For this, the tree has to predict numbers, so a good question is now one that makes the variance in both groups small. That's gradient boosting. In what way is it walking downhill? And can it overfit, unlike the forest, if you take more and more trees?

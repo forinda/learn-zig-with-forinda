@@ -1,0 +1,91 @@
+{{-- Every line between no and yes as one point of a curve (the Precision and recall page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  // The share of a normal distribution above x.
+  const above = (x: number) => {
+    const t = 1 / (1 + 0.2316419 * Math.abs(x))
+    const tail =
+      0.3989423 *
+      Math.exp((-x * x) / 2) *
+      t *
+      (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))))
+    return x > 0 ? tail : 1 - tail
+  }
+  let apart = state(1.5)
+  let line = state(1)
+  let rare = state(10)
+  const found = (at: number) => above(at - apart)
+  const precision = (at: number) => (rare * found(at)) / (rare * found(at) + (100 - rare) * above(at))
+  const lines = Array.from({ length: 111 }, (_, i) => i / 10 - 4)
+  const roc = () => lines.map((at) => (10 * above(at)).toFixed(3) + ',' + (-10 * found(at)).toFixed(3)).join(' ')
+  const other = () =>
+    lines.map((at) => (12 + 10 * found(at)).toFixed(3) + ',' + (-10 * precision(at)).toFixed(3)).join(' ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (line <= -3) {
+      line = 6
+      apart = apart >= 3.5 ? 0 : apart + 0.5
+    } else line = Math.round(10 * (line - 0.1)) / 10
+    timer = setTimeout(tick, 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      line = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-0.5 -10.5 23 11" role="img" aria-label="Two curves in two squares, and a point on each">
+    <path class="grid" [d]="grid(0, -10, 10, 10) + grid(12, -10, 10, 10)" />
+    <path class="ring" [d]="'M0 0L10 -10M12 ' + -rare / 10 + 'H22'" />
+    <polyline class="goal" [points]="roc()" />
+    <polyline class="goal" [points]="other()" />
+    <circle class="rider" r="0.3" [cx]="10 * above(line)" [cy]="-10 * found(line)" />
+    <circle class="rider" r="0.3" [cx]="12 + 10 * found(line)" [cy]="-10 * precision(line)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Apart
+      <input type="range" min="0" max="4" step="0.1" [value]="apart" (input)="apart = Number($event.target.value)" />
+      <output>{{ apart.toFixed(1) }}</output></label
+    >
+    <label
+      >Fraud
+      <input type="range" min="1" max="50" step="1" [value]="rare" (input)="rare = Number($event.target.value)" />
+      <output>{{ rare + '%' }}</output></label
+    >
+    <label
+      >Line
+      <input type="range" min="-3" max="6" step="0.1" [value]="line" (input)="line = Number($event.target.value)" />
+      <output>{{ line.toFixed(1) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    found {{ (100 * found(line)).toFixed(0) }}%, alarms among the good {{ (100 * above(line)).toFixed(0) }}%, precision
+    {{ (100 * precision(line)).toFixed(0) }}%, area on the left {{ above(-apart / Math.SQRT2).toFixed(2) }}
+  </p>
+  <figcaption>
+    A square is 10%. Left: alarms among the good ones to the right, frauds found upwards. Right: frauds found to the
+    right, precision upwards. The thin lines are a coin. Which of the two curves moves if fraud gets rarer?
+  </figcaption>
+</figure>
