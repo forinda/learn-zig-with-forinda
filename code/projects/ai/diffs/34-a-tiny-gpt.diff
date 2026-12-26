@@ -1,0 +1,591 @@
+diff --git src/gpt.zig src/gpt.zig
+new file mode 100644
+--- /dev/null
++++ src/gpt.zig
+@@ -0,0 +1,159 @@
++//! A tiny GPT: words become vectors, blocks work on them one after another, and at the end there's a score for each next word.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const attention = @import("attention.zig");
++const corpus = @import("corpus.zig");
++const blocks = @import("block.zig");
++const graphs = @import("graph.zig");
++const sentences = @import("sentences.zig");
++const Block = blocks.Block;
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++const Optimizer = @import("optimizer.zig").Optimizer;
++
++pub const Gpt = struct {
++    blocks: []Block,
++    /// A vector for each word, all blocks, one last levelling, and the scores.
++    params: []Grid,
++    optimizer: Optimizer,
++
++    pub const Options = struct { words: usize = corpus.vocabulary.len, size: usize = 16, heads: usize = 2, depth: usize = 2 };
++
++    pub fn init(arena: Allocator, random: std.Random, options: Options) !Gpt {
++        const stack = try arena.alloc(Block, options.depth);
++        var params: std.ArrayList(Grid) = .empty;
++        try params.append(arena, try attention.scatter(arena, random, options.words, options.size));
++        for (stack) |*block| {
++            block.* = try .init(arena, random, .{ .size = options.size, .heads = options.heads });
++            try params.appendSlice(arena, block.params);
++        }
++        const stretch: Grid = try .init(arena, 1, options.size);
++        @memset(stretch.values, 1);
++        try params.append(arena, stretch);
++        // All scores start at 0, so at first each word is equally likely.
++        try params.append(arena, try .init(arena, options.size, options.words));
++        return .{ .blocks = stack, .params = params.items, .optimizer = try .init(arena, .adam, 0.01, params.items) };
++    }
++
++    pub const Read = struct { shares: [][]Id, scores: Id };
++
++    pub fn read(gpt: *const Gpt, graph: *Graph, own: []const Id, text: []const u8) !Read {
++        var words = try graph.dot(try attention.oneHot(graph, text, gpt.params[0].rows), own[0]);
++        const shares = try graph.arena.alloc([]Id, gpt.blocks.len);
++        var from: usize = 1;
++        for (gpt.blocks, shares) |block, *share| {
++            const seen = try block.pass(graph, own[from..][0..block.params.len], words);
++            share.* = seen.shares;
++            words = seen.words;
++            from += block.params.len;
++        }
++        const levelled = try graph.times(try graph.level(words), own[from]);
++        return .{ .shares = shares, .scores = try graph.dot(levelled, own[from + 1]) };
++    }
++
++    pub fn scores(gpt: *const Gpt, graph: *Graph, own: []const Id, text: []const u8) !Id {
++        return (try gpt.read(graph, own, text)).scores;
++    }
++};
++
++/// The first sentences that come, all different.
++pub fn few(random: std.Random, list: []corpus.Sentence) void {
++    for (list, 0..) |*sentence, i| {
++        sentence.* = again: while (true) {
++            const next = corpus.draw(random, false);
++            for (list[0..i]) |old| if (std.meta.eql(old, next)) continue :again;
++            break next;
++        };
++    }
++}
++
++/// The smallest loss for someone who knows these sentences by heart, and only has to guess which one it is. Each word
++/// of a short sentence counts for more, so at a fork the best guess leans towards the shorter ones.
++pub fn heartFloor(list: []const corpus.Sentence) f64 {
++    var all: f64 = 0;
++    for (list) |sentence| all += 1 / @as(f64, @floatFromInt(sentence.len + 1));
++    var sum: f64 = 0;
++    for (list) |sentence| {
++        const counts = 1 / @as(f64, @floatFromInt(sentence.len + 1));
++        sum += counts * @log(all / counts);
++    }
++    return sum / @as(f64, @floatFromInt(list.len));
++}
++
++/// A mistake, on purpose: at each place, it already gets the word that it should guess.
++pub const Peeker = struct {
++    gpt: Gpt,
++    params: []Grid,
++    optimizer: Optimizer,
++
++    pub fn init(gpt: Gpt) Peeker {
++        return .{ .gpt = gpt, .params = gpt.params, .optimizer = gpt.optimizer };
++    }
++
++    pub fn scores(net: *const Peeker, graph: *Graph, own: []const Id, text: []const u8) !Id {
++        const shifted = try graph.arena.alloc(u8, text.len);
++        @memcpy(shifted[0 .. text.len - 1], text[1..]);
++        shifted[text.len - 1] = corpus.edge;
++        return net.gpt.scores(graph, own, shifted);
++    }
++};
++
++test "at first, each word is equally likely" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(34);
++    const gpt: Gpt = try .init(arena.allocator(), prng.random(), .{});
++    try std.testing.expectApproxEqAbs(@log(24.0), try sentences.judge(&scratch, &gpt, prng.random(), true, 10), 1e-12);
++    try std.testing.expectEqual(7120, sentences.weights(gpt.params));
++}
++
++test "nobody looks ahead" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(34);
++    const gpt: Gpt = try .init(arena.allocator(), prng.random(), .{});
++    gpt.params[gpt.params.len - 1] = try attention.scatter(arena.allocator(), prng.random(), 16, 24);
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const own = try sentences.leaves(&graph, gpt.params);
++    const one = graph.at(try gpt.scores(&graph, own, &.{ 0, 1, 8, 16, 2 }));
++    const other = graph.at(try gpt.scores(&graph, own, &.{ 0, 1, 8, 20, 12 }));
++    try std.testing.expectEqualSlices(f64, one.values[0 .. 3 * 24], other.values[0 .. 3 * 24]);
++    try std.testing.expect(!std.mem.eql(f64, one.values[3 * 24 ..], other.values[3 * 24 ..]));
++}
++
++test "all slopes agree with the measured ones" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(34);
++    const gpt: Gpt = try .init(arena.allocator(), prng.random(), .{ .size = 8 });
++    // With scores of 0, nothing before them would have a slope.
++    gpt.params[gpt.params.len - 1] = try attention.scatter(arena.allocator(), prng.random(), 8, 24);
++    try sentences.expectSlopes(arena.allocator(), &gpt, &.{ 0, 1, 8, 16, 1 }, prng.random());
++}
++
++test "it learns a few sentences by heart, but can't know which one comes" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(34);
++    var gpt: Gpt = try .init(arena.allocator(), prng.random(), .{ .size = 8, .depth = 1 });
++    var list: [2]corpus.Sentence = undefined;
++    few(prng.random(), &list);
++    var loss: f64 = 0;
++    for (0..150) |_| loss = try sentences.study(&scratch, &gpt, &list, 0.02);
++    try std.testing.expect(loss >= heartFloor(&list));
++    try std.testing.expect(loss < heartFloor(&list) + 0.02);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,13 +1,16 @@
+-//! ai: artificial intelligence from the ground up. Step 33: a transformer block, and what each of its parts is good for.
+-//! `zig build run` prints numbers. `zig build run -- copy`, `pass`, `tower` and `learn` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 34: a tiny GPT, and the checks that show it's right.
++//! `zig build run` runs the checks. `zig build run -- write`, `learn`, `heart` and `peek` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const attention = @import("attention.zig");
+-const blocks = @import("block.zig");
++const corpus = @import("corpus.zig");
++const gpts = @import("gpt.zig");
+ const graphs = @import("graph.zig");
+ const sentences = @import("sentences.zig");
+ const training = @import("training.zig");
+-const Stack = blocks.Stack;
++const Gpt = gpts.Gpt;
++
++const batches = 1000;
++const rate = 0.01;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [4096]u8 = undefined;
+@@ -17,19 +20,19 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, copy, pass, tower, learn };
++    const Mode = enum { all, write, learn, heart, peek };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("copy, pass, tower or learn\n");
++        return out.writeAll("write, learn, heart or peek\n");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+     var prng: std.Random.DefaultPrng = .init(seed);
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .copy => try copy(init.io, random, out, try trained(init.io, arena, out)),
+-        .pass => try pass(init.io, random, out),
+-        .tower => try tower(init.io, random, out),
++        .write => try write(init.io, random, out, try trained(init.io, arena, out)),
+         .learn => try learn(init.io, random, out),
++        .heart => try heart(init.io, random, out),
++        .peek => try peek(init.io, random, out),
+     }
+ }
+ 
+@@ -39,202 +42,238 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+-/// The average of four networks.
+-const Score = struct {
+-    title: []const u8,
+-    task: blocks.Task,
+-    depth: usize,
+-    options: blocks.Options = .{},
+-    right: f64 = 0,
++/// One network, trained and judged. Four of them learn side by side.
++const Pupil = struct {
++    seed: u64,
++    before: f64 = 0,
++    heart: f64 = 0,
++    heart_floor: f64 = 0,
++    known: f64 = 0,
++    others: f64 = 0,
++    right: usize = 0,
++    /// How likely "recover" is after "the rider can", when that sentence was for learning, and when it was held out.
++    recovers: [2]f64 = @splat(0),
++    lines: [3][]const u8 = undefined,
+ 
+-    fn measure(score: *Score) void {
+-        score.four() catch |err| std.debug.panic("{t}", .{err});
++    fn go(pupil: *Pupil) void {
++        pupil.study() catch |err| std.debug.panic("{t}", .{err});
+     }
+ 
+-    fn four(score: *Score) !void {
+-        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-        defer arena.deinit();
+-        var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    fn study(pupil: *Pupil) !void {
++        const arena = std.heap.page_allocator;
++        var scratch: std.heap.ArenaAllocator = .init(arena);
+         defer scratch.deinit();
+-        const batches: usize = if (score.task == .pattern) 1000 else 600;
+-        for (0..4) |seed| {
+-            var prng: std.Random.DefaultPrng = .init(33 + seed);
+-            const random = prng.random();
+-            var net: Stack = try .init(arena.allocator(), random, score.depth, score.task, score.options);
+-            for (0..batches) |done| _ = try net.batch(&scratch, random, 0.01, done, batches);
+-            score.right += try net.right(&scratch, random, 300) / 4;
++        var prng: std.Random.DefaultPrng = .init(pupil.seed);
++        const random = prng.random();
++
++        // First a few sentences by heart, with a network of its own.
++        var small: Gpt = try .init(arena, random, .{});
++        var list: [4]corpus.Sentence = undefined;
++        gpts.few(random, &list);
++        for (0..300) |_| pupil.heart = try sentences.study(&scratch, &small, &list, rate);
++        pupil.heart_floor = gpts.heartFloor(&list);
++
++        var gpt: Gpt = try .init(arena, random, .{});
++        pupil.before = try sentences.judge(&scratch, &gpt, random, true, 100);
++        for (0..batches) |done| _ = try sentences.batch(&scratch, &gpt, random, rate, done, batches);
++        pupil.known = try sentences.judge(&scratch, &gpt, random, false, 2000);
++        pupil.others = try sentences.judge(&scratch, &gpt, random, true, 2000);
++        pupil.right = try sentences.allowed(&scratch, &gpt, random, 1000);
++        try pupil.short(&gpt, &scratch);
++        for (&pupil.lines) |*line| {
++            var buffer: [corpus.longest + 2]u8 = undefined;
++            var text: std.ArrayList(u8) = .empty;
++            for (try sentences.write(&scratch, &gpt, random, &buffer)) |word| try text.print(arena, "{s} ", .{corpus.vocabulary[word]});
++            line.* = text.items;
+         }
+     }
++
++    /// Asks about all 48 sentences like "the rider can recover".
++    fn short(pupil: *Pupil, gpt: *const Gpt, scratch: *std.heap.ArenaAllocator) !void {
++        const recover = corpus.find("recover").?;
++        var counts: [2]f64 = @splat(0);
++        for (1..4) |determiner| for (8..16) |noun| for (20..22) |auxiliary| {
++            defer _ = scratch.reset(.retain_capacity);
++            var graph: graphs.Graph = .{ .arena = scratch.allocator() };
++            const text = [_]u8{ corpus.edge, @intCast(determiner), @intCast(noun), @intCast(auxiliary) };
++            const scores = graph.at(try gpt.scores(&graph, try sentences.leaves(&graph, gpt.params), &text));
++            const which = @intFromBool(std.hash.Crc32.hash(&.{ text[1], text[2], text[3], recover }) % 5 == 0);
++            pupil.recovers[which] += graphs.share(scores.values[3 * scores.cols ..], recover);
++            counts[which] += 1;
++        };
++        for (&pupil.recovers, counts) |*sum, count| sum.* /= count;
++    }
+ };
+ 
+ fn all(out: *std.Io.Writer) !void {
+-    var scores = [_]Score{
+-        .{ .title = "one block", .task = .pattern, .depth = 1 },
+-        .{ .title = "two blocks", .task = .pattern, .depth = 2 },
+-        .{ .title = "two, without the way past", .task = .pattern, .depth = 2, .options = .{ .past = false } },
+-        .{ .title = "two, without levelling", .task = .pattern, .depth = 2, .options = .{ .level = false } },
+-        .{ .title = "one block", .task = .sums, .depth = 1 },
+-        .{ .title = "one, without thinking", .task = .sums, .depth = 1, .options = .{ .think = false } },
+-    };
+-    var threads: [scores.len]std.Thread = undefined;
+-    for (&threads, &scores) |*thread, *score| thread.* = try .spawn(.{}, Score.measure, .{score});
+-    for (threads) |thread| thread.join();
+-    for (scores, 0..) |score, i| {
+-        if (i == 0 or score.task != scores[i - 1].task) try out.print("{s}\n", .{if (score.task == .pattern) "a pattern that comes again" else "\nthe sum of the last three"});
+-        try out.print("  {s:<27} {d:>3.0}% right\n", .{ score.title, 100 * score.right });
++    var pupils: [4]Pupil = undefined;
++    var threads: [pupils.len]std.Thread = undefined;
++    for (&threads, &pupils, 34..) |*thread, *pupil, seed| {
++        pupil.* = .{ .seed = seed };
++        thread.* = try .spawn(.{}, Pupil.go, .{pupil});
+     }
+-    try out.writeAll("\nhow long a word's vector is, before any learning\nblocks   levelled   not levelled\n");
+-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer arena.deinit();
+-    var prng: std.Random.DefaultPrng = .init(60);
+-    var long: [2][24]f64 = undefined;
+-    for (&long, [_]bool{ true, false }) |*lengths, level| try blocks.lengths(arena.allocator(), prng.random(), level, lengths);
+-    for ([_]usize{ 1, 4, 8, 16, 24 }) |depth| try out.print("{d:>6} {d:>10.1} {d:>14.1}\n", .{ depth, long[0][depth - 1], long[1][depth - 1] });
++    for (threads) |thread| thread.join();
++    try out.print("untrained: loss {d:.3}, and ln 24 is {d:.3}\n\nfour sentences by heart\nnetwork    loss   at best\n", .{ pupils[0].before, @log(24.0) });
++    for (pupils, 1..) |pupil, number| try out.print("{d:>7} {d:>7.3} {d:>9.3}\n", .{ number, pupil.heart, pupil.heart_floor });
++    try out.writeAll("\nthe whole grammar\nnetwork   known sentences   others   allowed, of 1000\n");
++    for (pupils, 1..) |pupil, number| try out.print("{d:>7} {d:>17.3} {d:>8.3} {d:>18}\n", .{ number, pupil.known, pupil.others, pupil.right });
++    try out.print("grammar {d:>17.3} {d:>8.3} {d:>18}\n\n\"recover\" after \"the rider can\"\nnetwork   known   held out\n", .{ corpus.floor(), corpus.floor(), 1000 });
++    for (pupils, 1..) |pupil, number| try out.print("{d:>7} {d:>6.0}% {d:>9.0}%\n", .{ number, 100 * pupil.recovers[0], 100 * pupil.recovers[1] });
++    try out.writeAll("\nnetwork 1 writes\n");
++    for (pupils[0].lines) |line| try out.print("  {s}\n", .{line});
+ }
+ 
+-/// Two blocks that copy patterns, from the file, or trained now and kept.
+-fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !Stack {
+-    var prng: std.Random.DefaultPrng = .init(33);
+-    var net: Stack = try .init(arena, prng.random(), 2, .pattern, .{});
+-    if (training.load(io, arena, "copy.net", net.params)) return net else |err| if (err != error.FileNotFound) return err;
++/// A network that knows the grammar, from the file, or trained now and kept.
++fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !Gpt {
++    var prng: std.Random.DefaultPrng = .init(34);
++    var gpt: Gpt = try .init(arena, prng.random(), .{});
++    if (training.load(io, arena, "gpt.net", gpt.params)) return gpt else |err| if (err != error.FileNotFound) return err;
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    for (0..1000) |done| {
+-        _ = try net.batch(&scratch, prng.random(), 0.01, done, 1000);
++    for (0..batches) |done| {
++        _ = try sentences.batch(&scratch, &gpt, prng.random(), rate, done, batches);
+         if (done % 50 == 0) {
+-            try out.print("\rit learns first, just this once: {d}%", .{done / 10});
++            try out.print("\rit learns first, just this once: {d}%", .{100 * done / batches});
+             try out.flush();
+         }
+     }
+-    try training.save(io, arena, "copy.net", net.params);
+-    return net;
++    try training.save(io, arena, "gpt.net", gpt.params);
++    return gpt;
+ }
+ 
+-/// Reads a pattern letter by letter. You see where the first and the second block look most.
+-fn copy(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Stack) !void {
+-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer arena.deinit();
++/// Writes one sentence after another, and shows the six most likely words each time.
++fn write(io: std.Io, random: std.Random, out: *std.Io.Writer, gpt: Gpt) !void {
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
+     while (true) {
+-        var text: [Stack.len]u8 = undefined;
+-        const first = Stack.fill(.pattern, random, &text);
+-        var graph: graphs.Graph = .{ .arena = arena.allocator() };
+-        const read = try net.read(&graph, try sentences.leaves(&graph, net.params), &text);
+-        for (0..text.len - 1) |now| {
+-            try out.writeAll("\x1b[2J\x1b[Htext     ");
+-            for (text[0 .. now + 1]) |word| try out.print(" {c}", .{'A' + word});
+-            for (read.shares, 1..) |heads, number| {
+-                try out.print("\nblock {d}  ", .{number});
+-                for (0..now + 1) |before| {
+-                    var most: f64 = 0;
+-                    for (heads) |id| most = @max(most, graph.at(id).values[now * text.len + before]);
+-                    try out.print(" {s}", .{if (most > 0.6) "█" else if (most > 0.3) "▒" else "·"});
+-                }
++        var buffer: [corpus.longest + 2]u8 = undefined;
++        const sentence = try sentences.write(&scratch, &gpt, random, &buffer);
++        for (0..sentence.len + 1) |len| {
++            defer _ = scratch.reset(.retain_capacity);
++            var graph: graphs.Graph = .{ .arena = scratch.allocator() };
++            const scores = graph.at(try gpt.scores(&graph, try sentences.leaves(&graph, gpt.params), buffer[0 .. len + 1]));
++            const last = scores.values[len * scores.cols ..];
++            try out.writeAll("\x1b[2J\x1b[H");
++            for (sentence[0..len]) |word| try out.print("{s} ", .{corpus.vocabulary[word]});
++            try out.writeAll("…\n\n");
++            var used: [corpus.vocabulary.len]bool = @splat(false);
++            for (0..6) |_| {
++                var best: usize = 0;
++                while (used[best]) best += 1;
++                for (last, used, 0..) |score, gone, word| if (!gone and score > last[best]) {
++                    best = word;
++                };
++                used[best] = true;
++                const chance = graphs.share(last, best);
++                try out.print("{s:>8} {d:>3.0}% ", .{ if (best == corpus.edge) "(end)" else corpus.vocabulary[best], 100 * chance });
++                for (0..@round(40 * chance)) |_| try out.writeAll("█");
++                try out.writeAll("\n");
+             }
+-            const guess = std.mem.findMax(f64, graph.at(read.scores).values[now * Stack.words ..][0..Stack.words]);
+-            const known = now >= first;
+-            try out.print("\n\nit says: {c}   next is: {c}   {s}\n", .{
+-                @as(u8, @intCast('A' + guess)),
+-                'A' + text[now + 1],
+-                if (!known) "nobody could know yet" else if (guess == text[now + 1]) "\x1b[32mright\x1b[0m" else "\x1b[31mwrong\x1b[0m",
+-            });
+-            try pause(io, out, 500);
++            try pause(io, out, 700);
+         }
++        try out.print("\n{s}\n", .{if (corpus.allows(sentence)) "\x1b[32mthe grammar allows it\x1b[0m" else "\x1b[31mthe grammar doesn't allow it\x1b[0m"});
+         try pause(io, out, 1200);
+-        _ = arena.reset(.retain_capacity);
+     }
+ }
++
++/// A loss as a bar from 0 to 3.2, with a line where it can't get any lower.
++fn bar(out: *std.Io.Writer, loss: f64, floor: f64) !void {
++    const line: usize = @round(15 * floor);
++    for (0..48) |i| try out.writeAll(if (i == line) "│" else if (@as(f64, @floatFromInt(i)) < 15 * loss) "█" else " ");
++    try out.print(" {d:.3}\n", .{loss});
++}
+ 
+-/// The vector of one word on its way through six new blocks. Each one only adds a little.
+-fn pass(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// The loss comes down to the grammar's own, and the sentences get better.
++fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
+     while (true) {
+-        const net: Stack = try .init(arena.allocator(), random, 6, .pattern, .{});
+-        var graph: graphs.Graph = .{ .arena = arena.allocator() };
+-        const own = try sentences.leaves(&graph, net.params);
+-        var text: [Stack.len]u8 = undefined;
+-        _ = Stack.fill(.pattern, random, &text);
+-        var vectors = try graph.dot(try attention.oneHot(&graph, &text, Stack.words), own[0]);
+-        for (0..7) |done| {
+-            try out.print("\x1b[2J\x1b[Hafter {d} blocks\n\n", .{done});
+-            const grid = graph.at(vectors);
+-            for (grid.values[grid.values.len - grid.cols ..]) |v| {
+-                const to: usize = @round(std.math.clamp(20 + 4 * v, 0, 40));
+-                for (0..41) |i| try out.writeAll(if (i == 20) "│" else if ((i > 20 and i <= to) or (i < 20 and i >= to)) "█" else " ");
++        var gpt: Gpt = try .init(arena.allocator(), random, .{});
++        for (0..51) |turn| {
++            try out.print("\x1b[2J\x1b[Hafter {d} batches, on sentences it hasn't learned from\n\n", .{20 * turn});
++            try bar(out, try sentences.judge(&scratch, &gpt, random, true, 100), corpus.floor());
++            try out.writeAll("\n");
++            for (0..5) |_| {
++                var buffer: [corpus.longest + 2]u8 = undefined;
++                const sentence = try sentences.write(&scratch, &gpt, random, &buffer);
++                try out.writeAll(if (corpus.allows(sentence)) "\x1b[32m✓\x1b[0m " else "\x1b[31m✗\x1b[0m ");
++                for (sentence) |word| try out.print("{s} ", .{corpus.vocabulary[word]});
+                 try out.writeAll("\n");
+             }
+-            try pause(io, out, 900);
+-            if (done < 6) {
+-                const size = net.blocks[done].params.len;
+-                vectors = (try net.blocks[done].pass(&graph, own[1 + done * size ..][0..size], vectors)).words;
+-            }
++            try pause(io, out, 150);
++            for (0..20) |i| _ = try sentences.batch(&scratch, &gpt, random, rate, 20 * turn + i, 1020);
+         }
+-        try pause(io, out, 800);
++        try pause(io, out, 3000);
+         _ = arena.reset(.retain_capacity);
+     }
+ }
+ 
+-/// How long the vectors get, block after block. Two squares more on a bar are ten times as much.
+-fn tower(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// Four sentences by heart. The line is as far as it can get, because nobody knows which sentence comes.
++fn heart(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
+     while (true) {
+-        var long: [2][24]f64 = undefined;
+-        for (&long, [_]bool{ true, false }) |*lengths, level| try blocks.lengths(arena.allocator(), random, level, lengths);
+-        try out.writeAll("\x1b[2J\x1b[Hblock   levelled                   not levelled\n");
+-        for (long[0], long[1], 1..) |with, without, depth| {
+-            try out.print("{d:>5}   ", .{depth});
+-            for ([_]f64{ with, without }) |length| {
+-                const filled: usize = @round(std.math.clamp(2 * @log10(length), 0, 14));
+-                for (0..14) |i| try out.writeAll(if (i < filled) "█" else " ");
+-                try out.print(" {d:<11.0}", .{length});
+-            }
++        var gpt: Gpt = try .init(arena.allocator(), random, .{});
++        var list: [4]corpus.Sentence = undefined;
++        gpts.few(random, &list);
++        for (0..151) |done| {
++            const loss = try sentences.study(&scratch, &gpt, &list, rate);
++            if (done % 3 != 0) continue;
++            try out.print("\x1b[2J\x1b[Hstep {d}, always the same four sentences\n\n", .{done});
++            try bar(out, loss, gpts.heartFloor(&list));
+             try out.writeAll("\n");
+-            try pause(io, out, 130);
++            for (list) |sentence| {
++                for (sentence.words[0..sentence.len]) |word| try out.print("{s} ", .{corpus.vocabulary[word]});
++                try out.writeAll("\n");
++            }
++            try pause(io, out, 60);
+         }
+         try pause(io, out, 2000);
+         _ = arena.reset(.retain_capacity);
+     }
+ }
+ 
+-/// One block and two blocks learn to go on with a pattern, side by side.
+-fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A right network and one that peeks. Only one of them stops at the line.
++fn peek(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+     while (true) {
+-        var nets: [2]Stack = undefined;
+-        for (&nets, 1..) |*net, depth| net.* = try .init(arena.allocator(), random, depth, .pattern, .{});
+-        for (0..41) |turn| {
+-            try out.print("\x1b[2J\x1b[Hafter {d} batches\n\nblocks   right answers\n", .{25 * turn});
+-            for (&nets, 1..) |*net, depth| {
+-                const right = try net.right(&scratch, random, 40);
+-                try out.print("{d:>6}   ", .{depth});
+-                for (0..40) |i| try out.writeAll(if (@as(f64, @floatFromInt(i)) < 40 * right) "█" else "·");
+-                try out.print(" {d:.0}%\n", .{100 * right});
++        var good: Gpt = try .init(arena.allocator(), random, .{});
++        var bad: gpts.Peeker = .init(try .init(arena.allocator(), random, .{}));
++        for (0..31) |turn| {
++            try out.print("\x1b[2J\x1b[Hafter {d} batches. The line is the grammar's own loss\n\n  right ", .{10 * turn});
++            try bar(out, try sentences.judge(&scratch, &good, random, true, 100), corpus.floor());
++            try out.writeAll("  peeks ");
++            try bar(out, try sentences.judge(&scratch, &bad, random, true, 100), corpus.floor());
++            try pause(io, out, 150);
++            for (0..10) |i| {
++                _ = try sentences.batch(&scratch, &good, random, rate, 10 * turn + i, 310);
++                _ = try sentences.batch(&scratch, &bad, random, rate, 10 * turn + i, 310);
+             }
+-            try out.flush();
+-            for (&nets) |*net| for (0..25) |i| {
+-                _ = try net.batch(&scratch, random, 0.01, 25 * turn + i, 1025);
+-            };
+         }
+         try pause(io, out, 3000);
+         _ = arena.reset(.retain_capacity);
+     }
+ }
+ 
+ test {
+-    _ = blocks;
++    _ = gpts;
++    _ = @import("block.zig");
+     _ = @import("places.zig");
+     _ = @import("sentences.zig");
+     _ = @import("heads.zig");
+diff --git src/sentences.zig src/sentences.zig
+--- src/sentences.zig
++++ src/sentences.zig
+@@ -36,15 +36,22 @@ fn cost(net: anytype, graph: *Graph, own: []const Id, sentence: corpus.Sentence)
+ 
+ /// One step, from 32 new sentences. The steps get smaller towards the end.
+ pub fn batch(scratch: *std.heap.ArenaAllocator, net: anytype, random: std.Random, rate: f64, done: usize, all: usize) !f64 {
++    var list: [32]corpus.Sentence = undefined;
++    for (&list) |*sentence| sentence.* = corpus.draw(random, false);
++    return study(scratch, net, &list, rate * (1 - @as(f64, @floatFromInt(done)) / @as(f64, @floatFromInt(all))));
++}
++
++/// One step, from exactly these sentences. Returns the loss before it.
++pub fn study(scratch: *std.heap.ArenaAllocator, net: anytype, list: []const corpus.Sentence, rate: f64) !f64 {
+     defer _ = scratch.reset(.retain_capacity);
+     var graph: Graph = .{ .arena = scratch.allocator() };
+     const own = try leaves(&graph, net.params);
+     var sum = try graph.number(0);
+-    for (0..32) |_| sum = try graph.add(sum, try cost(net, &graph, own, corpus.draw(random, false)));
+-    const loss = try graph.times(sum, try graph.number(1.0 / 32.0));
++    for (list) |sentence| sum = try graph.add(sum, try cost(net, &graph, own, sentence));
++    const loss = try graph.times(sum, try graph.number(1 / @as(f64, @floatFromInt(list.len))));
+     graph.backward(loss);
+     _ = recall.clip(net.params, 1);
+-    net.optimizer.rate = rate * (1 - @as(f64, @floatFromInt(done)) / @as(f64, @floatFromInt(all)));
++    net.optimizer.rate = rate;
+     net.optimizer.step(net.params);
+     return graph.at(loss).values[0];
+ }

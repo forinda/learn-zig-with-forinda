@@ -1,0 +1,125 @@
+{{-- How much of a picture one number in each layer can see (the Photos page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { address } from '~/photo.ts'
+  import { names, scenes } from '~/scene.ts'
+  // The layers of the network, in order. Pooling makes the picture half as large.
+  const layers = [
+    'filters',
+    'pooling',
+    'filters',
+    'filters',
+    'filters',
+    'pooling',
+    'filters',
+    'filters',
+    'filters',
+    'pooling',
+    'filters',
+    'filters',
+  ]
+  let which = state(3)
+  let layer = state(4)
+  let row = state(0.5)
+  let time = 0
+  const side = () => 32 / 2 ** layers.slice(0, layer).filter((kind) => kind === 'pooling').length
+  const place = (part: number) => Math.min(side() - 1, Math.floor(part * side()))
+  // Back through all layers: a filter sees one more on each side, and pooling twice as many.
+  const reach = (from: number) =>
+    layers
+      .slice(0, layer)
+      .reverse()
+      .reduce(([a, b], kind) => (kind === 'pooling' ? [2 * a, 2 * b + 1] : [a - 1, b + 1]) as [number, number], [
+        from,
+        from,
+      ] as [number, number])
+      .map((v) => Math.max(0, Math.min(31, v)))
+  const high = () => reach(place(row))
+  const wide = () => reach(place(0.5))
+  const picture = derived(() => address(scenes[which]!))
+  const cells = () => 28 / side()
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time++
+    row = 0.5 + 0.42 * Math.sin(time / 6)
+    if (time % 19 === 0) layer = (layer % 12) + 1
+    if (time % 228 === 0) which = (which + 1) % scenes.length
+    timer = setTimeout(tick, 90)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      layer = 12
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 62 32"
+    role="img"
+    aria-label="A picture with a box on it, and next to it a grid with one of its squares filled"
+  >
+    <foreignObject width="32" height="32"><img class="pixels" alt="" [src]="picture" /></foreignObject>
+    <path class="grid" style="stroke: #fff" [d]="grid(0, 0, 32, 32, 4)" />
+    <rect
+      class="path"
+      [x]="wide()[0]!"
+      [y]="high()[0]!"
+      [width]="wide()[1]! - wide()[0]! + 1"
+      [height]="high()[1]! - high()[0]! + 1"
+    />
+    <path class="grid" [d]="grid(33.5, 2, 28, 28, cells())" />
+    <rect
+      class="rider"
+      [x]="33.5 + place(0.5) * cells()"
+      [y]="2 + place(row) * cells()"
+      [width]="cells()"
+      [height]="cells()"
+    />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Picture
+      <input type="range" min="0" max="3" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ names[which] }}</output></label
+    >
+    <label
+      >Layer
+      <input type="range" min="1" max="12" step="1" [value]="layer" (input)="layer = Number($event.target.value)" />
+      <output>{{ layer }}</output></label
+    >
+    <label
+      >Row
+      <input type="range" min="0" max="1" step="0.02" [value]="row" (input)="row = Number($event.target.value)" />
+      <output>{{ place(row) + 1 }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ layers[layer - 1] }}, {{ side() }} × {{ side() }}: one number sees {{ high()[1]! - high()[0]! + 1 }} ×
+    {{ wide()[1]! - wide()[0]! + 1 }} pixels
+  </p>
+  <figcaption>
+    On the right is the result of a layer, a square for each number, and one of them is orange. The box on the left
+    shows which pixels it depends on. There, a square is 4 pixels wide. From which layer on does a number see the whole
+    frog?
+  </figcaption>
+</figure>

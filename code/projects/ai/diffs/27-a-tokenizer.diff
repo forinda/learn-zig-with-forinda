@@ -1,0 +1,553 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,249 +1,181 @@
+-//! ai: artificial intelligence from the ground up. Step 26: what a network gets wrong, and your own pictures.
+-//! `zig build run` prints numbers. `zig build run -- mixed`, `cover` and `filters` move until you press Ctrl+C.
+-//! `zig build run -- look my.ppm` says what is in your own picture.
++//! ai: artificial intelligence from the ground up. Step 27: text cut into pieces.
++//! `zig build run` prints numbers. `zig build run -- join`, `type` and `sizes` move until you press Ctrl+C.
++//! `zig build run -- split "some text"` shows the pieces of your own text, and `file my.txt` learns from a file.
+ 
+ const std = @import("std");
+-const crews = @import("crew.zig");
+-const mistakes = @import("mistakes.zig");
+-const photos = @import("photos.zig");
+-const sights = @import("sight.zig");
+-const training = @import("training.zig");
+-const Confusion = mistakes.Confusion;
+-const Crew = crews.Crew;
+-const Image = @import("own.zig").Image;
+-const Optimizer = @import("optimizer.zig").Optimizer;
+-const Sight = sights.Sight;
++const tokens = @import("tokens.zig");
++const Tokenizer = tokens.Tokenizer;
++
++const story = @embedFile("story.txt");
+ 
+ pub fn main(init: std.process.Init) !void {
+-    var buffer: [16384]u8 = undefined;
++    var buffer: [4096]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, mixed, cover, filters, look };
++    const arena = init.arena.allocator();
++    const args = try init.minimal.args.toSlice(arena);
++    const Mode = enum { all, join, type, sizes, split, file };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("mixed, cover, filters, or look and the name of a picture\n");
+-    if (mode == .look and args.len < 3) return out.writeAll("which picture?  zig build run -- look my.ppm\n");
+-    if (mode != .all and mode != .look) try out.writeAll("\x1b[2J");
+-    var seed: u64 = undefined;
+-    init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+-    var prng: std.Random.DefaultPrng = .init(seed);
+-    const random = prng.random();
+-    const done = switch (mode) {
+-        .all => all(init.io, out),
+-        .mixed => mixed(init.io, random, out),
+-        .cover => cover(init.io, random, out),
+-        .filters => filters(init.io, out),
+-        .look => look(init.io, out, args[2]),
+-    };
+-    done catch |err| switch (err) {
+-        error.FileNotFound => try out.writeAll(photos.help),
+-        else => return err,
+-    };
+-}
+-
+-/// The network from the last step. If there's none, it learns now.
+-fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !Sight {
+-    var prng: std.Random.DefaultPrng = .init(25);
+-    const random = prng.random();
+-    const sight: Sight = try .init(arena, random, 8);
+-    if (training.load(io, arena, "sight.net", sight.params)) return sight else |err| if (err != error.FileNotFound) return err;
+-    const known = try photos.load(io, arena, .learn);
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    const order = try training.inOrder(arena, known.answers.len);
+-    var optimizer: Optimizer = try .init(arena, .adam, 0.003, sight.params);
+-    const cores = std.Thread.getCpuCount() catch 1;
+-    const crew: Crew = try .init(arena, @min(8, std.math.floorPowerOfTwo(usize, @max(1, cores))), sight.params);
+-    defer crew.deinit();
+-    for (0..10) |number| {
+-        try out.print("there's no sight.net yet, so it learns: round {d} of 10\n", .{number + 1});
+-        try out.flush();
+-        optimizer.rate = 0.003 * @as(f64, @floatFromInt(10 - number)) / 10;
+-        _ = try crews.round(crew, &scratch, sight, &optimizer, known, order, 64, random, photos.vary);
++        return out.writeAll("join, type, sizes, split \"some text\", or file my.txt\n");
++    if ((mode == .split or mode == .file) and args.len < 3) return out.writeAll("which one?  split \"some text\", or file my.txt\n");
++    switch (mode) {
++        .all => try all(arena, out),
++        .join => try join(init.io, out),
++        .type => try typed(init.io, arena, out),
++        .sizes => try sizes(init.io, arena, out),
++        .split => {
++            const tokenizer: Tokenizer = try .learn(arena, story, 512);
++            const some = try tokenizer.encode(arena, args[2]);
++            try show(out, tokenizer, some);
++            try out.print("\n{d} bytes, {d} tokens\n", .{ args[2].len, some.len });
++        },
++        .file => {
++            const text = std.Io.Dir.cwd().readFileAlloc(init.io, args[2], arena, .limited(5_000_000)) catch |err|
++                return out.print("{s}: {t}\n", .{ args[2], err });
++            try table(arena, out, text);
++        },
+     }
+-    try training.save(io, arena, "sight.net", sight.params);
+-    return sight;
+ }
+ 
+-fn all(io: std.Io, out: *std.Io.Writer) !void {
+-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer arena.deinit();
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    const sight = try trained(io, arena.allocator(), out);
+-    const others = try photos.load(io, arena.allocator(), .judge);
+-    const guesses = try mistakes.ask(arena.allocator(), &scratch, sight, others, others.answers.len);
+-    var confusion: Confusion = .{};
+-    for (guesses) |guess| confusion.add(guess.is, guess.said);
+-
+-    try table(out, confusion);
+-    try out.writeAll("\n        found   right if it says so\n");
+-    for (photos.names, 0..) |name, i| try out.print("{s:<6} {d:>5.1}% {d:>8.1}%\n", .{ name, 100 * confusion.recall(i), 100 * confusion.precision(i) });
++fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
++    try out.flush();
++    try io.sleep(.fromMilliseconds(milliseconds), .awake);
++}
+ 
+-    const wrong = try mistakes.worst(arena.allocator(), guesses);
+-    try out.print("\n{d} of {d} are wrong. Mixed up most often:\n", .{ wrong.len, guesses.len });
+-    for (confusion.pairs()[0..5]) |pair| try out.print("{s:>6} and {s:<6} {d:>4}\n", .{ photos.names[pair.a], photos.names[pair.b], pair.count });
+-    var sure: [2]usize = @splat(0);
+-    var right: [2]usize = @splat(0);
+-    for (guesses) |guess| {
+-        const which: usize = @intFromBool(guess.sure > 0.9);
+-        sure[which] += 1;
+-        if (guess.is == guess.said) right[which] += 1;
++/// The pieces, one after the other, on two backgrounds in turns. A line break is shown as ⏎.
++fn show(out: *std.Io.Writer, tokenizer: Tokenizer, some: []const u16) !void {
++    for (some, 0..) |token, i| {
++        var buffer: [256]u8 = undefined;
++        var piece: std.Io.Writer = .fixed(&buffer);
++        tokenizer.decode(&piece, &.{token}) catch {}; // longer than 256 bytes: the start is enough
++        try out.writeAll(if (i % 2 == 0) "\x1b[48;5;24;97m" else "\x1b[48;5;130;97m");
++        const bytes = piece.buffered();
++        // A part of a letter can't be shown on its own.
++        if (!std.unicode.utf8ValidateSlice(bytes)) {
++            for (bytes) |byte| try out.print("<{x}>", .{byte});
++        } else for (bytes) |byte| {
++            if (byte == '\n') try out.writeAll("⏎") else try out.writeByte(byte);
++        }
+     }
+-    try out.print("\nmore than 90% sure: {d} photos, {d} of them right\nless sure:          {d} photos, {d} of them right\n", .{ sure[1], right[1], sure[0], right[0] });
+-    try out.writeAll("\nthe worst mistakes:\n");
+-    for (0..2) |line| {
+-        const three = wrong[3 * line ..][0..3];
+-        try photos.draw(out, &.{ others.one(three[0].photo)[0..3072], others.one(three[1].photo)[0..3072], others.one(three[2].photo)[0..3072] });
+-        for (three) |guess| try out.print("a {s}, but {d:.1}% {s:<18}", .{ photos.names[guess.is], 100 * guess.sure, photos.names[guess.said] });
+-        try out.writeAll("\n");
++    try out.writeAll("\x1b[0m");
++}
++
++/// More pieces make the text shorter. But each new one helps less than the one before.
++fn table(arena: std.mem.Allocator, out: *std.Io.Writer, text: []const u8) !void {
++    try out.print("{d} bytes\n   pieces   tokens   bytes per token\n", .{text.len});
++    for ([_]usize{ 256, 300, 400, 512, 1024, 2048 }) |size| {
++        const tokenizer: Tokenizer = try .learn(arena, text, size);
++        const some = try tokenizer.encode(arena, text);
++        try out.print("{d:>9} {d:>8} {d:>17.2}\n", .{ 256 + tokenizer.pairs.len, some.len, @as(f64, @floatFromInt(text.len)) / @as(f64, @floatFromInt(@max(1, some.len))) });
++        try out.flush();
++        if (256 + tokenizer.pairs.len < size) break; // no pair is left
+     }
+ }
+ 
+-fn table(out: *std.Io.Writer, confusion: Confusion) !void {
+-    try out.writeAll("it is \\ it says");
+-    for (photos.names) |name| try out.print("{s:>6}", .{name});
+-    try out.writeAll("\n");
+-    for (photos.names, confusion.counts) |name, row| {
+-        try out.print("{s:<15}", .{name});
+-        for (row) |count| try out.print("{d:>6}", .{count});
++fn all(arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    const tokenizer: Tokenizer = try .learn(arena, story, 512);
++    try out.writeAll("the first ten pairs:");
++    for (256..266) |number| {
++        try out.writeAll(" \"");
++        try tokenizer.decode(out, &.{@intCast(number)});
++        try out.writeAll("\"");
++    }
++    try out.writeAll("\nthe longest pieces:\n");
++    var long: usize = 0;
++    for (256..256 + tokenizer.pairs.len) |number| {
++        var buffer: [256]u8 = undefined;
++        var piece: std.Io.Writer = .fixed(&buffer);
++        try tokenizer.decode(&piece, &.{@intCast(number)});
++        if (piece.end < 12) continue;
++        try out.print("  {d} \"{f}\"\n", .{ number, std.zig.fmtString(piece.buffered()) });
++        long += 1;
++        if (long == 8) break;
++    }
++    for ([_][]const u8{ "Tina rode up the hill.", "The bicycle is steeper than strawberry.", "Zoë 🚲" }) |text| {
++        const some = try tokenizer.encode(arena, text);
++        try show(out, tokenizer, some);
++        try out.print("  {d} bytes, {d} tokens\n ", .{ text.len, some.len });
++        for (some) |token| try out.print(" {d}", .{token});
+         try out.writeAll("\n");
+     }
++    try out.writeAll("\nthe story: ");
++    try table(arena, out, story);
+ }
+ 
+-/// One photo after another, and the table fills up.
+-fn mixed(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// The start of the story, and one pair after the other grows together.
++fn join(io: std.Io, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    const sight = try trained(io, arena.allocator(), out);
+-    const others = try photos.load(io, arena.allocator(), .judge);
+     while (true) {
+-        var confusion: Confusion = .{};
+-        var right: usize = 0;
+-        for (1..2001) |count| {
+-            const i = random.uintLessThan(usize, others.answers.len);
+-            const chances = try training.chances(&scratch, sight, others.one(i));
+-            const said = std.mem.findMax(f64, &chances);
+-            confusion.add(others.answers[i], said);
+-            if (said == others.answers[i]) right += 1;
+-            // Slowly at first, and then only every tenth one.
+-            if (count > 20 and count % 10 != 0) continue;
+-            try out.print("\x1b[H{d} photos, {d} right. A {s}, and it says {s}\x1b[K\n", .{ count, right, photos.names[others.answers[i]], photos.names[said] });
+-            try photos.draw(out, &.{others.one(i)[0..3072]});
+-            try table(out, confusion);
+-            try pause(io, out, if (count <= 20) 500 else 60);
++        for (0..200) |count| {
++            const tokenizer: Tokenizer = try .learn(arena.allocator(), story, 256 + count);
++            const some = try tokenizer.encode(arena.allocator(), story);
++            const start = try tokenizer.encode(arena.allocator(), story[0..437]);
++            try out.print("\x1b[2J\x1b[H{d} pieces, and the whole story is {d} tokens", .{ 256 + count, some.len });
++            if (count > 0) {
++                try out.writeAll(". The newest: \"");
++                var buffer: [256]u8 = undefined;
++                var piece: std.Io.Writer = .fixed(&buffer);
++                try tokenizer.decode(&piece, &.{@intCast(255 + count)});
++                try out.print("{f}\"", .{std.zig.fmtString(piece.buffered())});
++            }
++            try out.writeAll("\n\n");
++            try show(out, tokenizer, start);
++            try out.writeAll("\n");
++            try pause(io, out, if (count < 12) 900 else 250);
++            _ = arena.reset(.retain_capacity);
+         }
+         try pause(io, out, 3000);
+     }
+ }
+ 
+-/// A grey square wanders over a photo. On the right, what mattered stays bright.
+-fn cover(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer arena.deinit();
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    const sight = try trained(io, arena.allocator(), out);
+-    const others = try photos.load(io, arena.allocator(), .judge);
+-    while (true) {
+-        const i = random.uintLessThan(usize, others.answers.len);
+-        const photo = others.one(i)[0..3072];
+-        const chances = try training.chances(&scratch, sight, photo);
+-        const said = std.mem.findMax(f64, &chances);
+-        const falls = try mistakes.matters(&scratch, sight, photo, said);
+-        const most = @max(0.01, falls[std.mem.findMax(f64, &falls)]);
+-        var map: [3072]u8 = undefined;
+-        for (&map, photo) |*v, pixel| v.* = pixel / 6;
+-        for (falls, 0..) |fall, place| {
+-            const top = place / 7 * 4;
+-            const left = place % 7 * 4;
+-            // The middle of the square, 4 x 4 pixels, gets as bright as the chance falls.
+-            for (0..3) |colour| for (top + 2..top + 6) |row| for (left + 2..left + 6) |column| {
+-                const k = 1024 * colour + 32 * row + column;
+-                map[k] = @trunc(@as(f64, @floatFromInt(photo[k])) * (0.17 + 0.83 * @max(0, fall) / most));
+-            };
+-            try out.print("\x1b[Ha {s}, and it says {s}: {d:>5.1}%, and now {d:>5.1}%\x1b[K\n", .{ photos.names[others.answers[i]], photos.names[said], 100 * chances[said], 100 * (chances[said] - fall) });
+-            try photos.draw(out, &.{ &mistakes.covered(photo, top, left), &map });
+-            try pause(io, out, 90);
++/// A sentence types itself. With a new letter, there may be fewer tokens than before.
++fn typed(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    const tokenizer: Tokenizer = try .learn(arena, story, 512);
++    const sentences = [_][]const u8{ "The old rider looked at the big stone.", "The bicycle is steeper than strawberry.", "Zoë rides 🚲 up the hill, 1000 times!" };
++    while (true) for (sentences) |sentence| {
++        var letters = (try std.unicode.Utf8View.init(sentence)).iterator();
++        while (letters.nextCodepointSlice()) |_| {
++            const some = try tokenizer.encode(arena, sentence[0..letters.i]);
++            try out.print("\x1b[2J\x1b[H{d} bytes, {d} tokens\n\n", .{ letters.i, some.len });
++            try show(out, tokenizer, some);
++            try out.writeAll("\n\n");
++            for (some) |token| try out.print("{d} ", .{token});
++            try out.writeAll("\n");
++            try pause(io, out, 220);
+         }
+         try pause(io, out, 2500);
+-    }
+-}
+-
+-/// One filter after another, with the three photos in which it found the most. What it can't see is dark.
+-fn filters(io: std.Io, out: *std.Io.Writer) !void {
+-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer arena.deinit();
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    const sight = try trained(io, arena.allocator(), out);
+-    const others = try photos.load(io, arena.allocator(), .judge);
+-    const favourites = try mistakes.likes(arena.allocator(), &scratch, sight, others, 2000);
+-    while (true) for (favourites, 0..) |three, i| {
+-        const stage: usize = if (i < 8) 0 else if (i < 24) 1 else 2;
+-        var seen: [3][3072]u8 = undefined;
+-        for (three, &seen) |liked, *photo| {
+-            photo.* = others.one(liked.photo)[0..3072].*;
+-            const high = sights.reach(stage, liked.row);
+-            const wide = sights.reach(stage, liked.column);
+-            for (photo, 0..) |*v, k| {
+-                const inside = k % 1024 / 32 >= high[0] and k % 1024 / 32 <= high[1] and k % 32 >= wide[0] and k % 32 <= wide[1];
+-                if (!inside) v.* /= 4;
+-            }
+-        }
+-        try out.print("\x1b[Hstage {d}, filter {d}: {s}, {s} and {s}\x1b[K\n", .{
+-            stage + 1,
+-            i - @as(usize, if (stage == 0) 0 else if (stage == 1) 8 else 24) + 1,
+-            photos.names[others.answers[three[0].photo]],
+-            photos.names[others.answers[three[1].photo]],
+-            photos.names[others.answers[three[2].photo]],
+-        });
+-        try photos.draw(out, &.{ &seen[0], &seen[1], &seen[2] });
+-        try pause(io, out, 1500);
+     };
+ }
+ 
+-/// Your own picture, and what the network takes it for.
+-fn look(io: std.Io, out: *std.Io.Writer, path: []const u8) !void {
+-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer arena.deinit();
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena.allocator(), .limited(500_000_000)) catch |err|
+-        return out.print("{s}: {t}\n", .{ path, err });
+-    const image = Image.read(bytes) catch
+-        return out.print("{s} isn't a PPM file. This makes one:  magick photo.jpg my.ppm\n", .{path});
+-    const sight = try trained(io, arena.allocator(), out);
+-    const small = image.small();
+-    try photos.draw(out, &.{&small});
+-    const chances = try training.chances(&scratch, sight, &small);
+-    var order: [10]usize = .{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+-    std.mem.sort(usize, &order, &chances, struct {
+-        fn surer(sure: *const [10]f64, a: usize, b: usize) bool {
+-            return sure[a] > sure[b];
++/// The number of tokens in the story, as bars, while the number of pieces grows.
++fn sizes(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    const tokenizer: Tokenizer = try .learn(arena, story, 1024);
++    while (true) {
++        try out.writeAll("\x1b[2J\x1b[Hpieces   tokens in the story\n");
++        var count: usize = 0;
++        while (count <= tokenizer.pairs.len) : (count += 32) {
++            const some = try (Tokenizer{ .pairs = tokenizer.pairs[0..count] }).encode(arena, story);
++            try out.print("{d:>6} {d:>6} ", .{ 256 + count, some.len });
++            for (0..some.len / 50) |_| try out.writeAll("█");
++            try out.writeAll("\n");
++            try pause(io, out, 250);
+         }
+-    }.surer);
+-    for (order[0..3]) |thing| try out.print("{s:<6} {d:>5.1}%\n", .{ photos.names[thing], 100 * chances[thing] });
+-}
+-
+-fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+-    try out.flush();
+-    try io.sleep(.fromMilliseconds(milliseconds), .awake);
++        try pause(io, out, 3000);
++    }
+ }
+ 
+ test {
+     _ = @import("agama.zig");
+@@ -277,6 +209,7 @@ test {
+     _ = @import("split.zig");
+     _ = @import("steady.zig");
+     _ = @import("taylor.zig");
++    _ = @import("tokens.zig");
+     _ = @import("training.zig");
+     _ = @import("tree.zig");
+     _ = @import("words.zig");
+diff --git src/story.txt src/story.txt
+new file mode 100644
+--- /dev/null
++++ src/story.txt
+@@ -0,0 +1,35 @@
++Tina and the Hill
++
++Tina had a red bike. It was old, and it was small, but it was her bike, and she loved it. Every morning she rode her bike to the shop and back. The road to the shop was flat. Tina liked the flat road.
++
++Behind the shop there was a hill. The hill was steep. The big riders went up the hill every day. They went up slowly, and they came down fast. Tina looked at the riders, and she looked at the hill. "One day I will ride up the hill," she said to her bike. The bike said nothing.
++
++One day Tina went to the hill. She rode, and she rode, and the road got steeper and steeper. Her legs got tired. She rode slower and slower, and then she stopped. She was not at the top. She was not even near the top. She was at the little tree.
++
++"The hill is too steep," said Tina. She was sad. She walked back down the hill with her bike.
++
++An old rider was sitting at the shop. She was drinking tea. She had seen Tina on the hill. "You got to the little tree," said the old rider. "That is good. The first time I went up the hill, I did not get to the little tree."
++
++"But I did not get to the top," said Tina.
++
++"No," said the old rider. "But today you got to the little tree. Tomorrow you ride to the big stone. The big stone is a little higher than the little tree. That is all."
++
++The next day Tina went to the hill again. She rode to the little tree. Her legs got tired. She looked up, and she saw the big stone. It was not far. She rode a little more, and a little more, and then she was at the big stone. She stopped there, and she was happy.
++
++The day after that she rode to the bend in the road. The day after that it rained, and Tina stayed at home and cleaned her bike. The day after that she rode to the old wall. Every day she rode a little higher. Every day her legs got tired a little later.
++
++The old rider looked up from her tea every day. "Where did you get to today?" she said.
++
++"To the old wall," said Tina.
++
++"That is higher than yesterday," said the old rider.
++
++Then one morning Tina rode past the little tree, and she did not stop. She rode past the big stone, and she did not stop. She rode past the bend in the road, and past the old wall. Her legs were tired, and her face was red, as red as her bike. She looked down at the road, and she rode, and she rode. And then the road was flat.
++
++Tina looked up. There was no more hill. She was at the top. She saw the shop, and it was very small. She saw the little tree, and it was even smaller. She saw the whole town, and the river, and the road on the other side of the river.
++
++And on the other side of the river there was another hill. It was higher than this one, and it was steeper.
++
++Tina looked at the other hill for a long time. Then she looked at her bike. "One day," she said.
++
++The bike said nothing. But Tina rode down the hill fast, faster than she had ever ridden, and the wind was in her hair, and the old rider at the shop put down her tea and smiled.
+diff --git src/tokens.zig src/tokens.zig
+new file mode 100644
+--- /dev/null
++++ src/tokens.zig
+@@ -0,0 +1,133 @@
++//! Cuts text into pieces that come up often. It finds the pieces by itself: it starts with single bytes, and joins the commonest
++//! pair, again and again.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++
++pub const Pair = [2]u16;
++
++pub const Tokenizer = struct {
++    /// The numbers 0 to 255 are single bytes. Number 256 is the first pair here joined, 257 the second one, and so on.
++    pairs: []const Pair,
++
++    /// Learns from a text until there are `size` pieces, or until no pair comes up twice any more.
++    pub fn learn(arena: Allocator, text: []const u8, size: usize) !Tokenizer {
++        std.debug.assert(size <= 65536); // a u16 can't count further
++        var pairs: std.ArrayList(Pair) = .empty;
++        var tokens = try bytesOf(arena, text);
++        while (256 + pairs.items.len < size) {
++            const best = try commonest(arena, tokens) orelse break;
++            tokens = join(tokens, best.pair, @intCast(256 + pairs.items.len));
++            try pairs.append(arena, best.pair);
++        }
++        return .{ .pairs = pairs.items };
++    }
++
++    /// The text as numbers. It joins the same pairs in the same order as when it learned.
++    pub fn encode(tokenizer: Tokenizer, arena: Allocator, text: []const u8) ![]u16 {
++        var tokens = try bytesOf(arena, text);
++        for (tokenizer.pairs, 256..) |pair, number| tokens = join(tokens, pair, @intCast(number));
++        return tokens;
++    }
++
++    /// And back again. A piece is one byte, or two smaller pieces.
++    pub fn decode(tokenizer: Tokenizer, out: *std.Io.Writer, tokens: []const u16) std.Io.Writer.Error!void {
++        for (tokens) |token| {
++            if (token < 256) try out.writeByte(@intCast(token)) else try tokenizer.decode(out, &tokenizer.pairs[token - 256]);
++        }
++    }
++};
++
++fn bytesOf(arena: Allocator, text: []const u8) ![]u16 {
++    const tokens = try arena.alloc(u16, text.len);
++    for (tokens, text) |*token, byte| token.* = byte;
++    return tokens;
++}
++
++/// Every place where the two stand next to each other becomes a single number. It works in place, since the result is never longer.
++pub fn join(tokens: []u16, pair: Pair, number: u16) []u16 {
++    var from: usize = 0;
++    var to: usize = 0;
++    while (from < tokens.len) : (to += 1) {
++        if (from + 1 < tokens.len and tokens[from] == pair[0] and tokens[from + 1] == pair[1]) {
++            tokens[to] = number;
++            from += 2;
++        } else {
++            tokens[to] = tokens[from];
++            from += 1;
++        }
++    }
++    return tokens[0..to];
++}
++
++pub const Best = struct { pair: Pair, count: usize };
++
++/// The pair that comes up most often, but at least twice. If two are equally common, it's the one with the smaller numbers, so that
++/// the same text always gives the same pieces.
++pub fn commonest(arena: Allocator, tokens: []const u16) !?Best {
++    var counts: std.AutoHashMapUnmanaged(Pair, usize) = .empty;
++    defer counts.deinit(arena);
++    for (0..tokens.len -| 1) |i| {
++        const entry = try counts.getOrPutValue(arena, tokens[i..][0..2].*, 0);
++        entry.value_ptr.* += 1;
++    }
++    var best: ?Best = null;
++    var all = counts.iterator();
++    while (all.next()) |entry| {
++        const one: Best = .{ .pair = entry.key_ptr.*, .count = entry.value_ptr.* };
++        if (one.count < 2) continue;
++        const old = best orelse {
++            best = one;
++            continue;
++        };
++        if (one.count > old.count or (one.count == old.count and std.mem.order(u16, &one.pair, &old.pair) == .lt)) best = one;
++    }
++    return best;
++}
++
++test "the first pairs, by hand" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    // "ug" comes up four times, more often than any other pair.
++    const tokenizer: Tokenizer = try .learn(arena.allocator(), "hug pug hug bug", 257);
++    try std.testing.expectEqualSlices(Pair, &.{.{ 'u', 'g' }}, tokenizer.pairs);
++    const tokens = try tokenizer.encode(arena.allocator(), "mug");
++    try std.testing.expectEqualSlices(u16, &.{ 'm', 256 }, tokens);
++}
++
++test "three equal letters have two pairs, but only one of them can be joined" {
++    var tokens = [_]u16{ 'a', 'a', 'a' };
++    try std.testing.expectEqualSlices(u16, &.{ 256, 'a' }, join(&tokens, .{ 'a', 'a' }, 256));
++}
++
++test "every text comes back as it was, even bytes that aren't text" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const tokenizer: Tokenizer = try .learn(arena.allocator(), @embedFile("story.txt"), 400);
++    try std.testing.expectEqual(144, tokenizer.pairs.len);
++    var bytes: [500]u8 = undefined;
++    var prng: std.Random.DefaultPrng = .init(27);
++    prng.random().bytes(&bytes);
++    for ([_][]const u8{ @embedFile("story.txt"), "", "x", "Zoë rides a 🚲", &bytes }) |text| {
++        const tokens = try tokenizer.encode(arena.allocator(), text);
++        try std.testing.expect(tokens.len <= text.len);
++        var back: std.Io.Writer.Allocating = .init(arena.allocator());
++        try tokenizer.decode(&back.writer, tokens);
++        try std.testing.expectEqualSlices(u8, text, back.written());
++    }
++}
++
++test "it stops when no pair comes up twice" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    try std.testing.expectEqual(0, (try Tokenizer.learn(arena.allocator(), "abcdef", 1000)).pairs.len);
++    try std.testing.expectEqual(0, (try Tokenizer.learn(arena.allocator(), "", 1000)).pairs.len);
++}

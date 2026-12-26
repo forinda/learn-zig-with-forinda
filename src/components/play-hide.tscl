@@ -1,0 +1,98 @@
+{{-- A grey square wanders over a picture, and shows which places matter to the network (the Mistakes page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { address } from '~/photo.ts'
+  import { names, scenes as all } from '~/scene.ts'
+  import { covered, look, things } from '~/sight.ts'
+  const some = [2, 3, 0] // the car, the frog and the ship
+  const scenes = some.map((i) => all[i]!)
+  let which = state(0)
+  let place = state(17)
+  // What the network said, kept: each of the 49 places is calculated only once.
+  const known = new Map<string, number[]>()
+  const chances = (picture: number, at: number) => {
+    const key = `${picture} ${at}`
+    const found =
+      known.get(key) ??
+      look(at < 0 ? scenes[picture]! : covered(scenes[picture]!, 4 * Math.floor(at / 7), 4 * (at % 7)))
+    known.set(key, found)
+    return found
+  }
+  const best = (ten: number[]) => ten.indexOf(Math.max(...ten))
+  const now = derived(() => {
+    const before = chances(which, -1)
+    const said = best(before)
+    const falls = Array.from({ length: place + 1 }, (_, at) => Math.max(0, before[said]! - chances(which, at)[said]!))
+    const after = chances(which, place)
+    return { before: before[said]!, said, falls, after: after[said]!, other: best(after) }
+  })
+  const picture = derived(() => address(covered(scenes[which]!, 4 * Math.floor(place / 7), 4 * (place % 7))))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    place = (place + 1) % 49
+    if (place === 0) which = (which + 1) % scenes.length
+    timer = setTimeout(tick, place === 48 ? 1800 : 130)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      place = 48
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 65.5 32" role="img" aria-label="A picture with a grey square on it, and next to it 7 x 7 squares">
+    <foreignObject width="32" height="32"><img class="pixels" alt="" [src]="picture" /></foreignObject>
+    <path class="grid" style="stroke: #fff" [d]="grid(0, 0, 32, 32, 4)" />
+    @for (fall of now.falls; track $index; let i = $index) {
+      <rect
+        class="rider"
+        [x]="35.5 + 4 * (i % 7)"
+        [y]="2 + 4 * Math.floor(i / 7)"
+        width="4"
+        height="4"
+        [opacity]="fall"
+      />
+    }
+    <path class="grid" [d]="grid(35.5, 2, 28, 28, 4)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Picture
+      <input type="range" min="0" max="2" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ names[some[which]!] }}</output></label
+    >
+    <label
+      >Place
+      <input type="range" min="0" max="48" step="1" [value]="place" (input)="place = Number($event.target.value)" />
+      <output>{{ place + 1 }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    it says {{ things[now.said] }} with {{ (100 * now.before).toFixed(0) }}%, covered
+    {{ (100 * now.after).toFixed(0) }}%{{ now.other === now.said ? '' : ', and rather ' + things[now.other] }}
+  </p>
+  <figcaption>
+    A square is 4 pixels wide. On the right is a square for each place of the grey one, and it gets more orange the more
+    the probability falls. Where does the network look? And is that where you would have looked?
+  </figcaption>
+</figure>

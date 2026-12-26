@@ -65,6 +65,8 @@ const ai = [
   { title: 'Learning from data', icon: 'layers' },
   { title: 'Deeper networks', icon: 'grid' },
   { title: 'Images', icon: 'image' },
+  { title: 'Words', icon: 'message' },
+  { title: 'Attention', icon: 'sparkles' },
 ] as const
 
 export const groups = {

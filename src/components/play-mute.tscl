@@ -1,0 +1,105 @@
+{{-- What the network expects next when one of its heads is off (the Many heads page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { look } from '~/heads.ts'
+  import { words } from '~/memory.ts'
+  const sentences = [
+    [0, 1, 8, 16, 1, 5, 11],
+    [0, 1, 4, 8, 20, 12, 22, 2],
+    [0, 1, 8, 20, 12, 22, 2],
+    [0, 2, 10, 21, 15],
+  ]
+  let which = state(0)
+  const sentence = () => sentences[which]!
+  const name = (word: number) => (word === 0 ? '(start)' : words[word]!)
+  let off = state(4)
+  // Four squares wide, and a row for each kind of word.
+  const lines =
+    [0, 1, 2, 3, 4].map((i) => `M${15 + 12 * i} 6v28`).join('') +
+    [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `M15 ${6 + 4 * i}h48`).join('')
+  const kinds: [string, number, number][] = [
+    ['end', 0, 1],
+    ['the …', 1, 4],
+    ['adjective', 4, 8],
+    ['noun', 8, 16],
+    ['verb', 16, 20],
+    ['can, will', 20, 22],
+    ['near, with', 22, 24],
+  ]
+  const sums = (next: number[]) => kinds.map(([, from, to]) => next.slice(from, to).reduce((a, b) => a + b))
+  const all = derived(() => sums(look(sentence()).next))
+  const less = derived(() => sums(look(sentence(), off - 1).next))
+  const change = () => all.map((v, i) => Math.abs(v - less[i]!)).reduce((a, b) => a + b) / 2
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    off = (off + 1) % 5
+    if (off === 0) which = (which + 1) % sentences.length
+    timer = setTimeout(tick, 1500)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      off = 4
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 36"
+    role="img"
+    aria-label="Two bars for each kind of word: with all heads, and with one head off"
+  >
+    <text font-size="2.4" x="1" y="3.4">
+      {{
+        sentence()
+          .slice(1)
+          .map((word) => words[word])
+          .join(' ')
+      }}
+      …
+    </text>
+    <path class="grid" [d]="lines" />
+    @for (kind of kinds; track $index; let i = $index) {
+      <text font-size="2.4" x="1" [y]="8.9 + 4 * i">{{ kind[0] }}</text>
+      <rect class="dot" x="15" [y]="6.5 + 4 * i" [width]="0.1 + 47.9 * all[i]!" height="1.4" />
+      <rect class="rider" x="15" [y]="8.1 + 4 * i" [width]="0.1 + 47.9 * less[i]!" height="1.4" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Sentence
+      <input type="range" min="0" max="3" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which + 1 }}</output></label
+    >
+    <label
+      >Head off
+      <input type="range" min="0" max="4" step="1" [value]="off" (input)="off = Number($event.target.value)" />
+      <output>{{ off || 'none' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ off ? `without head ${off}, ${(100 * change()).toFixed(0)}% of the chances move` : 'all heads are on' }}
+  </p>
+  <figcaption>
+    What could come next: blue with all heads, orange with one of them off. A square is 25%. For which sentence is head
+    4 important, and for which one head 3?
+  </figcaption>
+</figure>

@@ -99,10 +99,8 @@ Then look for something better than averages, still without a network. Don't com
 
 Tests first: a picture that's among the 5,000 finds itself, with the distance 0. And if all distances are the same, you still get an answer. Then judge 500 pictures. How much better is it than 82%? And how long does it take for each picture, compared with the averages?
 
+If you'd like more: calculate the average of all sevens, and draw the ten sevens that are furthest away from it. Do the same with the ones that are closest to the average of another digit. What do they have in common: a line through the middle, a lean, a thick pen? Would you have read all of them correctly yourself?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Calculate the average of all sevens, and draw the ten sevens that are furthest away from it. Do the same with the ones that are closest to the average of another digit. What do they have in common: a line through the middle, a lean, a thick pen? Would you have read all of them correctly yourself?

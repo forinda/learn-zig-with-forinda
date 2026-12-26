@@ -1,0 +1,109 @@
+{{-- Two trained blocks that go on with a pattern (the A transformer block page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { copy } from '~/blocks.ts'
+  import { chance } from '~/chance.ts'
+  let long = state(6)
+  let seed = state(1)
+  let now = state(14)
+  const text = derived(() => {
+    const draw = chance(seed)
+    const pattern = Array.from({ length: long }, () => Math.floor(8 * draw()))
+    return Array.from({ length: 24 }, (_, i) => pattern[i % long]!)
+  })
+  const read = derived(() => copy(text))
+  const letter = (word: number) => 'ABCDEFGH'[word]!
+  const x = (i: number) => 2.6 + 2.55 * i
+  // Of both heads in a block, the larger share counts.
+  const share = (block: number, i: number) => Math.max(...read.shares[block]!.map((head) => head[now]![i]!))
+  const arc = (i: number, way: number) => {
+    const wide = Math.max(0.6, (x(now) - x(i)) / 2)
+    return `M${x(now)} ${way ? 21 : 16}A${wide} ${Math.min(12, wide)} 0 0 ${way} ${x(i) - (i === now ? 0.6 : 0)} ${way ? 21 : 16}`
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (now < 22) now++
+    else {
+      now = 0
+      seed = (seed % 20) + 1
+    }
+    timer = setTimeout(tick, now === 22 ? 1500 : 450)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      now = 22
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 37"
+    role="img"
+    aria-label="A row of letters, with arcs above for the first block and below for the second"
+  >
+    <path class="grid" [d]="grid(0, 1, 64, 35, 4)" />
+    @for (word of text; track $index; let i = $index) {
+      @if (i <= now) {
+        <path class="goal" [d]="arc(i, 0)" [opacity]="share(0, i)" />
+        <path class="path" [d]="arc(i, 1)" [opacity]="share(1, i)" />
+      }
+      <text
+        font-size="3"
+        text-anchor="middle"
+        [x]="x(i)"
+        y="19.7"
+        [opacity]="i <= now ? 1 : 0.25"
+        [font-weight]="i === now ? 700 : 400"
+      >
+        {{ letter(word) }}
+      </text>
+    }
+    <text font-size="2.4" x="1" y="4">block 1</text>
+    <text font-size="2.4" x="1" y="35">block 2</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Pattern
+      <input type="range" min="4" max="10" step="1" [value]="long" (input)="long = Number($event.target.value)" />
+      <output>{{ long }}</output></label
+    >
+    <label
+      >Letters
+      <input type="range" min="1" max="20" step="1" [value]="seed" (input)="seed = Number($event.target.value)" />
+      <output>{{ seed }}</output></label
+    >
+    <label
+      >Word
+      <input type="range" min="0" max="22" step="1" [value]="now" (input)="now = Number($event.target.value)" />
+      <output>{{ now + 1 }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    says {{ letter(read.says[now]!) }}, next is {{ letter(text[now + 1]!) }}:
+    {{ now < long ? "can't know yet" : read.says[now] === text[now + 1] ? 'right' : 'wrong' }}
+  </p>
+  <figcaption>
+    The bold letter looks back, blue in the first block and orange in the second. The darker, the more it takes. The
+    squares only help to compare. Once the pattern has begun again, look at the orange arc: which letter stands there?
+  </figcaption>
+</figure>
