@@ -103,10 +103,8 @@ Write down the logarithm on paper, and add it up for all ten times. Work out its
 
 Tests first: no rate nearby is better than your formula. Walking uphill ends up at the same place. Then draw a million waiting times with $r = 2$, as `-@log(1 - uniform(random)) / 2`, and see whether your formula finds the 2 again.
 
+If you'd like more: mix 100 mornings from March with 100 from July, and forget which is which. A single bell doesn't fit any more. Take two, each with its own mean and deviation, and for each number the average of both densities. Walk uphill with all four numbers at once. Does it find both months? What if both bells begin at the same place? And now and then, one of the two gets narrower and narrower around a single morning. Why does maximum likelihood like that so much, and what would you do about it?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Mix 100 mornings from March with 100 from July, and forget which is which. A single bell doesn't fit any more. Take two, each with its own mean and deviation, and for each number the average of both densities. Walk uphill with all four numbers at once. Does it find both months? What if both bells begin at the same place? And now and then, one of the two gets narrower and narrower around a single morning. Why does maximum likelihood like that so much, and what would you do about it?

@@ -1,0 +1,95 @@
+{{-- Many models that are all equally good, and the best result so far (the Tests and confidence page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  let size = state(500)
+  let luck = state(1)
+  let tried = state(20)
+  const shares = () => {
+    const draw = chance(7000 + 100 * luck)
+    return Array.from({ length: tried }, () => {
+      let right = 0
+      for (let i = 0; i < size; i++) if (draw() < 0.9) right++
+      return (100 * right) / size
+    })
+  }
+  const best = () => Math.max(...shares())
+  const stairs = () => {
+    let top = 0
+    return shares()
+      .map((share, i) => {
+        top = Math.max(top, share)
+        return i + 0.5 + ',' + -top + ' ' + (i + 1.5) + ',' + -top
+      })
+      .join(' ')
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (tried >= 50) {
+      tried = 1
+      luck = (luck % 20) + 1
+    } else tried++
+    timer = setTimeout(tick, tried >= 50 ? 2000 : 110)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tried = 50
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -100 51 21"
+    role="img"
+    aria-label="Points scattered around 90%, and stairs that follow the highest one so far"
+  >
+    <path class="grid" [d]="grid(0, -100, 51, 21, 5)" />
+    <path class="goal" d="M0 -90H51" />
+    @for (share of shares(); track $index; let i = $index) {
+      <circle class="dot" r="0.4" [cx]="i + 1" [cy]="-share" />
+    }
+    <polyline class="path" [points]="stairs()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Tried
+      <input type="range" min="1" max="50" step="1" [value]="tried" (input)="tried = Number($event.target.value)" />
+      <output>{{ tried }}</output></label
+    >
+    <label
+      >Mails
+      <input type="range" min="50" max="2000" step="50" [value]="size" (input)="size = Number($event.target.value)" />
+      <output>{{ size }}</output></label
+    >
+    <label
+      >Luck
+      <input type="range" min="1" max="20" step="1" [value]="luck" (input)="luck = Number($event.target.value)" />
+      <output>{{ luck }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ tried }} tried, and the best seems to have {{ best().toFixed(1) }}%</p>
+  <figcaption>
+    A square is 5 models wide and 5% high. Every one of them is right in 90% of all cases, the blue line. Orange is the
+    best result so far. How many mails do you need until the winner of 50 no longer looks better than 92%?
+  </figcaption>
+</figure>

@@ -1,0 +1,103 @@
+{{-- A test set that is drawn again and again from itself, and how many answers are right each time (the Tests and confidence page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const SIZE = 40
+  const LAST = 1000
+  let right = state(34)
+  let times = state(200)
+  // Which answers get drawn, for each round: the same row of chances for any number of right ones.
+  const draw = chance(11)
+  const rounds = Array.from({ length: LAST }, () => Array.from({ length: SIZE }, () => Math.floor(SIZE * draw())))
+  const sums = () => rounds.slice(0, times).map((picks) => picks.filter((i) => i < right).length)
+  const last = () => {
+    const out = Array.from({ length: SIZE }, () => 0)
+    for (const i of rounds[times - 1]!) out[i]!++
+    return out
+  }
+  const towers = (from: number, to: number) =>
+    last()
+      .map((n, i) =>
+        i >= from && i < to
+          ? Array.from({ length: n }, (_, k) => 'M' + (i + 0.1) + ' ' + (-k - 0.1) + 'h0.8v-0.8h-0.8z').join('')
+          : '',
+      )
+      .join('')
+  const bars = () => {
+    const counts = Array.from({ length: SIZE + 1 }, () => 0)
+    for (const n of sums()) counts[n]!++
+    return counts
+      .map((n, i) => (n ? 'M' + (i - 0.45) + ' 20v' + ((-50 * n) / times).toFixed(3) + 'h0.9V20Z' : ''))
+      .join('')
+  }
+  const interval = () => {
+    const sorted = sums().sort((a, b) => a - b)
+    const cut = Math.floor(times / 40)
+    return [sorted[cut]!, sorted[times - 1 - cut]!] as const
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    times = times >= LAST ? 1 : Math.min(LAST, times + Math.ceil(times / 20))
+    timer = setTimeout(tick, times >= LAST ? 1500 : times < 8 ? 500 : 80)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      times = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.5 -6 41 28"
+    role="img"
+    aria-label="Above, 40 answers and how often each was drawn. Below, bars for how many were right, with the middle 95% marked"
+  >
+    <path class="grid" [d]="grid(-0.5, -6, 41, 28, 5)" />
+    <path class="ring" d="M-0.5 0H40.5M-0.5 20H40.5" />
+    <path class="dot" [d]="towers(0, right)" />
+    <path class="rider" [d]="towers(right, SIZE)" />
+    <path class="fill" [d]="bars()" />
+    <path class="path" [d]="'M' + interval()[0] + ' 21H' + interval()[1]" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Right of 40
+      <input type="range" min="20" max="40" step="1" [value]="right" (input)="right = Number($event.target.value)" />
+      <output>{{ right }}</output></label
+    >
+    <label
+      >Drawn
+      <input type="range" min="1" max="1000" step="1" [value]="times" (input)="times = Number($event.target.value)" />
+      <output>{{ times }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    the middle 95%: {{ ((100 * interval()[0]) / SIZE).toFixed(0) }}% to {{ ((100 * interval()[1]) / SIZE).toFixed(0) }}%
+  </p>
+  <figcaption>
+    Above are the 40 answers, blue right and orange wrong, piled up as often as they were drawn last. Below, a square is
+    5 answers wide and 10% high. The orange line is the middle 95%. Set all 40 to right: what does the line say, and is
+    that believable?
+  </figcaption>
+</figure>
