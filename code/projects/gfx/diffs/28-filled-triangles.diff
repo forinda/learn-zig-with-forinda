@@ -1,0 +1,269 @@
+diff --git src/fill.zig src/fill.zig
+new file mode 100644
+--- /dev/null
++++ src/fill.zig
+@@ -0,0 +1,134 @@
++//! Triangles filled with pixels, and their corners' colours mixed in between.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const light = @import("light.zig");
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++
++pub const Corner = struct { at: Pixel, color: Color };
++
++pub fn triangle(picture: Picture, a: Corner, b: Corner, c: Corner) void {
++    const whole = cross(a.at, b.at, c.at);
++    if (whole == 0) return; // it's flat
++    // The other way round: swap two corners, and it's the right way.
++    if (whole < 0) return triangle(picture, a, c, b);
++
++    // Only the pixels in the box around it, and only those in the picture.
++    const left = @max(0, @min(a.at.x, b.at.x, c.at.x));
++    const right = @min(picture.width - 1, @max(a.at.x, b.at.x, c.at.x));
++    const top = @max(0, @min(a.at.y, b.at.y, c.at.y));
++    const bottom = @min(picture.height - 1, @max(a.at.y, b.at.y, c.at.y));
++
++    var y: i32 = top;
++    while (y <= bottom) : (y += 1) {
++        var x: i32 = left;
++        while (x <= right) : (x += 1) {
++            const p: Pixel = .{ .x = x, .y = y };
++            // The area across from each corner. The three together are the whole one.
++            const for_a = cross(b.at, c.at, p);
++            const for_b = cross(c.at, a.at, p);
++            const for_c = cross(a.at, b.at, p);
++            if (!inside(for_a, b.at, c.at) or !inside(for_b, c.at, a.at) or !inside(for_c, a.at, b.at)) continue;
++            picture.set(p, mixed(.{ a.color, b.color, c.color }, .{ part(for_a, whole), part(for_b, whole), part(for_c, whole) }));
++        }
++    }
++}
++
++/// Twice the area of a triangle. Rows count down, so it's above 0 if the corners go round to the right on the screen.
++fn cross(a: Pixel, b: Pixel, p: Pixel) i64 {
++    return @as(i64, b.x - a.x) * (p.y - a.y) - @as(i64, b.y - a.y) * (p.x - a.x);
++}
++
++/// A pixel exactly on an edge belongs to only one of the two triangles there: the one that has the edge on its left, or
++/// a flat one at its top.
++fn inside(area: i64, from: Pixel, to: Pixel) bool {
++    const ours = to.y < from.y or (to.y == from.y and to.x > from.x);
++    return area > 0 or (area == 0 and ours);
++}
++
++fn part(area: i64, whole: i64) f32 {
++    return @as(f32, @floatFromInt(area)) / @as(f32, @floatFromInt(whole));
++}
++
++/// The three colours, each with its share. The shares together are 1.
++fn mixed(colors: [3]Color, shares: [3]f32) Color {
++    var r: f32 = 0;
++    var g: f32 = 0;
++    var b: f32 = 0;
++    for (colors, shares) |color, share| {
++        r += light.amount(color.r) * share;
++        g += light.amount(color.g) * share;
++        b += light.amount(color.b) * share;
++    }
++    return .{ .r = light.numberFor(r), .g = light.numberFor(g), .b = light.numberFor(b) };
++}
++
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++const green: Color = .{ .r = 0, .g = 255, .b = 0 };
++const blue: Color = .{ .r = 0, .g = 0, .b = 255 };
++
++fn count(picture: Picture) usize {
++    var some: usize = 0;
++    for (picture.colors) |color| some += @intFromBool(!std.meta.eql(color, black));
++    return some;
++}
++
++fn plain(x: i32, y: i32) Corner {
++    return .{ .at = .{ .x = x, .y = y }, .color = white };
++}
++
++test "two triangles make a square: no gap, and no pixel twice" {
++    const gpa = std.testing.allocator;
++    var sum: usize = 0;
++    const both: Picture = try .init(gpa, 14, 14, black);
++    defer both.deinit(gpa);
++    for ([_][3]Corner{
++        .{ plain(2, 2), plain(12, 2), plain(12, 12) },
++        .{ plain(2, 2), plain(12, 12), plain(2, 12) },
++    }) |t| {
++        const one: Picture = try .init(gpa, 14, 14, black);
++        defer one.deinit(gpa);
++        triangle(one, t[0], t[1], t[2]);
++        triangle(both, t[0], t[1], t[2]);
++        sum += count(one);
++    }
++    try std.testing.expectEqual(100, count(both));
++    try std.testing.expectEqual(100, sum);
++}
++
++test "either way round, and half outside of the picture" {
++    const gpa = std.testing.allocator;
++    const one: Picture = try .init(gpa, 8, 8, black);
++    defer one.deinit(gpa);
++    const other: Picture = try .init(gpa, 8, 8, black);
++    defer other.deinit(gpa);
++    triangle(one, plain(-5, 1), plain(6, -4), plain(5, 20));
++    triangle(other, plain(-5, 1), plain(5, 20), plain(6, -4));
++    try std.testing.expectEqualSlices(Color, one.colors, other.colors);
++    try std.testing.expect(count(one) > 0);
++}
++
++test "in the middle, every corner has a third" {
++    const gpa = std.testing.allocator;
++    const picture: Picture = try .init(gpa, 10, 10, black);
++    defer picture.deinit(gpa);
++    triangle(
++        picture,
++        .{ .at = .{ .x = 0, .y = 0 }, .color = red },
++        .{ .at = .{ .x = 9, .y = 0 }, .color = green },
++        .{ .at = .{ .x = 0, .y = 9 }, .color = blue },
++    );
++    const third = light.numberFor(1.0 / 3.0);
++    try std.testing.expectEqual(Color{ .r = third, .g = third, .b = third }, picture.at(.{ .x = 3, .y = 3 }).?.*);
++    try std.testing.expectEqual(red, picture.at(.{ .x = 0, .y = 0 }).?.*);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,20 +1,19 @@
+-//! gfx: the mathematics of drawing and motion. Step 27: straight lines on pixels, and pictures in files.
+-//! `zig build run` draws two lines, `zig build run -- save star.ppm` saves a large picture, and `zig build run -- move`
+-//! turns a line round and round until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 28: filled triangles, with colours that run into each other.
++//! `zig build run` draws one, `zig build run -- save wheel.ppm` saves a wheel of colours, and `zig build run -- move`
++//! turns a small one until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+ const circle = @import("circle.zig");
+ const Color = @import("color.zig").Color;
++const fill = @import("fill.zig");
+ const geometry = @import("geometry.zig");
+-const line = @import("line.zig");
+ const picture_ = @import("picture.zig");
+ const Picture = picture_.Picture;
+ const Pixel = picture_.Pixel;
+ const Tone = @import("hue.zig").Tone;
+ 
+ const paper: Color = .{ .r = 23, .g = 33, .b = 55 };
+-const ink: Color = .{ .r = 255, .g = 150, .b = 60 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -27,49 +26,47 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out);
+ 
+-    var steps: line.Line = .between(.{ .x = 0, .y = 0 }, .{ .x = 5, .y = 2 });
+-    try out.writeAll("5 along, 2 down\nx  y  owed\n");
+-    while (true) {
+-        const owed = steps.owed;
+-        const p = steps.next() orelse break;
+-        try out.print("{d}  {d}  {d}/5\n", .{ p.x, p.y, owed });
+-    }
+-
+-    const picture: Picture = try .init(init.gpa, 24, 10, paper);
++    const picture: Picture = try .init(init.gpa, 25, 14, paper);
+     defer picture.deinit(init.gpa);
+-    line.draw(picture, .{ .x = 1, .y = 1 }, .{ .x = 22, .y = 8 }, ink);
+-    line.draw(picture, .{ .x = 4, .y = 9 }, .{ .x = 8, .y = 0 }, .{ .r = 90, .g = 190, .b = 255 });
+-    try out.writeAll("\n");
++    fill.triangle(
++        picture,
++        .{ .at = .{ .x = 12, .y = 0 }, .color = .{ .r = 255, .g = 0, .b = 0 } },
++        .{ .at = .{ .x = 24, .y = 13 }, .color = .{ .r = 0, .g = 255, .b = 0 } },
++        .{ .at = .{ .x = 0, .y = 13 }, .color = .{ .r = 0, .g = 0, .b = 255 } },
++    );
+     try picture.show(out);
+-}
+ 
+-/// 300 points on a circle, and a line from each to the one with twice its number. The hue goes round with them.
+-fn star(gpa: std.mem.Allocator) !Picture {
+-    const picture: Picture = try .init(gpa, 800, 800, paper);
+-    const count = 300;
+-    for (0..count) |i| {
+-        const tone: Tone = .{ .lightness = 0.75, .strength = 0.13, .hue = @as(f32, @floatFromInt(i)) * 360 / count };
+-        line.draw(picture, spoke(i, count), spoke(2 * i, count), tone.toColor());
+-    }
+-    return picture;
++    try out.writeAll("\ncolumn  colour in row 9\n");
++    for ([_]i32{ 4, 8, 12, 16, 20 }) |x| try out.print("{d:>6}  {f}\n", .{ @abs(x), picture.at(.{ .x = x, .y = 9 }).?.* });
+ }
+ 
+-fn spoke(i: usize, count: f32) Pixel {
+-    const a = @as(f32, @floatFromInt(i)) * angle.radians(360) / count;
+-    return pixelAt(circle.pointAt(.{ .x = 400, .y = 400 }, 380, a));
++/// A wheel of triangles that meet in the middle. The middle is a light grey, and each point on the rim has its own hue.
++fn wheel(picture: Picture, radius: f32, count: usize, turned: f32) void {
++    const middle: fill.Corner = .{
++        .at = .{ .x = picture.width / 2, .y = picture.height / 2 },
++        .color = (Tone{ .lightness = 0.95, .strength = 0, .hue = 0 }).toColor(),
++    };
++    for (0..count) |i| fill.triangle(picture, middle, rim(middle.at, radius, i, count, turned), rim(middle.at, radius, i + 1, count, turned));
+ }
+ 
+-fn pixelAt(p: geometry.Point) Pixel {
+-    return .{ .x = @intFromFloat(@round(p.x)), .y = @intFromFloat(@round(p.y)) };
++fn rim(middle: Pixel, radius: f32, i: usize, count: usize, turned: f32) fill.Corner {
++    const hue = 360 * @as(f32, @floatFromInt(i % count)) / @as(f32, @floatFromInt(count));
++    const from: geometry.Point = .{ .x = @floatFromInt(middle.x), .y = @floatFromInt(middle.y) };
++    const p = circle.pointAt(from, radius, angle.radians(hue + turned));
++    return .{
++        .at = .{ .x = @intFromFloat(@round(p.x)), .y = @intFromFloat(@round(p.y)) },
++        .color = (Tone{ .lightness = 0.7, .strength = 0.2, .hue = hue }).toColor(),
++    };
+ }
+ 
+ fn save(init: std.process.Init, path: []const u8) !void {
+-    const picture = try star(init.gpa);
++    const picture: Picture = try .init(init.gpa, 800, 800, paper);
+     defer picture.deinit(init.gpa);
++    wheel(picture, 380, 24, 0);
+     const file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
+     defer file.close(init.io);
+     var buffer: [4096]u8 = undefined;
+@@ -80,21 +77,20 @@ fn save(init: std.process.Init, path: []const u8) !void {
+ 
+-/// A line that turns like the hand of a clock, until you press Ctrl+C.
++/// A wheel of six triangles that turns, until you press Ctrl+C.
+ fn move(init: std.process.Init, out: *std.Io.Writer) !void {
+-    const size = 21;
++    const size = 25;
+     const picture: Picture = try .init(init.gpa, size, size, paper);
+     defer picture.deinit(init.gpa);
+-    const middle: geometry.Point = .{ .x = size / 2, .y = size / 2 };
+-    var degrees: f32 = 0;
++    var turned: f32 = 0;
+     while (true) {
+         @memset(picture.colors, paper);
+-        line.draw(picture, pixelAt(middle), pixelAt(circle.pointAt(middle, 10, angle.radians(degrees))), ink);
++        wheel(picture, 12, 6, turned);
+         try picture.show(out);
+         try out.flush();
+         try init.io.sleep(.fromMilliseconds(50), .awake);
+         try out.print("\x1b[{d}A", .{size});
+-        degrees = @mod(degrees + 2, 360);
++        turned = @mod(turned + 2, 360);
+     }
+ }
+@@ -112,10 +108,11 @@ test {
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
+     _ = geometry;
++    _ = fill;
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+     _ = @import("light.zig");
+-    _ = line;
++    _ = @import("line.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+     _ = @import("orbit.zig");
