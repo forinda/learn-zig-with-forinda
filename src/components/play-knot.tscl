@@ -1,0 +1,90 @@
+{{-- Two waves at once draw a knot, in braille dots or in small pixels (the Braille dots page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let across = state(3)
+  let up = state(2)
+  let ahead = state(35)
+  let fine = state(true)
+  let running = state(false)
+
+  // 24 x 12 characters: 48 x 48 dots, or 24 x 24 small pixels.
+  const dots = () => {
+    const size = fine ? 48 : 24
+    const lit = new Set<number>()
+    const steps = 1200
+    for (let i = 0; i < steps; i++) {
+      const a = (i * 2 * Math.PI) / steps
+      const x = Math.round(((size - 1) / 2) * (1 + Math.sin(across * a + (ahead * Math.PI) / 180)))
+      const y = Math.round(((size - 1) / 2) * (1 - Math.sin(up * a)))
+      lit.add(y * size + x)
+    }
+    const one = 48 / size
+    return [...lit]
+      .map((i) => {
+        const [x, y] = [(i % size) * one, Math.floor(i / size) * one]
+        // A dot is round and a little smaller than its place, and a small pixel fills it.
+        return fine ? `M${x + 0.1} ${y + 0.5}a.4 .4 0 1 0 .8 0a.4 .4 0 1 0-.8 0` : `M${x} ${y}h2v2h-2z`
+      })
+      .join('')
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    ahead = (ahead + 2) % 360
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: one step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ahead = (ahead + 30) % 360
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 48 48" role="img" aria-label="A knot drawn by two waves, in the characters of a terminal">
+    <rect width="48" height="48" fill="#101418" />
+    <path class="grid" style="stroke: #888; opacity: 0.25" [d]="grid(0, 0, 48, 48, 4)" />
+    <path fill="#e8eef4" [d]="dots()" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="fine ? 'true' : 'false'" (click)="fine = true">Dots</button>
+    <button type="button" [aria-pressed]="fine ? 'false' : 'true'" (click)="fine = false">Small pixels</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Across
+      <input type="range" min="1" max="5" [value]="across" (input)="across = Number($event.target.value)" />
+      <output>{{ across }}</output></label
+    >
+    <label
+      >Up
+      <input type="range" min="1" max="5" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+    <label
+      >Ahead
+      <input type="range" min="0" max="360" [value]="ahead" (input)="ahead = Number($event.target.value)" />
+      <output>{{ ahead }}°</output></label
+    >
+  </div>
+  <figcaption>
+    A square is two characters wide and one line high. Across and Up say how often each wave goes back and forth, and
+    Ahead by how much the first one is ahead of the other.
+  </figcaption>
+</figure>

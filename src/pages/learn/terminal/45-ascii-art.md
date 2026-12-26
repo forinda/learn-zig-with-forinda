@@ -109,7 +109,3 @@ Tests first: a picture that's white on the right half gives a column of `|`, one
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-The ring has 180 × 60 points, however large it is. With 200 columns, it gets holes. How many points does it need, so that no letter is left out? And can you find it out without trying?
