@@ -86,7 +86,7 @@ After the finish come six projects, built the same way:
 | [A neural network](https://forinda.github.io/learn-zig-with-forinda/projects/neural-network/01-a-neuron) | The mathematics from scratch, arrays and tables like NumPy's and pandas', and a network that tags words and writes sentences |
 
 Beside the course stands **[Maths for graphics](https://forinda.github.io/learn-zig-with-forinda/maths/angles/01-distance)**: distance,
-angles, sine and cosine, directions and waves so far, with figures to play with and a Zig program that draws what you learn.
+angles, sine and cosine, directions, waves and turning so far, with figures to play with and a Zig program that draws what you learn.
 
 ## Run a step
 
