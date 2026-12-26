@@ -1,0 +1,41 @@
+{{-- The cross product: which side of an arrow another one is on, and the area of the box they make (the Cross product
+     page). Styled in docs.css. --}}
+
+<script lang="ts">
+  const AX = 3
+  const AY = 1
+  let across = state(1)
+  let up = state(2)
+  const cross = () => AX * up - AY * across
+  const side = () => (cross() > 0 ? 'left' : cross() < 0 ? 'right' : 'on the line')
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-4.4 -3.4 11.8 7.8"
+    role="img"
+    aria-label="A blue arrow that you walk along, an orange arrow to a target, and the slanted box they make together"
+  >
+    <path class="ring" d="M-4.2 1.4L7.2 -2.4" />
+    <path class="ring" [d]="'M' + AX + ' ' + -AY + 'L' + (AX + across) + ' ' + -(AY + up) + 'L' + across + ' ' + -up" />
+    <path class="goal" [d]="'M0 0L' + AX + ' ' + -AY" />
+    <path class="path" [d]="'M0 0L' + across + ' ' + -up" />
+    <circle class="rider" r="0.14" [cx]="across" [cy]="-up" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Across
+      <input type="range" min="-4" max="4" step="1" [value]="across" (input)="across = Number($event.target.value)" />
+      <output>{{ across }}</output></label
+    >
+    <label
+      >Up <input type="range" min="-3" max="2" step="1" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+  </div>
+  <p class="play-numbers">{{ AX }} × {{ up }} - {{ AY }} × {{ across }} = {{ cross() }}: {{ side() }}</p>
+  <figcaption>
+    You walk along blue, which is 3, 1. Orange goes to the target. The number is the area of the box, with a minus if
+    the target is on your right. Where is it 0?
+  </figcaption>
+</figure>

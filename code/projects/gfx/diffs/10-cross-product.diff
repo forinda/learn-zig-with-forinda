@@ -1,0 +1,281 @@
+diff --git src/ball.zig src/ball.zig
+--- src/ball.zig
++++ src/ball.zig
+@@ -14,8 +14,11 @@ pub fn dot3(a: Arrow3, b: Arrow3) f32 {
+ 
+-/// From dark to bright.
+-const ramp = ".:-=+*#%@";
++/// A character with about as much ink as the brightness, from 0 to 1. Below 0, the light comes from behind.
++pub fn shade(brightness: f32) u8 {
++    const ramp = ".:-=+*#%@";
++    return ramp[@intFromFloat(@round(std.math.clamp(brightness, 0, 1) * (ramp.len - 1)))];
++}
+ 
+ /// The ball, lit from the direction `light`, which is 1 long.
+ pub fn lit(light: Arrow3) Canvas {
+@@ -29,8 +32,7 @@ pub fn lit(light: Arrow3) Canvas {
+             if (rest < 0) continue;
+             // On a ball of radius 1, the place itself is the arrow that points straight out.
+             const out: Arrow3 = .{ x, y, @sqrt(rest) };
+-            const light_here = std.math.clamp(dot3(out, light), 0, 1);
+-            canvas.cells[row][column] = ramp[@intFromFloat(@round(light_here * (ramp.len - 1)))];
++            canvas.cells[row][column] = shade(dot3(out, light));
+         }
+     }
+     return canvas;
+diff --git src/cube.zig src/cube.zig
+new file mode 100644
+--- /dev/null
++++ src/cube.zig
+@@ -0,0 +1,102 @@
++//! A cube that turns: which sides face you, and how bright they are.
++
++const std = @import("std");
++const ball = @import("ball.zig");
++const Canvas = @import("canvas.zig").Canvas;
++const Point = @import("geometry.zig").Point;
++const Triangle = @import("triangle.zig").Triangle;
++const turn = @import("turn.zig");
++const Arrow3 = ball.Arrow3;
++
++/// The arrow that's square to both `a` and `b`. Curl the fingers of your right hand from `a` to `b`: it's your thumb.
++pub fn cross3(a: Arrow3, b: Arrow3) Arrow3 {
++    return .{
++        a[1] * b[2] - a[2] * b[1],
++        a[2] * b[0] - a[0] * b[2],
++        a[0] * b[1] - a[1] * b[0],
++    };
++}
++
++/// Corner 0 is left, down and far. Bit 0 of the number is right, bit 1 up, and bit 2 near.
++fn corner(i: usize) Arrow3 {
++    const size = 2.9;
++    return .{
++        if (i & 1 != 0) size else -size,
++        if (i & 2 != 0) size else -size,
++        if (i & 4 != 0) size else -size,
++    };
++}
++
++/// The six sides. Seen from outside, the corners of each go round to the left.
++const sides = [_][4]usize{
++    .{ 4, 5, 7, 6 }, .{ 1, 0, 2, 3 }, .{ 5, 1, 3, 7 }, .{ 0, 4, 6, 2 }, .{ 6, 7, 3, 2 }, .{ 0, 1, 5, 4 },
++};
++
++/// Turned round the upright line by `a`, and then tipped towards you by `tip`.
++fn turned(p: Arrow3, a: f32, tip: f32) Arrow3 {
++    const round = turn.turned(.{ .x = p[0], .y = p[2] }, a);
++    const side = turn.turned(.{ .x = p[1], .y = round.y }, tip);
++    return .{ round.x, side.x, side.y };
++}
++
++/// Where the light comes from: a little from the left, from above, and mostly from you. 1 long.
++const light: Arrow3 = .{ -0.36, 0.48, 0.8 };
++
++pub fn draw(a: f32, tip: f32) Canvas {
++    var canvas: Canvas = .{};
++    for (sides) |side| {
++        var p: [4]Arrow3 = undefined;
++        for (side, &p) |i, *q| q.* = turned(corner(i), a, tip);
++
++        const out = cross3(p[1] - p[0], p[3] - p[0]);
++        if (out[2] <= 0) continue; // it faces away from you
++        const length = @sqrt(ball.dot3(out, out));
++        const mark = ball.shade(ball.dot3(out, light) / length);
++
++        fill(&canvas, .{ .a = flat(p[0]), .b = flat(p[1]), .c = flat(p[2]) }, mark);
++        fill(&canvas, .{ .a = flat(p[0]), .b = flat(p[2]), .c = flat(p[3]) }, mark);
++    }
++    return canvas;
++}
++
++/// Where you see it: leave out how near it is.
++fn flat(p: Arrow3) Point {
++    return .{ .x = p[0], .y = p[1] };
++}
++
++/// Marks every place in the triangle.
++pub fn fill(canvas: *Canvas, t: Triangle, mark: u8) void {
++    for (0..Canvas.height) |row| {
++        for (0..Canvas.width) |column| {
++            const x = (@as(f32, @floatFromInt(column)) - 11) / 2;
++            const y = 5 - @as(f32, @floatFromInt(row));
++            if (t.contains(.{ .x = x, .y = y })) canvas.cells[row][column] = mark;
++        }
++    }
++}
++
++test "square to both, and the thumb of the right hand" {
++    try std.testing.expectEqual(Arrow3{ 0, 0, 1 }, cross3(.{ 1, 0, 0 }, .{ 0, 1, 0 }));
++    const a: Arrow3 = .{ 1, 2, 3 };
++    const b: Arrow3 = .{ -2, 0, 5 };
++    try std.testing.expectEqual(0, ball.dot3(cross3(a, b), a));
++    try std.testing.expectEqual(0, ball.dot3(cross3(a, b), b));
++}
++
++test "every side of the cube faces away from its middle" {
++    for (sides) |side| {
++        const p = corner(side[0]);
++        const out = cross3(corner(side[1]) - p, corner(side[3]) - p);
++        try std.testing.expect(ball.dot3(out, p) > 0);
++    }
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,11 +1,12 @@
+-//! gfx: the mathematics of drawing and motion. Step 9: the dot product, and light on a ball.
+-//! `zig build run` prints the numbers and a ball; `zig build run -- move` takes the light round it until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 10: the cross product, and a cube with light on its sides.
++//! `zig build run` prints the numbers and two pictures; `zig build run -- move` turns the cube until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+-const ball = @import("ball.zig");
+ const Canvas = @import("canvas.zig").Canvas;
++const cube = @import("cube.zig");
+ const geometry = @import("geometry.zig");
++const Triangle = @import("triangle.zig").Triangle;
+ const vector = @import("vector.zig");
+ const Arrow = vector.Arrow;
+ const Point = geometry.Point;
+@@ -19,37 +20,34 @@ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    // A guard in the middle looks to the right, and sees 60 degrees to each side.
+-    const guard: Point = .{ .x = 0, .y = 0 };
+-    const facing: Arrow = .{ .x = 1, .y = 0 };
+-    try out.writeAll("target    dot  angle  seen\n");
+-    for ([_]Point{ .{ .x = 4, .y = 0 }, .{ .x = 3, .y = 3 }, .{ .x = 0, .y = 4 }, .{ .x = -3, .y = 4 } }) |p| {
+-        const d = vector.way(guard, p).unit().?.dot(facing);
+-        const seen = if (vector.sees(guard, facing, angle.radians(60), p)) "yes" else "no";
+-        try out.print("{d:>2}, {d} {d:>8.2} {d:>6.0}  {s}\n", .{ p.x, p.y, d, angle.degrees(std.math.acos(d)), seen });
++    // You walk along 2, 1. Where are the others?
++    const ahead: Arrow = .{ .x = 2, .y = 1 };
++    try out.writeAll("way there  cross\n");
++    for ([_]Arrow{ .{ .x = 1, .y = 3 }, .{ .x = 3, .y = -1 }, .{ .x = 4, .y = 2 } }) |there| {
++        const c = ahead.cross(there);
++        const side = if (c > 0) "left" else if (c < 0) "right" else "on the line";
++        try out.print("{d:>4}, {d:>2} {d:>7}  {s}\n", .{ there.x, there.y, c, side });
+     }
+ 
+-    const speed: Arrow = .{ .x = 1, .y = -2 };
+-    const wall: Arrow = .{ .x = 0.6, .y = 0.8 };
+-    const left = vector.slide(speed, wall);
+-    try out.print("\ninto the wall: {d:.1}, along it: {d:.1}, {d:.1}\n\n", .{ -speed.dot(wall), left.x, left.y });
++    const t: Triangle = .{ .a = .{ .x = -5, .y = -4 }, .b = .{ .x = 5, .y = -2 }, .c = .{ .x = -1, .y = 5 } };
++    try out.print("\narea {d}\n", .{t.area()});
++    var canvas: Canvas = .{};
++    cube.fill(&canvas, t, '#');
++    try canvas.write(out);
+ 
+-    // From the top left, and a little towards you. Each number is 1 / √3, so the arrow is 1 long.
+-    try ball.lit(.{ -0.577, 0.577, 0.577 }).write(out);
++    try out.writeAll("\n");
++    try cube.draw(angle.radians(30), angle.radians(25)).write(out);
+ }
+ 
+-/// Takes the light round the ball in 4 seconds, until you press Ctrl+C.
++/// Turns the cube once in 6 seconds, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (0..120) |frame| {
+-        const a = angle.radians(@floatFromInt(frame * 3));
+-        try ball.lit(.{ @sin(a), 0, @cos(a) }).write(out);
++    while (true) for (0..180) |frame| {
++        try cube.draw(angle.radians(@floatFromInt(frame * 2)), angle.radians(25)).write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+         try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+@@ -59,11 +57,13 @@ fn move(io: std.Io, out: *std.Io.Writer) !void {
+ 
+ test {
+     _ = angle;
+-    _ = ball;
++    _ = @import("ball.zig");
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
++    _ = cube;
+     _ = @import("direction.zig");
+     _ = geometry;
++    _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+     _ = vector;
+     _ = @import("wave.zig");
+diff --git src/triangle.zig src/triangle.zig
+new file mode 100644
+--- /dev/null
++++ src/triangle.zig
+@@ -0,0 +1,45 @@
++//! Three corners: how large, which way round, and what's inside.
++
++const std = @import("std");
++const Point = @import("geometry.zig").Point;
++const way = @import("vector.zig").way;
++
++pub const Triangle = struct {
++    a: Point,
++    b: Point,
++    c: Point,
++
++    /// Above 0 if the corners go round to the left (counterclockwise), below 0 if to the right.
++    pub fn area(t: Triangle) f32 {
++        return way(t.a, t.b).cross(way(t.a, t.c)) / 2;
++    }
++
++    /// Walk round the edges: a point inside is on the same side of all three. The edges count as inside.
++    pub fn contains(t: Triangle, p: Point) bool {
++        const ab = way(t.a, t.b).cross(way(t.a, p));
++        const bc = way(t.b, t.c).cross(way(t.b, p));
++        const ca = way(t.c, t.a).cross(way(t.c, p));
++        return (ab >= 0 and bc >= 0 and ca >= 0) or (ab <= 0 and bc <= 0 and ca <= 0);
++    }
++};
++
++const left_round: Triangle = .{ .a = .{ .x = 0, .y = 0 }, .b = .{ .x = 4, .y = 0 }, .c = .{ .x = 0, .y = 3 } };
++const right_round: Triangle = .{ .a = left_round.a, .b = left_round.c, .c = left_round.b };
++
++test "half of width times height, with a sign for the way round" {
++    try std.testing.expectEqual(6, left_round.area());
++    try std.testing.expectEqual(-6, right_round.area());
++}
++
++test "inside, outside, and on an edge, whichever way round" {
++    for ([_]Triangle{ left_round, right_round }) |tri| {
++        try std.testing.expect(tri.contains(.{ .x = 1, .y = 1 }));
++        try std.testing.expect(tri.contains(.{ .x = 2, .y = 0 }));
++        try std.testing.expect(!tri.contains(.{ .x = 3, .y = 2 }));
++        try std.testing.expect(!tri.contains(.{ .x = -1, .y = 1 }));
++    }
++}
+diff --git src/vector.zig src/vector.zig
+--- src/vector.zig
++++ src/vector.zig
+@@ -40,6 +40,14 @@ pub const Arrow = struct {
+         return a.x * b.x + a.y * b.y;
+     }
++
++    /// Above 0 if `b` is to the left of `a`, below 0 if it's to the right, and 0 if they're on one line.
++    /// Without its sign, it's the area of the slanted box with `a` and `b` as its sides.
++    pub fn cross(a: Arrow, b: Arrow) f32 {
++        return a.x * b.y - a.y * b.x;
++    }
+ };
+ 
+@@ -168,3 +176,19 @@ test "at a wall only the part along it is left" {
+     try std.testing.expectEqual(leaving, slide(leaving, out));
+ }
++
++test "left, right, and on one line" {
++    const up: Arrow = .{ .x = 0, .y = 2 };
++    try std.testing.expect(up.cross(.{ .x = -1, .y = 1 }) > 0);
++    try std.testing.expect(up.cross(.{ .x = 1, .y = 1 }) < 0);
++    try std.testing.expectEqual(0, up.cross(.{ .x = 0, .y = -3 }));
++}
++
++test "the other way round, the sign changes" {
++    const a: Arrow = .{ .x = 3, .y = 1 };
++    const b: Arrow = .{ .x = 1, .y = 2 };
++    try std.testing.expectEqual(5, a.cross(b));
++    try std.testing.expectEqual(-5, b.cross(a));
++}
