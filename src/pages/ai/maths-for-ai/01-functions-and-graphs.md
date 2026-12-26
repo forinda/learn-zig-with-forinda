@@ -190,10 +190,11 @@ parts    1 has become
 It prints the other three graphs too. And each of the figures above also runs in your terminal, until you press Ctrl+C:
 
 ```sh
-zig build run -- walk   # a point goes along all four graphs
-zig build run -- grow   # 1 part, 2 parts, 3 parts, up to 40
-zig build run -- undo   # up to e^x, and back with ln
-zig build run -- rule   # two rulers that multiply
+zig build run -- walk     # a point goes along all four graphs
+zig build run -- stairs   # one to the right, w up
+zig build run -- grow     # 1 part, 2 parts, 3 parts, up to 40
+zig build run -- undo     # up to e^x, and back with ln
+zig build run -- rule     # two rulers that multiply
 ```
 
 <<< @/code/projects/ai/steps/01-functions-and-graphs/src/main.zig#undo

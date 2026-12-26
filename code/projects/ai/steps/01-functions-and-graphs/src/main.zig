@@ -1,6 +1,6 @@
 //! ai: artificial intelligence from the ground up. Step 1: functions and their graphs.
-//! `zig build run` prints numbers and four graphs. `zig build run -- walk`, `grow`, `undo` and `rule` move until
-//! you press Ctrl+C.
+//! `zig build run` prints numbers and four graphs. `zig build run -- walk`, `stairs`, `grow`, `undo` and `rule` move
+//! until you press Ctrl+C.
 
 const std = @import("std");
 const functions = @import("functions.zig");
@@ -13,12 +13,13 @@ pub fn main(init: std.process.Init) !void {
     defer out.flush() catch {};
 
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    const Mode = enum { all, walk, grow, undo, rule };
+    const Mode = enum { all, walk, stairs, grow, undo, rule };
     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
-        return out.writeAll("walk, grow, undo or rule\n");
+        return out.writeAll("walk, stairs, grow, undo or rule\n");
     switch (mode) {
         .all => try all(out),
         .walk => try walk(init.io, out),
+        .stairs => try stairs(init.io, out),
         .grow => try grow(init.io, out),
         .undo => try undo(init.io, out),
         .rule => try rule(init.io, out),
@@ -96,6 +97,33 @@ fn walk(io: std.Io, out: *std.Io.Writer) !void {
     };
 }
 // #endregion walk
+
+// #region stairs
+/// Lines from steep to level to falling, each with its stairs: one to the right, and then w up.
+fn stairs(io: std.Io, out: *std.Io.Writer) !void {
+    try out.writeAll("\x1b[2J");
+    while (true) for ([_]f64{ 2, 1, 0.5, 0, -1 }) |w| {
+        for (0..8 * 8 + 1) |done| {
+            var plot: Plot = .init(.{});
+            for (0..8 * 48 + 1) |i| {
+                const x = -4 + @as(f64, @floatFromInt(i)) / 48;
+                plot.dot(x, functions.line(x, w, 1), '.');
+            }
+            // Each step is 64 dots: first those to the right, then those up.
+            for (0..8 * done) |i| {
+                const steps = @as(f64, @floatFromInt(i)) / 64;
+                const start = -4 + @floor(steps);
+                const part = 2 * (steps - @floor(steps));
+                plot.dot(start + @min(part, 1), functions.line(start, w, 1) + w * @max(part - 1, 0), '*');
+            }
+            try out.print("\x1b[Hy = {d}x + 1: one to the right is {d} up\x1b[K\n", .{ w, w });
+            try show(out, plot);
+            try pause(io, out, 50);
+        }
+        try pause(io, out, 1000);
+    };
+}
+// #endregion stairs
 
 // #region grow
 /// The same growth in 1 part, in 2, in 3 and so on, and the curve it gets close to.
