@@ -52,6 +52,7 @@ const maths = [
   { title: 'Motion', icon: 'rocket' },
   { title: 'Colour', icon: 'sparkles' },
   { title: 'Drawing', icon: 'grid' },
+  { title: 'Pixel art', icon: 'box' },
 ] as const
 
 export const groups = {

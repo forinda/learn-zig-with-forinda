@@ -1,0 +1,390 @@
+diff --git src/half.zig src/half.zig
+new file mode 100644
+--- /dev/null
++++ src/half.zig
+@@ -0,0 +1,63 @@
++//! A picture in the terminal, with two pixels in each character.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const Picture = @import("picture.zig").Picture;
++
++/// `▀` fills the upper half of a character. So its own colour is one pixel, and the colour behind it is the one below.
++pub fn show(picture: Picture, out: *std.Io.Writer) !void {
++    var top: usize = 0;
++    while (top < picture.height) : (top += 2) {
++        // What the terminal paints with right now. Say it again only if it changes.
++        var above: ?Color = null;
++        var below: ?Color = null;
++        for (0..picture.width) |column| {
++            const a = picture.colors[top * picture.width + column];
++            if (!std.meta.eql(above, a)) try out.print("\x1b[38;2;{d};{d};{d}m", .{ a.r, a.g, a.b });
++            above = a;
++            // With an odd number of rows, the last one has nothing below it.
++            if (top + 1 < picture.height) {
++                const b = picture.colors[(top + 1) * picture.width + column];
++                if (!std.meta.eql(below, b)) try out.print("\x1b[48;2;{d};{d};{d}m", .{ b.r, b.g, b.b });
++                below = b;
++            }
++            try out.writeAll("▀");
++        }
++        try out.writeAll("\x1b[0m\n");
++    }
++}
++
++/// How many lines `show` writes.
++pub fn lines(picture: Picture) usize {
++    return (picture.height + 1) / 2;
++}
++
++const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++const blue: Color = .{ .r = 0, .g = 0, .b = 255 };
++
++fn expectShown(width: u31, height: u31, colors: []const Color, expected: []const u8) !void {
++    const gpa = std.testing.allocator;
++    const picture: Picture = try .init(gpa, width, height, red);
++    defer picture.deinit(gpa);
++    @memcpy(picture.colors, colors);
++    var buffer: [256]u8 = undefined;
++    var out: std.Io.Writer = .fixed(&buffer);
++    try show(picture, &out);
++    try std.testing.expectEqualStrings(expected, out.buffered());
++}
++
++test "one character for two pixels" {
++    try expectShown(1, 2, &.{ red, blue }, "\x1b[38;2;255;0;0m\x1b[48;2;0;0;255m▀\x1b[0m\n");
++}
++
++test "a colour that stays the same is sent only once" {
++    try expectShown(3, 2, &.{ red, red, red, blue, blue, blue }, "\x1b[38;2;255;0;0m\x1b[48;2;0;0;255m▀▀▀\x1b[0m\n");
++}
++
++test "an odd number of rows: nothing below the last one" {
++    try expectShown(1, 1, &.{red}, "\x1b[38;2;255;0;0m▀\x1b[0m\n");
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,19 +1,18 @@
+-//! gfx: the mathematics of drawing and motion. Step 31: light and shade, the last step of Drawing.
+-//! `zig build run` prints how bright a leaning wall is and draws a road over hills, `zig build run -- save hills.ppm`
+-//! saves a large picture of it, `zig build run -- move` drives along it, and `zig build run -- day` lets the sun go
+-//! round. Both stop when you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 32: small pixels, and pictures written as text.
++//! `zig build run` shows a rider with large and with small pixels, and `zig build run -- move` lets the rider ride past
++//! until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const angle = @import("angle.zig");
+ const Color = @import("color.zig").Color;
+-const DepthPicture = @import("depth.zig").DepthPicture;
+-const hills = @import("hills.zig");
+-const Lamp = @import("lamp.zig").Lamp;
+-const light = @import("light.zig");
++const half = @import("half.zig");
++const Picture = @import("picture.zig").Picture;
++const rider = @import("rider.zig");
++const sprite_ = @import("sprite.zig");
++const Sprite = sprite_.Sprite;
+ 
+-const width = 48;
+-const height = 27;
+-const afternoon = 145;
++const sky: Color = .{ .r = 150, .g = 195, .b = 240 };
++const grass: Color = .{ .r = 110, .g = 165, .b = 90 };
++const stripe: Color = .{ .r = 130, .g = 185, .b = 105 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -21,58 +20,50 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
++    const sprite: Sprite = try .parse(init.gpa, rider.palette, rider.text);
++    defer sprite.deinit(init.gpa);
++
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len == 3 and std.mem.eql(u8, args[1], "save")) return save(init, args[2]);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out, 0.6, 0);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "day")) return move(init, out, 0, 2);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out, sprite);
+ 
+-    const white: Color = .{ .r = 255, .g = 255, .b = 255 };
+-    const lamp: Lamp = .{ .way = .{ 0, 1, 0 }, .color = white, .around = .{ .r = 0, .g = 0, .b = 0 } };
+-    try out.writeAll("lamp above, white wall\nleans  light  colour\n");
+-    for ([_]f32{ 0, 30, 60, 80, 90, 120 }) |degrees| {
+-        const a = angle.radians(degrees);
+-        const color = lamp.on(white, .{ @sin(a), @cos(a), 0 });
+-        try out.print("{d:>4}°  {d:>5.2}  {f}\n", .{ degrees, light.amount(color.r), color });
+-    }
+-    try out.writeAll("\n");
++    const picture: Picture = try .init(init.gpa, sprite.width, sprite.height, sky);
++    defer picture.deinit(init.gpa);
++    sprite.stamp(rider.palette, picture, .{ .x = 0, .y = 0 });
+ 
+-    const deep: DepthPicture = try .init(init.gpa, width, height);
+-    defer deep.deinit(init.gpa);
+-    hills.draw(deep, 0, afternoon);
+-    try deep.picture.show(out);
+-}
++    try out.writeAll("two spaces for each pixel:\n");
++    try picture.show(out);
++    try out.writeAll("\ntwo pixels in each character:\n");
++    try half.show(picture, out);
+ 
+-fn save(init: std.process.Init, path: []const u8) !void {
+-    const deep: DepthPicture = try .init(init.gpa, 960, 540);
+-    defer deep.deinit(init.gpa);
+-    hills.draw(deep, 40, 172);
+-    const file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
+-    defer file.close(init.io);
+-    var buffer: [4096]u8 = undefined;
+-    var writer = file.writer(init.io, &buffer);
+-    try deep.picture.save(&writer.interface);
+-    try writer.interface.flush();
++    // Count what each of them sends to the terminal.
++    var large: std.Io.Writer.Discarding = .init(&.{});
++    try picture.show(&large.writer);
++    var small: std.Io.Writer.Discarding = .init(&.{});
++    try half.show(picture, &small.writer);
++    try out.print("\nlarge: {d} x {d} characters, {d} bytes\n", .{ picture.width * 2, picture.height, large.fullCount() });
++    try out.print("small: {d} x {d} characters, {d} bytes\n", .{ picture.width, half.lines(picture), small.fullCount() });
+ }
+ 
+-/// Drives, or lets the sun go round, until you press Ctrl+C: so many metres and degrees for each frame.
+-fn move(init: std.process.Init, out: *std.Io.Writer, metres: f32, degrees: f32) !void {
+-    const deep: DepthPicture = try .init(init.gpa, width, height);
+-    defer deep.deinit(init.gpa);
+-    var driven: f32 = 0;
+-    var sun: f32 = afternoon;
+-    while (true) {
+-        hills.draw(deep, driven, sun);
+-        try deep.picture.show(out);
++/// The rider rides past, one pixel for each frame, until you press Ctrl+C.
++fn move(init: std.process.Init, out: *std.Io.Writer, sprite: Sprite) !void {
++    const picture: Picture = try .init(init.gpa, 72, 24, sky);
++    defer picture.deinit(init.gpa);
++    const start = -@as(i32, sprite.width);
++    var x = start;
++    while (true) : (x = if (x == picture.width) start else x + 1) {
++        for (picture.colors, 0..) |*color, i| {
++            const row = i / picture.width;
++            const column = i % picture.width;
++            color.* = if (row < 18) sky else if ((column + row) / 6 % 2 == 0) grass else stripe;
++        }
++        sprite.stamp(rider.palette, picture, .{ .x = x, .y = 5 });
++        try half.show(picture, out);
+         try out.flush();
+         try init.io.sleep(.fromMilliseconds(40), .awake);
+-        try out.print("\x1b[{d}A", .{height});
+-        driven += metres;
+-        sun = @mod(sun + degrees, 360);
++        try out.print("\x1b[{d}A", .{half.lines(picture)});
+     }
+ }
+@@ -93,11 +84,12 @@ test {
+     _ = @import("ease.zig");
+     _ = @import("geometry.zig");
+     _ = @import("fill.zig");
+-    _ = hills;
++    _ = half;
++    _ = @import("hills.zig");
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+     _ = @import("lamp.zig");
+-    _ = light;
++    _ = @import("light.zig");
+     _ = @import("line.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+@@ -107,9 +99,11 @@ test {
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+     _ = @import("quaternion.zig");
++    _ = rider;
+     _ = @import("road.zig");
+     _ = @import("road3d.zig");
+     _ = @import("spring.zig");
++    _ = sprite_;
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/rider.zig src/rider.zig
+new file mode 100644
+--- /dev/null
++++ src/rider.zig
+@@ -0,0 +1,55 @@
++//! A rider on a bike, written as text.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const sprite_ = @import("sprite.zig");
++const Palette = sprite_.Palette;
++const Sprite = sprite_.Sprite;
++
++pub const palette: Palette = .{
++    .marks = "korsbwg",
++    .colors = &.{
++        hex("23262f"), // k: tyres and shorts
++        hex("f8682f"), // o: helmet
++        hex("d23c32"), // r: frame
++        hex("e8b48c"), // s: skin
++        hex("2f6fe0"), // b: jersey
++        hex("f5f3ea"), // w: white
++        hex("8c93a3"), // g: hubs
++    },
++};
++
++pub const text =
++    \\........ooo.......
++    \\.......ooooo......
++    \\.......osss.......
++    \\.....bbb.s........
++    \\....bbbbbb........
++    \\....bwwbbssss.....
++    \\....bbbb....s.....
++    \\....kkk.....kk....
++    \\....kkkrrrrrr.....
++    \\..kkkskr...rkkkk..
++    \\.k...rss..rrk...k.
++    \\k...r..rsr.k.r...k
++    \\k..grrrrrs.k..g..k
++    \\k......kkk.k.....k
++    \\.k...k......k...k.
++    \\..kkk........kkk..
++;
++
++fn hex(comptime digits: []const u8) Color {
++    return comptime Color.parse("#" ++ digits) catch unreachable;
++}
++
++test "the rider is a proper sprite" {
++    const gpa = std.testing.allocator;
++    const sprite: Sprite = try .parse(gpa, palette, text);
++    defer sprite.deinit(gpa);
++    try std.testing.expectEqual(18, sprite.width);
++    try std.testing.expectEqual(16, sprite.height);
++}
+diff --git src/sprite.zig src/sprite.zig
+new file mode 100644
+--- /dev/null
++++ src/sprite.zig
+@@ -0,0 +1,124 @@
++//! Little pictures that you write as text: one character for each pixel.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++
++/// The colours of a sprite. Each has a character, its **mark**.
++pub const Palette = struct {
++    marks: []const u8,
++    colors: []const Color,
++
++    /// Null for a mark that isn't in the palette, and for `clear`.
++    pub fn colorOf(palette: Palette, mark: u8) ?Color {
++        const i = std.mem.indexOfScalar(u8, palette.marks, mark) orelse return null;
++        return palette.colors[i];
++    }
++};
++
++/// The mark for "nothing here": you see what's behind it.
++pub const clear = '.';
++
++pub const Sprite = struct {
++    width: u31,
++    height: u31,
++    /// Row after row, a mark for each pixel.
++    marks: []u8,
++
++    /// All clear.
++    pub fn init(gpa: std.mem.Allocator, width: u31, height: u31) !Sprite {
++        const marks = try gpa.alloc(u8, @as(usize, width) * height);
++        @memset(marks, clear);
++        return .{ .width = width, .height = height, .marks = marks };
++    }
++
++    pub fn deinit(sprite: Sprite, gpa: std.mem.Allocator) void {
++        gpa.free(sprite.marks);
++    }
++
++    /// From text: one line for each row, and all of them equally long.
++    pub fn parse(gpa: std.mem.Allocator, palette: Palette, text: []const u8) !Sprite {
++        const rows = std.mem.trimEnd(u8, text, "\n");
++        if (rows.len == 0) return error.Empty;
++        const width = std.mem.indexOfScalar(u8, rows, '\n') orelse rows.len;
++        const height = std.mem.count(u8, rows, "\n") + 1;
++
++        const sprite: Sprite = try .init(gpa, @intCast(width), @intCast(height));
++        errdefer sprite.deinit(gpa);
++        var lines = std.mem.splitScalar(u8, rows, '\n');
++        var row: usize = 0;
++        while (lines.next()) |line| : (row += 1) {
++            if (line.len != width) return error.RowsNotEquallyLong;
++            for (line) |mark| if (mark != clear and palette.colorOf(mark) == null) return error.UnknownMark;
++            @memcpy(sprite.marks[row * width ..][0..width], line);
++        }
++        return sprite;
++    }
++
++    /// Back to text.
++    pub fn write(sprite: Sprite, out: *std.Io.Writer) !void {
++        for (0..sprite.height) |row| {
++            try out.writeAll(sprite.marks[row * sprite.width ..][0..sprite.width]);
++            try out.writeByte('\n');
++        }
++    }
++
++    /// The mark at a pixel, to read or change. Null if it's outside.
++    pub fn at(sprite: Sprite, p: Pixel) ?*u8 {
++        if (p.x < 0 or p.y < 0 or p.x >= sprite.width or p.y >= sprite.height) return null;
++        const row: usize = @intCast(p.y);
++        const column: usize = @intCast(p.x);
++        return &sprite.marks[row * sprite.width + column];
++    }
++
++    /// Paints it into a picture, with its top left corner at `where`. What's clear is left as it is.
++    pub fn stamp(sprite: Sprite, palette: Palette, picture: Picture, where: Pixel) void {
++        for (sprite.marks, 0..) |mark, i| {
++            const color = palette.colorOf(mark) orelse continue;
++            const column: i32 = @intCast(i % sprite.width);
++            const row: i32 = @intCast(i / sprite.width);
++            picture.set(.{ .x = where.x + column, .y = where.y + row }, color);
++        }
++    }
++};
++
++const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++const red: Color = .{ .r = 230, .g = 60, .b = 50 };
++const two: Palette = .{ .marks = "rw", .colors = &.{ red, white } };
++
++test "from text to a sprite, and back to the same text" {
++    const text = ".r.\nrwr\n.r.\nr.r\n";
++    const sprite: Sprite = try .parse(std.testing.allocator, two, text);
++    defer sprite.deinit(std.testing.allocator);
++    try std.testing.expectEqual(3, sprite.width);
++    try std.testing.expectEqual(4, sprite.height);
++    var buffer: [64]u8 = undefined;
++    var out: std.Io.Writer = .fixed(&buffer);
++    try sprite.write(&out);
++    try std.testing.expectEqualStrings(text, out.buffered());
++}
++
++test "text that isn't a sprite" {
++    try std.testing.expectError(error.Empty, Sprite.parse(std.testing.allocator, two, "\n"));
++    try std.testing.expectError(error.RowsNotEquallyLong, Sprite.parse(std.testing.allocator, two, "rr\nr\n"));
++    try std.testing.expectError(error.UnknownMark, Sprite.parse(std.testing.allocator, two, "rx\n"));
++}
++
++test "you see through what's clear, and what's outside of the picture is left out" {
++    const sprite: Sprite = try .parse(std.testing.allocator, two, "r.\n.w\n");
++    defer sprite.deinit(std.testing.allocator);
++    const sky: Color = .{ .r = 80, .g = 140, .b = 220 };
++    const picture: Picture = try .init(std.testing.allocator, 3, 2, sky);
++    defer picture.deinit(std.testing.allocator);
++    sprite.stamp(two, picture, .{ .x = 0, .y = 0 });
++    sprite.stamp(two, picture, .{ .x = 2, .y = 1 });
++    try std.testing.expectEqualSlices(Color, &.{ red, sky, sky, sky, white, red }, picture.colors);
++}
