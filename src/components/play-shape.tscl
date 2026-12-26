@@ -1,0 +1,132 @@
+{{-- A line, a box or a circle from one pixel to another (the Tools page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const SIZE = 21
+  const FROM = 10
+  const kinds = ['Line', 'Box', 'Circle'] as const
+  let kind = state<(typeof kinds)[number]>('Circle')
+  let column = state(17)
+  let row = state(6)
+  let running = state(false)
+  let turned = 0
+  type Place = readonly [number, number]
+
+  function line([x, y]: Place, [toX, toY]: Place): Place[] {
+    const [wide, high] = [Math.abs(toX - x), Math.abs(toY - y)]
+    const long = Math.max(wide, high)
+    const short = Math.min(wide, high)
+    const places: Place[] = []
+    let owed = 0
+    for (let i = 0; i <= long; i++) {
+      places.push([x, y])
+      owed += short
+      const aside = 2 * owed > long
+      if (aside) owed -= long
+      if (wide >= high || aside) x += Math.sign(toX - x)
+      if (wide < high || aside) y += Math.sign(toY - y)
+    }
+    return places
+  }
+  function circle(radius: number): Place[] {
+    const places: Place[] = []
+    let [x, y, over] = [radius, 0, 0]
+    while (x >= y) {
+      for (const [a, b] of [
+        [x, y],
+        [y, x],
+      ] as const)
+        for (const h of [1, -1]) for (const v of [1, -1]) places.push([FROM + h * a, FROM + v * b])
+      over += 2 * y + 1
+      y += 1
+      if (over >= x) {
+        over -= 2 * x - 1
+        x -= 1
+      }
+    }
+    return places
+  }
+  const radius = () => Math.max(Math.abs(column - FROM), Math.abs(row - FROM))
+  function places(): Place[] {
+    const from: Place = [FROM, FROM]
+    const to: Place = [column, row]
+    if (kind === 'Line') return line(from, to)
+    if (kind === 'Circle') return circle(radius())
+    return [
+      ...line(from, [column, FROM]),
+      ...line([column, FROM], to),
+      ...line(to, [FROM, row]),
+      ...line([FROM, row], from),
+    ]
+  }
+  const squares = () =>
+    places()
+      .map(([x, y]) => `M${x} ${y}h1v1h-1z`)
+      .join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // The end goes round, and in and out.
+    turned = (turned + 4) % 720
+    const a = (turned * Math.PI) / 180
+    const far = 6 + 4 * Math.sin(a / 2)
+    column = Math.round(FROM + far * Math.cos(a))
+    row = Math.round(FROM - far * Math.sin(a))
+    timer = setTimeout(tick, 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      turned += 26
+      tick()
+      stop()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 50)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 21 21" role="img" aria-label="A shape made of pixels, from a pixel in the middle to another one">
+    <path fill="#2f6fe0" shape-rendering="crispEdges" [d]="squares()" />
+    <path class="grid" [d]="grid(0, 0, SIZE, SIZE)" />
+    @if (kind === 'Circle') {
+      <circle class="goal" cx="10.5" cy="10.5" [r]="radius()" />
+    }
+    <circle class="rider" r="0.3" cx="10.5" cy="10.5" />
+    <circle class="rider" r="0.3" [cx]="column + 0.5" [cy]="row + 0.5" />
+  </svg>
+  <div class="play-controls">
+    @for (one of kinds; track one) {
+      <button type="button" [aria-pressed]="one === kind ? 'true' : 'false'" (click)="kind = one">{{ one }}</button>
+    }
+  </div>
+  <div class="play-controls">
+    <label
+      >Column
+      <input type="range" min="0" max="20" [value]="column" (input)="column = Number($event.target.value)" />
+      <output>{{ column }}</output></label
+    >
+    <label
+      >Row
+      <input type="range" min="0" max="20" [value]="row" (input)="row = Number($event.target.value)" />
+      <output>{{ row }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    A square is a pixel. Each shape is drawn from the dot in the middle to the other dot. For the circle, the thin line
+    is the true one. Does a pixel ever miss it by more than half a square?
+  </figcaption>
+</figure>
