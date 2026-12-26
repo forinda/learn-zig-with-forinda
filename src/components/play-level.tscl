@@ -1,0 +1,100 @@
+{{-- A row of numbers that is moved and stretched, and the same row levelled (the Dropout and normalising page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let move = state(1)
+  let stretch = state(1.5)
+  let last = state(1)
+  let time = 0
+  const row = () => [-0.6, -0.25, 0.05, 0.35, -0.4, last].map((v) => move + stretch * v)
+  const usual = () => {
+    const middle = row().reduce((sum, v) => sum + v, 0) / 6
+    return [middle, Math.sqrt(row().reduce((sum, v) => sum + (v - middle) ** 2, 0) / 6)] as const
+  }
+  const levelled = () => row().map((v) => (v - usual()[0]) / usual()[1])
+  const paths = () =>
+    row()
+      .map((v, i) => 'M' + v.toFixed(3) + ' -1.5L' + levelled()[i]!.toFixed(3) + ' 1.5')
+      .join('')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.05
+    move = Math.round(200 * Math.sin(time)) / 100
+    stretch = Math.round(100 * (1.5 + 1.2 * Math.sin(1.7 * time))) / 100
+    timer = setTimeout(tick, 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ;[move, stretch] = [2, 2.5]
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-5 -2.5 10 5" role="img" aria-label="Six points above, joined with six points below">
+    <path class="grid" [d]="grid(-5, -2.5, 10, 5)" />
+    <path class="ring" d="M-5 -1.5H5M-5 1.5H5M0 -2.5V2.5" />
+    <path
+      class="fill"
+      [d]="
+        'M' + (usual()[0] - usual()[1]) + ' -1.8h' + 2 * usual()[1] + 'v0.6h' + -2 * usual()[1] + 'zM-1 1.2h2v0.6h-2z'
+      "
+    />
+    <path class="ring" [d]="paths()" />
+    @for (v of row(); track $index; let i = $index) {
+      <circle [class]="i === 5 ? 'rider' : 'dot'" r="0.13" cy="-1.5" [cx]="v" />
+    }
+    @for (v of levelled(); track $index; let i = $index) {
+      <circle [class]="i === 5 ? 'rider' : 'dot'" r="0.13" cy="1.5" [cx]="v" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Move
+      <input type="range" min="-2" max="2" step="0.05" [value]="move" (input)="move = Number($event.target.value)" />
+      <output>{{ move.toFixed(2) }}</output></label
+    >
+    <label
+      >Stretch
+      <input
+        type="range"
+        min="0.2"
+        max="2.8"
+        step="0.05"
+        [value]="stretch"
+        (input)="stretch = Number($event.target.value)"
+      />
+      <output>{{ stretch.toFixed(2) }}</output></label
+    >
+    <label
+      >Orange
+      <input type="range" min="-1" max="1" step="0.05" [value]="last" (input)="last = Number($event.target.value)" />
+      <output>{{ last.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    above: mean {{ usual()[0].toFixed(2) }}, deviation {{ usual()[1].toFixed(2) }}. Below: 0 and 1
+  </p>
+  <figcaption>
+    A square is 1 wide. Above are the sums of six neurons, below the same ones levelled. The pale bars reach one
+    standard deviation to each side. Which of the three sliders changes anything below?
+  </figcaption>
+</figure>
