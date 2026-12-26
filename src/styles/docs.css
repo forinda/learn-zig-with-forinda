@@ -620,6 +620,17 @@ figure.diagram svg {
   vector-effect: non-scaling-stroke;
   opacity: 0.16;
 }
+/* A picture whose pixels stay squares, in a figure's <foreignObject>. */
+.play .pixels {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  image-rendering: pixelated;
+}
 .play .goal {
   stroke-width: 2;
 }

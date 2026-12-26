@@ -1,0 +1,582 @@
+diff --git src/coins.zig src/coins.zig
+new file mode 100644
+--- /dev/null
++++ src/coins.zig
+@@ -0,0 +1,77 @@
++//! Something to look at: a "photo" of coins on a table, with a lamp at one side and the noise of a cheap camera.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const light = @import("light.zig");
++const Picture = @import("picture.zig").Picture;
++
++pub const Coin = struct { x: f32, y: f32, radius: f32, color: Color };
++
++const gold: Color = .{ .r = 226, .g = 180, .b = 84 };
++const copper: Color = .{ .r = 205, .g = 125, .b = 85 };
++const silver: Color = .{ .r = 208, .g = 211, .b = 216 };
++const table: Color = .{ .r = 70, .g = 88, .b = 82 };
++
++/// For a photo of 80 x 60 pixels.
++pub const coins = [_]Coin{
++    .{ .x = 14, .y = 14, .radius = 8, .color = gold },
++    .{ .x = 38, .y = 11, .radius = 6, .color = copper },
++    .{ .x = 61, .y = 15, .radius = 9, .color = silver },
++    .{ .x = 27, .y = 30, .radius = 7, .color = silver },
++    .{ .x = 50, .y = 34, .radius = 8, .color = gold },
++    .{ .x = 71, .y = 40, .radius = 6, .color = copper },
++    .{ .x = 12, .y = 47, .radius = 9, .color = gold },
++    .{ .x = 68, .y = 54, .radius = 5, .color = silver },
++    // These two touch.
++    .{ .x = 34, .y = 49, .radius = 6, .color = copper },
++    .{ .x = 44.6, .y = 51, .radius = 5, .color = silver },
++};
++
++/// `times` as large as 80 x 60. `noise` is how much each pixel is off at most, and 0 is a perfect camera.
++pub fn photo(gpa: std.mem.Allocator, times: u31, noise: f32) !Picture {
++    const picture: Picture = try .init(gpa, 80 * times, 60 * times, table);
++    var random: std.Random.DefaultPrng = .init(38);
++    const each = @as(f32, @floatFromInt(times));
++    for (picture.colors, 0..) |*color, i| {
++        const x = (@as(f32, @floatFromInt(i % picture.width)) + 0.5) / each;
++        const y = (@as(f32, @floatFromInt(i / picture.width)) + 0.5) / each;
++        // The lamp stands on the left, so it gets darker to the right.
++        const lamp = 1 - 0.6 * x / 80;
++        const some = at(x, y);
++        const off = noise * (2 * random.random().float(f32) - 1);
++        color.* = .{ .r = seen(some.r, lamp, off), .g = seen(some.g, lamp, off), .b = seen(some.b, lamp, off) };
++    }
++    return picture;
++}
++
++fn at(x: f32, y: f32) Color {
++    for (coins) |coin| {
++        const from = std.math.hypot(x - coin.x, y - coin.y);
++        if (from > coin.radius) continue;
++        // A rim that's a little darker, and a shine on the upper left.
++        const rim: f32 = if (from > coin.radius - 1.2) 0.75 else 1;
++        const shine = 1 - 0.18 * ((x - coin.x) + (y - coin.y)) / coin.radius;
++        return light.mix(.{ .r = 0, .g = 0, .b = 0 }, coin.color, @min(rim * shine, 1));
++    }
++    return table;
++}
++
++fn seen(n: u8, lamp: f32, off: f32) u8 {
++    return light.numberFor(light.amount(n) * lamp * (1 + off));
++}
++
++test "the same photo each time, and it's darker on the right" {
++    const gpa = std.testing.allocator;
++    const one = try photo(gpa, 1, 0.2);
++    defer one.deinit(gpa);
++    const two = try photo(gpa, 1, 0.2);
++    defer two.deinit(gpa);
++    try std.testing.expectEqualSlices(Color, one.colors, two.colors);
++    const clean = try photo(gpa, 1, 0);
++    defer clean.deinit(gpa);
++    try std.testing.expect(clean.colors[0].g > clean.colors[79].g);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,24 +1,18 @@
+-//! gfx: the mathematics of drawing and motion. Step 37: save and use, the last step of Pixel art.
+-//! `zig build run -- draw my.art` opens a drawing, or starts one, in a window of at least 80 x 24 characters.
+-//! `zig build run -- play my.art` rides through a small game with it, and without a file you get the rider that comes
+-//! with it. `zig build run -- export my.art` makes a picture file, eight times as large. `zig build run -- move` rides by
+-//! itself, until you press Ctrl+C, and `zig build run` shows what's in the rider's file.
++//! gfx: the mathematics of drawing and motion. Step 38: pictures from files.
++//! `zig build run` takes a photo of coins and turns it round. `zig build run -- show photo.ppm` shows a photo of your own
++//! in the terminal, and `gray`, `flip` and `turn` change it and save the result. `zig build run -- move` lets a small
++//! window wander over the photo, until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const Art = @import("art.zig").Art;
++const coins = @import("coins.zig");
+ const Color = @import("color.zig").Color;
+-const editor_ = @import("editor.zig");
+-const Editor = editor_.Editor;
+ const half = @import("half.zig");
+-const keys_ = @import("keys.zig");
+-const Picture = @import("picture.zig").Picture;
+-const ride_ = @import("ride.zig");
+-const Ride = ride_.Ride;
++const photo_ = @import("photo.zig");
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
+ const screen_ = @import("screen.zig");
+ const Screen = screen_.Screen;
+ 
+-const sky: Color = .{ .r = 150, .g = 195, .b = 240 };
+-const white: Color = .{ .r = 255, .g = 255, .b = 255 };
+ const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -26,67 +20,41 @@ pub fn main(init: std.process.Init) !void {
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
++    const arena = init.arena.allocator();
+ 
+-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { show, draw, play, @"export", move };
+-    const mode = if (args.len < 2) Mode.show else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("draw, play, export or move, and then a file\n");
+-    const path: ?[]const u8 = if (args.len > 2) args[2] else null;
++    const args = try init.minimal.args.toSlice(arena);
++    const Mode = enum { all, show, gray, flip, turn, move };
++    const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
++        return out.writeAll("show, gray, flip, turn or move, and then a PPM file\n");
++    const photo = if (args.len > 2) load(init, args[2]) catch |e|
++        return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 1, 0.12);
+ 
+-    const rider = try Art.parse(init.arena.allocator(), @embedFile("rider.art"));
+-    const art = if (path) |file| open(init, file) catch |e| switch (e) {
+-        // For `draw`, a file that isn't there is a new drawing.
+-        error.FileNotFound => if (mode == .draw) try blank(init.arena.allocator(), rider) else {
+-            return out.print("there is no {s}\n", .{file});
+-        },
+-        else => return out.print("{s} is no pixel art: {t}\n", .{ file, e }),
+-    } else rider;
+-
+-    const screen: Screen = try .init(init.gpa, 80, 24, black);
+-    defer screen.deinit(init.gpa);
+     switch (mode) {
+-        .show => try show(init, out, art),
+-        .draw => try edit(init, out, art, path orelse "my.art", screen),
+-        .play => try play(init, out, art, screen),
+-        .@"export" => try exported(init, out, art, path orelse "rider.art"),
+-        .move => try move(init, out, art, screen),
++        .all => try all(init, out, photo),
++        .show => try half.show(try small(arena, photo), out),
++        .gray => {
++            photo_.makeGray(photo);
++            try finish(init, out, photo, "gray.ppm");
++        },
++        .flip => {
++            photo_.flip(photo);
++            try finish(init, out, photo, "flip.ppm");
++        },
++        .turn => try finish(init, out, try photo_.turn(arena, photo), "turn.ppm"),
++        .move => try move(init, out, photo),
+     }
+ }
+ 
+-fn open(init: std.process.Init, path: []const u8) !Art {
+-    return .load(init.arena.allocator(), init.io, .cwd(), path);
+-}
+-
+-/// Eight empty frames, with the rider's colours.
+-fn blank(arena: std.mem.Allocator, rider: Art) !Art {
+-    return .{ .film = try .init(arena, 18, 16, Art.max_frames), .palette = rider.palette };
+-}
+-
+-fn show(init: std.process.Init, out: *std.Io.Writer, art: Art) !void {
+-    var text: std.Io.Writer.Allocating = .init(init.gpa);
+-    defer text.deinit();
+-    try art.write(&text.writer);
+-    var lines = std.mem.splitScalar(u8, text.written(), '\n');
+-    for (0..16) |_| try out.print("{s}\n", .{lines.next().?});
+-    try out.print("...\n\nthe file: {d} bytes\n\n", .{text.written().len});
+-    for ([_]u31{ 1, 2 }) |times| {
+-        const picture = try art.picture(init.gpa, times, sky);
+-        defer picture.deinit(init.gpa);
+-        try half.show(picture, out);
+-        try out.print("{d} x {d}\n\n", .{ picture.width, picture.height });
+-    }
++fn load(init: std.process.Init, path: []const u8) !Picture {
++    const arena = init.arena.allocator();
++    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, path, arena, .limited(1 << 29));
++    return photo_.read(arena, bytes);
+ }
+ 
+-/// Eight times as large, beside the drawing.
+-fn exported(init: std.process.Init, out: *std.Io.Writer, art: Art, path: []const u8) !void {
+-    const picture = try art.picture(init.gpa, 8, .{ .r = 255, .g = 255, .b = 255 });
+-    defer picture.deinit(init.gpa);
+-    const name = try std.fmt.allocPrint(init.arena.allocator(), "{s}.ppm", .{std.fs.path.stem(path)});
++/// Shows it, and saves it.
++fn finish(init: std.process.Init, out: *std.Io.Writer, picture: Picture, name: []const u8) !void {
++    try half.show(try small(init.arena.allocator(), picture), out);
+     const file = try std.Io.Dir.cwd().createFile(init.io, name, .{});
+     defer file.close(init.io);
+     var buffer: [4096]u8 = undefined;
+@@ -95,123 +63,68 @@ fn exported(init: std.process.Init, out: *std.Io.Writer, art: Art, path: []const
+     try writer.interface.flush();
+     try out.print("{s}: {d} x {d}\n", .{ name, picture.width, picture.height });
+ }
+-
+-/// The editor, until you press q. `s` saves.
+-fn edit(init: std.process.Init, out: *std.Io.Writer, art: Art, path: []const u8, screen: Screen) !void {
+-    var editor: Editor = try .init(init.gpa, art.film, art.palette);
+-    defer editor.deinit(init.gpa);
+-    editor.each = art.each;
+-    editor.loop = art.loop;
+-
+-    const stdin: std.Io.File = .stdin();
+-    const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("draw needs a terminal\n");
+-    defer raw.leave(stdin);
+-    try out.writeAll(screen_.enter);
+-    defer out.writeAll(screen_.leave) catch {};
+ 
+-    var decoder: keys_.KeyDecoder = .{};
+-    const start: std.Io.Timestamp = .now(init.io, .awake);
+-    while (!editor.done) {
+-        var buffer: [16]keys_.Key = undefined;
+-        for (try keysNow(stdin, &decoder, &buffer)) |key| try editor.press(init.gpa, key);
+-        if (editor.save) {
+-            editor.save = false;
+-            const now: Art = .{ .film = art.film, .palette = art.palette, .each = editor.each, .loop = editor.loop };
+-            if (now.save(init.gpa, init.io, .cwd(), path)) |_| {
+-                editor.unsaved = false;
+-                editor.message = "Saved.";
+-            } else |_| editor.message = "It can't be saved there.";
+-        }
+-        editor.now = @intCast(start.durationTo(.now(init.io, .awake)).toMilliseconds());
+-        editor.draw(screen);
+-        _ = try screen.flush(out);
+-        try out.flush();
+-        try init.io.sleep(.fromMilliseconds(15), .awake);
++/// At most 80 columns wide, for the terminal: only one in so many pixels. A later step does this properly.
++fn small(arena: std.mem.Allocator, picture: Picture) !Picture {
++    const every = (picture.width + 79) / 80;
++    const less: Picture = try .init(arena, picture.width / every, @max(picture.height / every, 1), black);
++    for (less.colors, 0..) |*color, i| {
++        color.* = picture.colors[i / less.width * every * picture.width + i % less.width * every];
+     }
++    return less;
+ }
+-
+-fn keysNow(stdin: std.Io.File, decoder: *keys_.KeyDecoder, buffer: []keys_.Key) ![]const keys_.Key {
+-    const pressed = try keys_.readKeys(stdin, decoder, buffer);
+-    // Nothing after an Escape: it was the key itself, and not the start of an arrow.
+-    return if (pressed.len == 0) decoder.flush(buffer) else pressed;
+-}
+-
+-/// The game, until you press q.
+-fn play(init: std.process.Init, out: *std.Io.Writer, art: Art, screen: Screen) !void {
+-    const stdin: std.Io.File = .stdin();
+-    const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("play needs a terminal\n");
+-    defer raw.leave(stdin);
+-    try out.writeAll(screen_.enter);
+-    defer out.writeAll(screen_.leave) catch {};
+-    const picture: Picture = try .init(init.gpa, Ride.width, Ride.height, sky);
+-    defer picture.deinit(init.gpa);
+-
+-    var decoder: keys_.KeyDecoder = .{};
+-    var ride: Ride = .{};
+-    var best: f32 = 0;
+-    const start: std.Io.Timestamp = .now(init.io, .awake);
+-    var steps: u64 = 0;
+-    while (true) {
+-        var buffer: [16]keys_.Key = undefined;
+-        for (try keysNow(stdin, &decoder, &buffer)) |key| switch (key) {
+-            .char => |c| switch (c) {
+-                ' ' => if (ride.crashed) {
+-                    ride = .{};
+-                } else ride.jump(),
+-                'q', 3 => return, // 3 is Ctrl+C
+-                else => {},
+-            },
+-            else => {},
+-        };
+-        // As many steps as the clock says, however long the drawing takes.
+-        const due = stepsSince(init.io, start);
+-        while (steps < due) : (steps += 1) ride.update(art);
+-        best = @max(best, ride.way);
+-        try frame(init, out, art, ride, picture, screen, best);
+-    }
+-}
+-
+-fn stepsSince(io: std.Io, start: std.Io.Timestamp) u64 {
+-    const passed: u64 = @intCast(start.durationTo(.now(io, .awake)).toMilliseconds());
+-    return passed * Ride.steps_per_second / 1000;
+-}
+-
+-fn frame(init: std.process.Init, out: *std.Io.Writer, art: Art, ride: Ride, picture: Picture, screen: Screen, best: f32) !void {
+-    ride.draw(art, picture);
+-    screen.clear(black);
+-    screen.picture(0, 0, picture);
+-    var buffer: [80]u8 = undefined;
+-    // The bike is about 18 pixels long, and a real one not quite two metres.
+-    const text = try std.fmt.bufPrint(&buffer, "{d:.0} m   best {d:.0} m   {s}", .{
+-        ride.way / 10, best / 10, if (ride.crashed) "ouch! space: again   q: quit" else "space: jump   q: quit",
++
++fn all(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
++    const arena = init.arena.allocator();
++    try half.show(try small(arena, photo), out);
++    const piece = (try photo_.crop(arena, photo, .{ .x = 4, .y = 4 }, 32, 20)).?;
++    const turned = try photo_.turn(arena, piece);
++    try out.print("the photo: {d} x {d}, a piece: {d} x {d}, turned: {d} x {d}\n\n", .{
++        photo.width, photo.height, piece.width, piece.height, turned.width, turned.height,
+     });
+-    screen.write(2, 23, text, white, black);
+-    _ = try screen.flush(out);
+-    try out.flush();
+-    try init.io.sleep(.fromMilliseconds(15), .awake);
++    try half.show(turned, out);
++
++    try out.writeAll("\n              number   looks\n");
++    for ([_]struct { []const u8, Color }{
++        .{ "red", .{ .r = 255, .g = 0, .b = 0 } },
++        .{ "green", .{ .r = 0, .g = 255, .b = 0 } },
++        .{ "blue", .{ .r = 0, .g = 0, .b = 255 } },
++        .{ "yellow", .{ .r = 255, .g = 255, .b = 0 } },
++    }) |row| {
++        const color = row[1];
++        const plain = (@as(u32, color.r) + color.g + color.b) / 3;
++        try out.print("{s:<14}{d:>6}{d:>8}\n", .{ row[0], plain, photo_.gray(color).r });
++    }
+ }
+ 
+-/// The same game, and it jumps by itself.
+-fn move(init: std.process.Init, out: *std.Io.Writer, art: Art, screen: Screen) !void {
+-    const picture: Picture = try .init(init.gpa, Ride.width, Ride.height, sky);
+-    defer picture.deinit(init.gpa);
++/// A window of 24 x 16 pixels wanders over the photo. Outside of it, the photo is grey.
++fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
++    const arena = init.arena.allocator();
++    const color = try small(arena, photo);
++    const gray: Picture = .{ .width = color.width, .height = color.height, .colors = try arena.dupe(Color, color.colors) };
++    photo_.makeGray(gray);
++    const now: Picture = try .init(arena, color.width, color.height, black);
++    const screen: Screen = try .init(arena, color.width, (color.height + 1) / 2, black);
++
+     try out.writeAll("\x1b[2J");
+-    var ride: Ride = .{};
+-    const start: std.Io.Timestamp = .now(init.io, .awake);
+-    var steps: u64 = 0;
+-    while (true) {
+-        const due = stepsSince(init.io, start);
+-        while (steps < due) : (steps += 1) {
+-            ride.jumpByItself(art);
+-            ride.update(art);
++    var time: f32 = 0;
++    while (true) : (time += 0.03) {
++        const left = 0.5 * (1 + @sin(time)) * @as(f32, @floatFromInt(color.width - 24));
++        const top = 0.5 * (1 + @cos(1.7 * time)) * @as(f32, @floatFromInt(color.height - 16));
++        const x0: usize = @intFromFloat(left);
++        const y0: usize = @intFromFloat(top);
++        @memcpy(now.colors, gray.colors);
++        for (y0..y0 + 16) |y| {
++            @memcpy(now.colors[y * now.width + x0 ..][0..24], color.colors[y * now.width + x0 ..][0..24]);
+         }
+-        try frame(init, out, art, ride, picture, screen, ride.way);
++        screen.picture(0, 0, now);
++        _ = try screen.flush(out);
++        try out.flush();
++        try init.io.sleep(.fromMilliseconds(30), .awake);
+     }
+ }
+@@ -227,13 +140,14 @@ test {
+     _ = @import("canvas.zig");
+     _ = @import("chase.zig");
+     _ = @import("circle.zig");
++    _ = coins;
+     _ = @import("color.zig");
+     _ = @import("cube.zig");
+     _ = @import("depth.zig");
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
+     _ = @import("geometry.zig");
+-    _ = editor_;
++    _ = @import("editor.zig");
+     _ = @import("fill.zig");
+     _ = @import("film.zig");
+     _ = half;
+@@ -241,7 +155,7 @@ test {
+     _ = @import("history.zig");
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+-    _ = keys_;
++    _ = @import("keys.zig");
+     _ = @import("lamp.zig");
+     _ = @import("light.zig");
+     _ = @import("line.zig");
+@@ -249,11 +163,12 @@ test {
+     _ = @import("motion.zig");
+     _ = @import("orbit.zig");
+     _ = @import("part.zig");
+-    _ = @import("picture.zig");
++    _ = photo_;
++    _ = picture_;
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+     _ = @import("quaternion.zig");
+-    _ = ride_;
++    _ = @import("ride.zig");
+     _ = @import("rider.zig");
+     _ = @import("road.zig");
+     _ = @import("road3d.zig");
+diff --git src/photo.zig src/photo.zig
+new file mode 100644
+--- /dev/null
++++ src/photo.zig
+@@ -0,0 +1,175 @@
++//! Pictures from files, and the first things to do with them.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const light = @import("light.zig");
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++
++/// The most pixels it takes, about as many as a good camera makes.
++const most = 100_000_000;
++
++/// Reads a PPM file, the kind with bytes that `Picture.save` writes.
++pub fn read(gpa: std.mem.Allocator, bytes: []const u8) !Picture {
++    if (!std.mem.startsWith(u8, bytes, "P6")) return error.NotAPicture;
++    var i: usize = 2;
++    const width = try number(bytes, &i);
++    const height = try number(bytes, &i);
++    if (try number(bytes, &i) != 255) return error.NotOneByteForEachColor;
++    if (width == 0 or height == 0 or @as(u64, width) * height > most) return error.BadSize;
++
++    // Exactly one space or line end, and then the pixels.
++    i += 1;
++    const pixels = @as(usize, width) * height;
++    if (bytes.len < i or bytes.len - i < 3 * pixels) return error.PixelsMissing;
++    const picture: Picture = try .init(gpa, width, height, .{ .r = 0, .g = 0, .b = 0 });
++    for (picture.colors, 0..) |*color, k| {
++        const three = bytes[i + 3 * k ..][0..3];
++        color.* = .{ .r = three[0], .g = three[1], .b = three[2] };
++    }
++    return picture;
++}
++
++/// The next number. Before it there may be spaces, line ends, and notes from `#` to the end of the line.
++fn number(bytes: []const u8, i: *usize) !u31 {
++    while (i.* < bytes.len) : (i.* += 1) switch (bytes[i.*]) {
++        ' ', '\t', '\r', '\n' => {},
++        '#' => i.* = std.mem.indexOfScalarPos(u8, bytes, i.*, '\n') orelse return error.NotANumber,
++        else => break,
++    };
++    const start = i.*;
++    while (i.* < bytes.len and std.ascii.isDigit(bytes[i.*])) i.* += 1;
++    return std.fmt.parseInt(u31, bytes[start..i.*], 10) catch error.NotANumber;
++}
++
++/// How bright a colour looks, as light from 0 to 1. Green counts most, and blue hardly at all.
++pub fn brightness(color: Color) f32 {
++    return 0.2126 * light.amount(color.r) + 0.7152 * light.amount(color.g) + 0.0722 * light.amount(color.b);
++}
++
++/// The grey that looks as bright.
++pub fn gray(color: Color) Color {
++    const n = light.numberFor(brightness(color));
++    return .{ .r = n, .g = n, .b = n };
++}
++
++pub fn makeGray(picture: Picture) void {
++    for (picture.colors) |*color| color.* = gray(color.*);
++}
++
++/// Left and right change places.
++pub fn flip(picture: Picture) void {
++    for (0..picture.height) |y| std.mem.reverse(Color, picture.colors[y * picture.width ..][0..picture.width]);
++}
++
++/// A quarter turn to the right: a new picture, as wide as the old one is high.
++pub fn turn(gpa: std.mem.Allocator, picture: Picture) !Picture {
++    const turned: Picture = try .init(gpa, picture.height, picture.width, .{ .r = 0, .g = 0, .b = 0 });
++    for (turned.colors, 0..) |*color, i| {
++        const x = i % turned.width;
++        const y = i / turned.width;
++        // The first column, read from the bottom up, becomes the first row.
++        color.* = picture.colors[(picture.height - 1 - x) * picture.width + y];
++    }
++    return turned;
++}
++
++/// A piece of a picture. Null if it goes over the edge.
++pub fn crop(gpa: std.mem.Allocator, picture: Picture, corner: Pixel, width: u31, height: u31) !?Picture {
++    if (width == 0 or height == 0 or corner.x < 0 or corner.y < 0) return null;
++    if (corner.x > @as(i32, picture.width) - width or corner.y > @as(i32, picture.height) - height) return null;
++    const piece: Picture = try .init(gpa, width, height, .{ .r = 0, .g = 0, .b = 0 });
++    const left: usize = @intCast(corner.x);
++    const top: usize = @intCast(corner.y);
++    for (0..height) |y| {
++        const from = (top + y) * picture.width + left;
++        @memcpy(piece.colors[y * width ..][0..width], picture.colors[from..][0..width]);
++    }
++    return piece;
++}
++
++const a: Color = .{ .r = 255, .g = 0, .b = 0 };
++const b: Color = .{ .r = 0, .g = 255, .b = 0 };
++const c: Color = .{ .r = 0, .g = 0, .b = 255 };
++const d: Color = .{ .r = 9, .g = 10, .b = 13 };
++
++test "written and read back, it's the same" {
++    const gpa = std.testing.allocator;
++    var colors = [_]Color{ a, b, c, d, d, a };
++    const picture: Picture = .{ .width = 3, .height = 2, .colors = &colors };
++    var out: std.Io.Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try picture.save(&out.writer);
++    const again = try read(gpa, out.written());
++    defer again.deinit(gpa);
++    try std.testing.expectEqual(3, again.width);
++    try std.testing.expectEqualSlices(Color, &colors, again.colors);
++}
++
++test "notes in the file, and what isn't a picture" {
++    const gpa = std.testing.allocator;
++    const picture = try read(gpa, "P6\n# made by hand\n1 # wide\n 2\n255\nabcdef");
++    defer picture.deinit(gpa);
++    try std.testing.expectEqual(Color{ .r = 'd', .g = 'e', .b = 'f' }, picture.colors[1]);
++    for ([_]struct { []const u8, anyerror }{
++        .{ "", error.NotAPicture },
++        .{ "\xff\xd8\xff JPEG", error.NotAPicture },
++        .{ "P6", error.NotANumber },
++        .{ "P6 # no end", error.NotANumber },
++        .{ "P6 -1 2 255\n", error.NotANumber },
++        .{ "P6 1 1 65535\nabcdef", error.NotOneByteForEachColor },
++        .{ "P6 0 5 255\n", error.BadSize },
++        .{ "P6 2000000000 2000000000 255\n", error.BadSize },
++        .{ "P6 1 2 255\nabcde", error.PixelsMissing },
++        .{ "P6 1 2 255", error.PixelsMissing },
++    }) |case| try std.testing.expectError(case[1], read(gpa, case[0]));
++}
++
++test "grey looks as bright as the colour, and grey stays as it is" {
++    try std.testing.expectApproxEqAbs(brightness(b), brightness(gray(b)), 0.005);
++    try std.testing.expect(brightness(b) > 9 * brightness(c));
++    for (0..256) |i| {
++        const some: Color = .{ .r = @intCast(i), .g = @intCast(i), .b = @intCast(i) };
++        try std.testing.expectEqual(some, gray(some));
++    }
++}
++
++test "a quarter turn, and four of them" {
++    const gpa = std.testing.allocator;
++    var colors = [_]Color{ a, b, c, d, a, b };
++    var picture: Picture = .{ .width = 3, .height = 2, .colors = try gpa.dupe(Color, &colors) };
++    defer picture.deinit(gpa);
++    // a b c     d a
++    // d a b  →  a b
++    //           b c
++    for (0..4) |i| {
++        const turned = try turn(gpa, picture);
++        picture.deinit(gpa);
++        picture = turned;
++        if (i == 0) try std.testing.expectEqualSlices(Color, &.{ d, a, a, b, b, c }, picture.colors);
++    }
++    try std.testing.expectEqualSlices(Color, &colors, picture.colors);
++}
++
++test "twice flipped is as before, and a piece from the middle" {
++    const gpa = std.testing.allocator;
++    var colors = [_]Color{ a, b, c, d, a, b };
++    const picture: Picture = .{ .width = 3, .height = 2, .colors = &colors };
++    flip(picture);
++    try std.testing.expectEqualSlices(Color, &.{ c, b, a, b, a, d }, &colors);
++    flip(picture);
++    const piece = (try crop(gpa, picture, .{ .x = 1, .y = 0 }, 2, 2)).?;
++    defer piece.deinit(gpa);
++    try std.testing.expectEqualSlices(Color, &.{ b, c, a, b }, piece.colors);
++    try std.testing.expectEqual(null, try crop(gpa, picture, .{ .x = 2, .y = 0 }, 2, 2));
++    try std.testing.expectEqual(null, try crop(gpa, picture, .{ .x = 0, .y = 0 }, 1, 3));
++}
