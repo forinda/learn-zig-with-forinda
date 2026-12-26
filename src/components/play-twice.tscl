@@ -1,0 +1,74 @@
+{{-- A number that is used twice, and the slopes of both paths (the Autograd page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let x = state(1)
+  let both = state(true)
+  let time = 0
+  const y = (at: number) => at * at + at
+  const curve = Array.from({ length: 81 }, (_, i) => i / 20 - 2.5)
+    .map((at) => at.toFixed(2) + ',' + (-y(at)).toFixed(3))
+    .join(' ')
+  // The two paths from x to the end: through the square, and directly.
+  const slope = () => (both ? 2 * x + 1 : 1)
+  const line = () => 'M' + (x - 5) + ' ' + -(y(x) - 5 * slope()) + 'L' + (x + 5) + ' ' + -(y(x) + 5 * slope())
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.03
+    x = Math.round(100 * (-0.5 + 1.8 * Math.sin(time))) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      x = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-3 -4.5 6 5.5"
+    role="img"
+    aria-label="A curve, a point on it, and a straight line that touches it if both slopes are added"
+  >
+    <path class="grid" [d]="grid(-3, -4.5, 6, 5.5, 0.5)" />
+    <path class="ring" d="M-3 0H3M0 -4.5V1" />
+    <polyline class="goal" [points]="curve" />
+    <path class="path" [d]="line()" />
+    <circle class="rider" r="0.09" [cx]="x" [cy]="-y(x)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="both" (click)="both = !both">Add both paths</button>
+    <label
+      >x
+      <input type="range" min="-2.4" max="1.5" step="0.05" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    through x²: {{ (2 * x).toFixed(2) }}, directly: 1, {{ both ? 'together' : 'only the last one' }}:
+    {{ slope().toFixed(2) }}
+  </p>
+  <figcaption>
+    A square is 0.5 wide and high. The curve is x² + x, so x is used twice. The orange line has the slope that the graph
+    finds. Switch the button off: is there a place where forgetting one path does no harm?
+  </figcaption>
+</figure>
