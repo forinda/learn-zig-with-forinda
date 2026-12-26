@@ -136,8 +136,8 @@ diff --git src/main.zig src/main.zig
 -//! `zig build run` draws the road, and a car's places each half second in two ways; `zig build run -- move` drives round
 -//! until you press Ctrl+C.
 +//! gfx: the mathematics of drawing and motion. Step 22: balls that come to rest, and a hunter that can't turn on the spot.
-+//! `zig build run` prints the bounces and two hunts; `zig build run -- move` lets a hunter chase a bouncing ball until you
-+//! press Ctrl+C.
++//! `zig build run` prints the bounces and two hunts; `zig build run -- bounce` drops three balls, and
++//! `zig build run -- move` lets a hunter chase a bouncing ball. Both go on until you press Ctrl+C.
  
  const std = @import("std");
 +const Body = @import("motion.zig").Body;
@@ -158,8 +158,11 @@ diff --git src/main.zig src/main.zig
  
  pub fn main(init: std.process.Init) !void {
      var buffer: [1024]u8 = undefined;
-@@ -25,18 +22,34 @@ pub fn main(init: std.process.Init) !void {
+@@ -23,20 +20,37 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
      if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "bounce")) return drop(init.io, out);
  
 -    const ruler: road.Ruler = .of(&points);
 -    try out.print("the road is {d:.1} long\n\n", .{ruler.length()});
@@ -202,15 +205,40 @@ diff --git src/main.zig src/main.zig
      for (0..Canvas.height) |row| {
          for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
          try out.writeAll("\n");
-@@ -44,28 +57,41 @@ pub fn main(init: std.process.Init) !void {
+@@ -44,28 +58,69 @@ pub fn main(init: std.process.Init) !void {
  }
  
 -fn drawn(ruler: road.Ruler) Canvas {
 -    var canvas: Canvas = .{};
 -    for (0..200) |i| canvas.plot(ruler.after(ruler.length() * @as(f32, @floatFromInt(i)) / 200), '.');
 -    return canvas;
--}
 +const ground = -4;
++
++/// Three balls fall at the same time and keep different parts of their speed. After 6 seconds they're dropped again, until
++/// you press Ctrl+C.
++fn drop(io: std.Io, out: *std.Io.Writer) !void {
++    const keeps = [_]f32{ 0.85, 0.7, 0.5 };
++    while (true) {
++        var balls: [keeps.len]Body = undefined;
++        for (&balls, 0..) |*ball, i| {
++            ball.* = .{ .at = .{ .x = @as(f32, @floatFromInt(i)) * 4 - 4, .y = 5 }, .speed = .{ .x = 0, .y = 0 } };
++        }
++        var clock: Clock = .{};
++        for (0..6 * 30) |_| {
++            for (0..clock.steps(0.033)) |_| {
++                for (&balls, keeps) |*ball, keep| _ = bounce.fall(ball, 12, ground, keep);
++            }
++            var canvas: Canvas = .{};
++            canvas.cells[Canvas.height - 1] = @splat('=');
++            for (balls) |ball| canvas.plot(ball.at, 'o');
++            try canvas.write(out);
++            try out.print("{d:>5}{d:>8}{d:>8}\n", .{ keeps[0], keeps[1], keeps[2] });
++            try out.flush();
++            try io.sleep(.fromMilliseconds(33), .awake);
++            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height + 1});
++        }
++    }
+ }
  
 -/// A car that drives round and round, always looking where it's going, until you press Ctrl+C.
 +/// A hunter chases a bouncing ball. When it has it, or the ball lies still, there's a new ball. Until you press Ctrl+C.
@@ -260,7 +288,7 @@ diff --git src/main.zig src/main.zig
 +        }
      };
  }
-@@ -73,12 +99,14 @@ fn move(io: std.Io, out: *std.Io.Writer) !void {
+@@ -73,12 +128,14 @@ fn move(io: std.Io, out: *std.Io.Writer) !void {
  test {
      _ = @import("angle.zig");
      _ = @import("ball.zig");
@@ -276,7 +304,7 @@ diff --git src/main.zig src/main.zig
      _ = @import("hit.zig");
      _ = @import("matrix.zig");
      _ = @import("motion.zig");
-@@ -86,7 +114,7 @@ test {
+@@ -86,7 +143,7 @@ test {
      _ = @import("part.zig");
      _ = @import("place.zig");
      _ = @import("quaternion.zig");

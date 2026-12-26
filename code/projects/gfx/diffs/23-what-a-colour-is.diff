@@ -74,10 +74,10 @@ new file mode 100644
 diff --git src/main.zig src/main.zig
 --- src/main.zig
 +++ src/main.zig
-@@ -1,19 +1,12 @@
+@@ -1,141 +1,88 @@
 -//! gfx: the mathematics of drawing and motion. Step 22: balls that come to rest, and a hunter that can't turn on the spot.
--//! `zig build run` prints the bounces and two hunts; `zig build run -- move` lets a hunter chase a bouncing ball until you
--//! press Ctrl+C.
+-//! `zig build run` prints the bounces and two hunts; `zig build run -- bounce` drops three balls, and
+-//! `zig build run -- move` lets a hunter chase a bouncing ball. Both go on until you press Ctrl+C.
 +//! gfx: the mathematics of drawing and motion. Step 23: colours, as three numbers.
 +//! `zig build run` prints some colours and a mix; `zig build run -- move` goes through all of the colours, one slice of the
 +//! cube after another, until you press Ctrl+C.
@@ -99,8 +99,10 @@ diff --git src/main.zig src/main.zig
      var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
      const out = &stdout.interface;
      defer out.flush() catch {};
-@@ -22,91 +15,74 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
      if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "bounce")) return drop(init.io, out);
  
 -    var pictures: [3]Canvas = @splat(.{});
 -
@@ -161,6 +163,32 @@ diff --git src/main.zig src/main.zig
  }
  
 -const ground = -4;
+-
+-/// Three balls fall at the same time and keep different parts of their speed. After 6 seconds they're dropped again, until
+-/// you press Ctrl+C.
+-fn drop(io: std.Io, out: *std.Io.Writer) !void {
+-    const keeps = [_]f32{ 0.85, 0.7, 0.5 };
+-    while (true) {
+-        var balls: [keeps.len]Body = undefined;
+-        for (&balls, 0..) |*ball, i| {
+-            ball.* = .{ .at = .{ .x = @as(f32, @floatFromInt(i)) * 4 - 4, .y = 5 }, .speed = .{ .x = 0, .y = 0 } };
+-        }
+-        var clock: Clock = .{};
+-        for (0..6 * 30) |_| {
+-            for (0..clock.steps(0.033)) |_| {
+-                for (&balls, keeps) |*ball, keep| _ = bounce.fall(ball, 12, ground, keep);
+-            }
+-            var canvas: Canvas = .{};
+-            canvas.cells[Canvas.height - 1] = @splat('=');
+-            for (balls) |ball| canvas.plot(ball.at, 'o');
+-            try canvas.write(out);
+-            try out.print("{d:>5}{d:>8}{d:>8}\n", .{ keeps[0], keeps[1], keeps[2] });
+-            try out.flush();
+-            try io.sleep(.fromMilliseconds(33), .awake);
+-            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height + 1});
+-        }
+-    }
+-}
 -
 -/// A hunter chases a bouncing ball. When it has it, or the ball lies still, there's a new ball. Until you press Ctrl+C.
 +/// A slice of the cube of all colours: red grows to the right, green grows upwards, and the blue is the same everywhere.
