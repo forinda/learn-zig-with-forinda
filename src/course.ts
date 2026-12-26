@@ -267,6 +267,7 @@ export const maths: Project[] = [
       'I can scale, turn, mirror and slant a drawing with one matrix, in the right order',
       'I can put moves, turns, scaling and a camera into one matrix, and undo them',
       'I can build a drawing from parts that hang on each other, and work out where each one is',
+      'I can turn things in space without locking up, and go smoothly from one position to another',
     ],
   },
 ]
