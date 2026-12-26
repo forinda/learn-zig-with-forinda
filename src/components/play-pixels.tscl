@@ -1,0 +1,93 @@
+{{-- A digit as a picture and as numbers, with a magnifier that moves over it (the Pictures of digits page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { digit, shades } from '~/digits.ts'
+  const draw = chance(22)
+  const all = Array.from({ length: 10 }, (_, which) => digit(which, draw))
+  let which = state(5)
+  let row = state(8)
+  let column = state(9)
+  const pixels = () => all[which]!
+  // Bytes, as in the file.
+  const seen = () =>
+    Array.from({ length: 28 }, (_, i) => Math.round(255 * pixels()[(row + Math.floor(i / 7)) * 28 + column + (i % 7)]!))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    column++
+    if (column > 21) {
+      column = 0
+      row += 4
+    }
+    if (row > 24) {
+      row = 0
+      which = (which + 1) % 10
+    }
+    timer = setTimeout(tick, 130)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ;[row, column] = [12, 10]
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 28 45"
+    role="img"
+    aria-label="A digit made of 28 by 28 squares, and below it the numbers of the part under the magnifier"
+  >
+    <path class="grid" [d]="grid(0, 0, 28, 28)" />
+    @for (path of shades(pixels(), 28); track $index; let i = $index) {
+      <path class="dot" [d]="path" [opacity]="(i + 1) / 8" />
+    }
+    <rect class="path" [x]="column" [y]="row" width="7" height="4" />
+    @for (v of seen(); track $index; let i = $index) {
+      <rect class="dot" [x]="4 * (i % 7)" [y]="29 + 4 * Math.floor(i / 7)" width="4" height="4" [opacity]="v / 510" />
+      <text font-size="1.7" text-anchor="middle" [x]="4 * (i % 7) + 2" [y]="31.6 + 4 * Math.floor(i / 7)">{{ v }}</text>
+    }
+    <path class="grid" [d]="grid(0, 29, 28, 16, 4)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Digit
+      <input type="range" min="0" max="9" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which }}</output></label
+    >
+    <label
+      >Row
+      <input type="range" min="0" max="24" step="1" [value]="row" (input)="row = Number($event.target.value)" />
+      <output>{{ row }}</output></label
+    >
+    <label
+      >Column
+      <input type="range" min="0" max="21" step="1" [value]="column" (input)="column = Number($event.target.value)" />
+      <output>{{ column }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">top left: number {{ row * 28 + column }} of 784, a {{ seen()[0] }}</p>
+  <figcaption>
+    Above, a square is a pixel. Below are the numbers of the 28 pixels in the orange box: 0 is empty, 255 is full ink.
+    Where do you find numbers in between?
+  </figcaption>
+</figure>

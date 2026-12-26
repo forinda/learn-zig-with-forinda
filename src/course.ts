@@ -421,6 +421,14 @@ export const ai: Project[] = [
       'I can train a network with dozens of layers, and show where its slopes vanish without residual connections',
     ],
   },
+  {
+    slug: 'images',
+    code: 'ai',
+    title: 'Images',
+    summary: 'Networks that see: pictures as numbers.',
+    buildsOn: ['basics', 'structure', 'file-io'],
+    competencies: ['I can read a file of pictures by its description, and say what a network gets to see of them'],
+  },
 ]
 
 /** The sections whose units have steps in code/projects. */
