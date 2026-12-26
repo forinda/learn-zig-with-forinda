@@ -435,6 +435,14 @@ export const ai: Project[] = [
       'I can find out what a network gets wrong and where it looks, and let it name what is in a picture of my own',
     ],
   },
+  {
+    slug: 'words',
+    code: 'ai',
+    title: 'Words',
+    summary: 'How text becomes numbers: pieces that a program finds by itself.',
+    buildsOn: ['basics', 'structure', 'memory'],
+    competencies: ['I can build a tokenizer that learns its pieces from a text, and gets every text back byte for byte'],
+  },
 ]
 
 /** The sections whose units have steps in code/projects. */
