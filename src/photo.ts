@@ -1,0 +1,94 @@
+/** Photos for the image processing figures: made with sums, changed with sums, and shown as an image. */
+
+/** Three numbers from 0 to 255 for each pixel, row after row. */
+export type Photo = { width: number; height: number; data: number[] }
+export type Rgb = readonly [number, number, number]
+
+/** How much light a number stands for, from 0 to 1, and back (as in gfx's light.zig). */
+export const amount = (n: number) => (n <= 10.31475 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4)
+export const numberFor = (some: number) => {
+  const light = Math.min(Math.max(some, 0), 1)
+  return Math.round(255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055))
+}
+/** How bright a colour looks, as light from 0 to 1. */
+export const brightness = ([r, g, b]: Rgb) => 0.2126 * amount(r) + 0.7152 * amount(g) + 0.0722 * amount(b)
+
+export const at = (photo: Photo, x: number, y: number): Rgb => {
+  const i = 3 * (y * photo.width + x)
+  return [photo.data[i]!, photo.data[i + 1]!, photo.data[i + 2]!]
+}
+
+export function make(width: number, height: number, colorAt: (x: number, y: number) => Rgb): Photo {
+  const data: number[] = []
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.push(...colorAt(x, y))
+  return { width, height, data }
+}
+
+/** Numbers that look like chance, from 0 to 1, and are the same each time. */
+export function chance(seed: number) {
+  let n = seed
+  return () => {
+    n = (n * 1103515245 + 12345) % 2147483648
+    return n / 2147483648
+  }
+}
+
+const gold: Rgb = [226, 180, 84]
+const copper: Rgb = [205, 125, 85]
+const silver: Rgb = [208, 211, 216]
+const table: Rgb = [70, 88, 82]
+
+/** The coins of gfx's coins.zig, for a photo of 80 x 60: middle, radius and colour. */
+export const coins = [
+  [14, 14, 8, gold],
+  [38, 11, 6, copper],
+  [61, 15, 9, silver],
+  [27, 30, 7, silver],
+  [50, 34, 8, gold],
+  [71, 40, 6, copper],
+  [12, 47, 9, gold],
+  [68, 54, 5, silver],
+  [34, 49, 6, copper],
+  [44.6, 51, 5, silver],
+] as const
+
+/** Coins on a table, with a lamp on the left and the noise of a cheap camera. */
+export function coinPhoto(width = 40, height = 30, noise = 0.12): Photo {
+  const random = chance(38)
+  return make(width, height, (i, j) => {
+    const x = ((i + 0.5) * 80) / width
+    const y = ((j + 0.5) * 60) / height
+    let color = table
+    let shine = 1
+    for (const [cx, cy, radius, metal] of coins) {
+      const from = Math.hypot(x - cx, y - cy)
+      if (from > radius) continue
+      color = metal
+      shine = Math.min((from > radius - 1.2 ? 0.75 : 1) * (1 - (0.18 * (x - cx + (y - cy))) / radius), 1)
+      break
+    }
+    const part = shine * (1 - (0.6 * x) / 80) * (1 + noise * (2 * random() - 1))
+    return [numberFor(amount(color[0]) * part), numberFor(amount(color[1]) * part), numberFor(amount(color[2]) * part)]
+  })
+}
+
+/** The photo as an address for an `<img class="pixels">`: a BMP file, which needs nothing but a few numbers in front of the pixels. */
+export function address({ width, height, data }: Photo) {
+  const row = Math.ceil((3 * width) / 4) * 4
+  const bytes = new Uint8Array(54 + row * height)
+  const view = new DataView(bytes.buffer)
+  bytes.set([0x42, 0x4d])
+  view.setUint32(2, bytes.length, true)
+  view.setUint32(10, 54, true)
+  view.setUint32(14, 40, true)
+  view.setInt32(18, width, true)
+  view.setInt32(22, -height, true) // from the top down
+  view.setUint16(26, 1, true)
+  view.setUint16(28, 24, true)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      for (let k = 0; k < 3; k++) bytes[54 + y * row + 3 * x + 2 - k] = data[3 * (y * width + x) + k]!
+  let text = ''
+  for (const byte of bytes) text += String.fromCharCode(byte)
+  return `data:image/bmp;base64,${btoa(text)}`
+}

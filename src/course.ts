@@ -327,6 +327,16 @@ export const maths: Project[] = [
       'I can save my drawings in a format of my own, read them back without trusting the file, and use them in a game',
     ],
   },
+  {
+    slug: 'image-processing',
+    code: 'gfx',
+    title: 'Image processing',
+    summary: 'Take a photo and get something out of it: grey, brightness, sizes, blur, edges and few colours, until your program counts the coins on a table.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can read a photo from a file, cut, flip and turn it, and make it grey the way eyes see it',
+    ],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */
