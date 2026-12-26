@@ -3,15 +3,20 @@
 
 <script lang="ts">
   import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
   const STEP = 1 / 64
   let speed = state(4)
   let agility = state(1.5)
   let x = state(1)
   let y = state(3)
   const radius = () => speed / agility
+  // How many steps of 1/64 second have passed.
+  let time = state(0)
+  let running = state(false)
+  /** Where the hunter is and looks at each step, until it's there or 12 seconds are over. */
   const hunt = () => {
     let [hx, hy, looks] = [0, 0, 0]
-    const path = ['0,0']
+    const places = [{ x: hx, y: hy, looks }]
     for (let i = 1; i <= 12 / STEP; i++) {
       const wanted = Math.atan2(y - hy, x - hx) - looks
       const short = wanted - 2 * Math.PI * Math.round(wanted / (2 * Math.PI))
@@ -19,12 +24,47 @@
       looks += Math.max(-most, Math.min(most, short))
       hx += Math.cos(looks) * speed * STEP
       hy += Math.sin(looks) * speed * STEP
-      path.push(hx.toFixed(2) + ',' + (-hy).toFixed(2))
-      if (Math.hypot(x - hx, y - hy) < 0.3)
-        return { path: path.join(' '), says: `caught after ${(i * STEP).toFixed(1)} s` }
+      places.push({ x: hx, y: hy, looks })
+      if (Math.hypot(x - hx, y - hy) < 0.3) return { places, says: `caught after ${(i * STEP).toFixed(1)} s` }
     }
-    return { path: path.join(' '), says: 'not caught in 12 s' }
+    return { places, says: 'not caught in 12 s' }
   }
+  const line = () =>
+    hunt()
+      .places.map((p) => p.x.toFixed(2) + ',' + (-p.y).toFixed(2))
+      .join(' ')
+  // The path gets shorter when a slider moves, so the hunter may already be at its end.
+  const hunter = () => {
+    const { places } = hunt()
+    const { x, y, looks } = places[Math.min(time, places.length - 1)] ?? { x: 0, y: 0, looks: 0 }
+    return `translate(${x.toFixed(3)} ${(-y).toFixed(3)}) rotate(${((-looks * 180) / Math.PI).toFixed(1)})`
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // At the end it rests for a moment, and then the hunt starts again.
+    const end = hunt().places.length - 1
+    time = time >= end ? 0 : Math.min(end, time + 2)
+    timer = setTimeout(tick, time >= end ? 700 : 31)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      time = hunt().places.length - 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 31)
+  }
+  onDispose(stop)
 </script>
 
 <figure class="play">
@@ -36,9 +76,9 @@
     <path class="grid" [d]="grid(-7, -6.5, 14, 13)" />
     <circle class="ring" cx="0" [cy]="-radius()" [r]="radius()" />
     <circle class="ring" cx="0" [cy]="radius()" [r]="radius()" />
-    <polyline class="path" [points]="hunt().path" />
+    <polyline class="path" [points]="line()" />
     <path class="goal" [d]="'M' + (x - 0.25) + ' ' + (-y - 0.25) + 'l0.5 0.5m0 -0.5l-0.5 0.5'" />
-    <circle class="rider" r="0.18" cx="0" cy="0" />
+    <path class="rider" d="M0.5 0L-0.3 0.3V-0.3Z" [transform]="hunter()" />
   </svg>
   <div class="play-controls">
     <label
@@ -68,10 +108,11 @@
       <input type="range" min="-6" max="6" step="0.5" [value]="y" (input)="y = Number($event.target.value)" />
       <output>{{ y }}</output></label
     >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
   </div>
   <p class="play-numbers">tightest circle: {{ radius().toFixed(2) }}, {{ hunt().says }}</p>
   <figcaption>
-    The hunter starts at the dot, looking to the right, and wants to get to the cross. The turning is in radians. Put
-    the cross into one of the pale circles, and then outside.
+    The hunter starts in the middle, looking to the right, and wants to get to the cross. Press Run to let it go. The
+    turning is in radians. Put the cross into one of the pale circles, and then outside.
   </figcaption>
 </figure>
