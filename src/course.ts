@@ -44,7 +44,8 @@ export const parts: Part[] = [
   {
     slug: 'memory',
     title: 'Memory',
-    summary: 'Talking to the terminal, the stack and the heap, allocators, defer and errdefer, lists and maps: a game that listens, with a field that grows.',
+    summary:
+      'Talking to the terminal, the stack and the heap, allocators, defer and errdefer, lists and maps: a game that listens, with a field that grows.',
     art: '/art/agama-memory.svg',
     competencies: [
       'I can read what the player types and write to stdout and stderr',
@@ -56,7 +57,8 @@ export const parts: Part[] = [
   {
     slug: 'data-structures',
     title: 'Data structures and algorithms',
-    summary: 'Ring buffers, queues, sorting, searching, prefix sums, bit sets, text search, edit distance, tries, graphs and topological sort, each where the race needs it.',
+    summary:
+      'Ring buffers, queues, sorting, searching, prefix sums, bit sets, text search, edit distance, tries, graphs and topological sort, each where the race needs it.',
     art: '/art/agama-data.svg',
     competencies: [
       'I can pick the right data structure for a job and say why',
@@ -68,7 +70,8 @@ export const parts: Part[] = [
   {
     slug: 'terminal-game',
     title: 'A terminal game',
-    summary: 'Files and pointers, escape codes, keys as they are pressed and a fixed-timestep loop: the race becomes playable.',
+    summary:
+      'Files and pointers, escape codes, keys as they are pressed and a fixed-timestep loop: the race becomes playable.',
     art: '/art/agama-game.svg',
     competencies: [
       'I can split a program into files and pass pointers between them',
@@ -80,7 +83,8 @@ export const parts: Part[] = [
   {
     slug: 'chance-and-computer-riders',
     title: 'Chance and computer riders',
-    summary: 'Seeded randomness and computer riders that choose for themselves, kept small: a race that differs each time, and can be replayed.',
+    summary:
+      'Seeded randomness and computer riders that choose for themselves, kept small: a race that differs each time, and can be replayed.',
     art: '/art/agama-chance.svg',
     competencies: [
       'I can use seeded randomness and still test my program',
@@ -91,10 +95,7 @@ export const parts: Part[] = [
     slug: 'file-io',
     title: 'File I/O',
     summary: 'Files, readers and writers, JSON, versions and migrations, safe writes: a career that persists.',
-    competencies: [
-      'I can read and write files safely',
-      'I can save data in a file format of my own, text or binary',
-    ],
+    competencies: ['I can read and write files safely', 'I can save data in a file format of my own, text or binary'],
   },
   {
     slug: 'build-system',
@@ -109,15 +110,13 @@ export const parts: Part[] = [
     slug: 'c-libraries',
     title: 'C libraries',
     summary: 'Call C from Zig, link and compile C code, and wrap a C API: results and records in SQLite.',
-    competencies: [
-      'I can call a C library from Zig',
-      'I can compile C code with build.zig and wrap its API safely',
-    ],
+    competencies: ['I can call a C library from Zig', 'I can compile C code with build.zig and wrap its API safely'],
   },
   {
     slug: 'networking',
     title: 'Networking',
-    summary: 'TCP connections, many clients at once with std.Io, HTTP by hand and with std.http, and WebSocket frames bit by bit.',
+    summary:
+      'TCP connections, many clients at once with std.Io, HTTP by hand and with std.http, and WebSocket frames bit by bit.',
     competencies: [
       'I can explain how a message crosses a network: layers, addresses, subnets and ports',
       'I can serve many clients at once over TCP',
@@ -138,10 +137,7 @@ export const parts: Part[] = [
     slug: 'shipping',
     title: 'Shipping',
     summary: 'Profiling, making it faster where it matters, release builds for every system, and handing it over.',
-    competencies: [
-      'I can measure a program and speed it up where it matters',
-      'I can ship a program for every system',
-    ],
+    competencies: ['I can measure a program and speed it up where it matters', 'I can ship a program for every system'],
   },
 ]
 
@@ -154,19 +150,18 @@ export const projects: Project[] = [
     slug: 'kv-database',
     code: 'kv',
     title: 'A key-value database',
-    summary: 'An append-only log, an index, crash recovery and compaction: what goes on inside a database, small enough to read.',
+    summary:
+      'An append-only log, an index, crash recovery and compaction: what goes on inside a database, small enough to read.',
     art: '/art/agama-kv.svg',
     buildsOn: ['file-io', 'memory', 'data-structures', 'build-system'],
-    competencies: [
-      'I can store data so it survives a crash',
-      'I can design a storage engine and its API',
-    ],
+    competencies: ['I can store data so it survives a crash', 'I can design a storage engine and its API'],
   },
   {
     slug: 'redis-server',
     code: 'redis',
     title: 'A Redis-compatible server',
-    summary: 'The protocol redis-cli speaks, commands, expiring keys, data kept in your own database, and pipelining: a server real clients use.',
+    summary:
+      'The protocol redis-cli speaks, commands, expiring keys, data kept in your own database, and pipelining: a server real clients use.',
     art: '/art/agama-redis.svg',
     buildsOn: ['networking', 'socket-io', 'memory'],
     competencies: [
@@ -178,7 +173,8 @@ export const projects: Project[] = [
     slug: 'interpreter',
     code: 'ride',
     title: 'An interpreter',
-    summary: 'A small language that looks like Python, for writing computer riders\' tactics: a lexer, a parser, a checker, a tree-walker and a bytecode machine, then scripts racing in Tour.',
+    summary:
+      "A small language that looks like Python, for writing computer riders' tactics: a lexer, a parser, a checker, a tree-walker and a bytecode machine, then scripts racing in Tour.",
     art: '/art/agama-ride.svg',
     buildsOn: ['file-io', 'structure', 'data-structures', 'chance-and-computer-riders'],
     competencies: [
@@ -190,19 +186,21 @@ export const projects: Project[] = [
     slug: 'version-control',
     code: 'zit',
     title: 'Version control',
-    summary: 'zit keeps history the way git does: objects named by their hashes, trees, commits, branches, diffs and packfiles, in a .git folder git itself reads.',
+    summary:
+      'zit keeps history the way git does: objects named by their hashes, trees, commits, branches, diffs and packfiles, in a .git folder git itself reads.',
     art: '/art/agama-zit.svg',
     buildsOn: ['file-io', 'data-structures', 'memory'],
     competencies: [
       'I can store data so that its name proves its contents',
-      'I can read and write a real tool\'s file formats',
+      "I can read and write a real tool's file formats",
     ],
   },
   {
     slug: 'emulator-and-kernel',
     code: 'rv',
     title: 'An emulator and a kernel',
-    summary: 'A RISC-V computer in Zig, then a kernel for it written in Zig: instructions, memory-mapped devices, traps, a timer and processes taking turns, checked on QEMU too.',
+    summary:
+      'A RISC-V computer in Zig, then a kernel for it written in Zig: instructions, memory-mapped devices, traps, a timer and processes taking turns, checked on QEMU too.',
     art: '/art/agama-rv.svg',
     buildsOn: ['structure', 'file-io', 'build-system', 'socket-io'],
     competencies: [
@@ -214,7 +212,8 @@ export const projects: Project[] = [
     slug: 'neural-network',
     code: 'neuro',
     title: 'A neural network',
-    summary: 'The mathematics of learning from multiplication up, NumPy\'s arrays and pandas\' tables written in Zig, and a network that tags parts of speech and writes sentences.',
+    summary:
+      "The mathematics of learning from multiplication up, NumPy's arrays and pandas' tables written in Zig, and a network that tags parts of speech and writes sentences.",
     art: '/art/agama-neuro.svg',
     buildsOn: ['basics', 'structure', 'memory', 'chance-and-computer-riders'],
     competencies: [
@@ -232,7 +231,8 @@ export const maths: Project[] = [
     slug: 'angles',
     code: 'gfx',
     title: 'Angles',
-    summary: 'Distance, radians, sine and cosine, which way something is, waves, and turning: from a triangle on paper to a ship that spins in your terminal.',
+    summary:
+      'Distance, radians, sine and cosine, which way something is, waves, and turning: from a triangle on paper to a ship that spins in your terminal.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can measure distances and angles, and turn one into the other',
@@ -246,7 +246,8 @@ export const maths: Project[] = [
     slug: 'vectors',
     code: 'gfx',
     title: 'Vectors',
-    summary: 'Arrows that say how far and which way: the way to a target, adding speeds and pushes, moving equally fast in every direction, telling front from behind and left from right, the first solid shapes in 3D, and what hits what.',
+    summary:
+      'Arrows that say how far and which way: the way to a target, adding speeds and pushes, moving equally fast in every direction, telling front from behind and left from right, the first solid shapes in 3D, and what hits what.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can move things by adding and stretching arrows',
@@ -289,7 +290,8 @@ export const maths: Project[] = [
     slug: 'colour',
     code: 'gfx',
     title: 'Colour',
-    summary: 'What a colour is to a computer: three lights, three numbers, a point in a cube, how much light the numbers really give, palettes that go together, and glass, fog and nightfall.',
+    summary:
+      'What a colour is to a computer: three lights, three numbers, a point in a cube, how much light the numbers really give, palettes that go together, and glass, fog and nightfall.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can read, write and mix colours as three numbers, and show them in a terminal',
@@ -302,7 +304,8 @@ export const maths: Project[] = [
     slug: 'drawing',
     code: 'gfx',
     title: 'Drawing',
-    summary: 'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, filled triangles, a road in perspective, things in front of each other, and light and shade, up to a road over hills at sunset.',
+    summary:
+      'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, filled triangles, a road in perspective, things in front of each other, and light and shade, up to a road over hills at sunset.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can draw straight lines on pixels with whole numbers, and save a picture that other programs can open',
@@ -316,7 +319,8 @@ export const maths: Project[] = [
     slug: 'pixel-art',
     code: 'gfx',
     title: 'Pixel art',
-    summary: 'A small editor for pixel art in your terminal, built step by step: sprites written as text, small square pixels, and a rider to start with.',
+    summary:
+      'A small editor for pixel art in your terminal, built step by step: sprites written as text, small square pixels, and a rider to start with.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can write small pictures as text, stamp them over a background, and show two pixels in each character of a terminal',
@@ -331,7 +335,8 @@ export const maths: Project[] = [
     slug: 'image-processing',
     code: 'gfx',
     title: 'Image processing',
-    summary: 'Take a photo and get something out of it: grey, brightness, sizes, blur, edges and few colours, until your program counts the coins on a table.',
+    summary:
+      'Take a photo and get something out of it: grey, brightness, sizes, blur, edges and few colours, until your program counts the coins on a table.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can read a photo from a file, cut, flip and turn it, and make it grey the way eyes see it',
@@ -347,7 +352,8 @@ export const maths: Project[] = [
     slug: 'terminal',
     code: 'gfx',
     title: 'Terminal',
-    summary: 'Letters, dots, colours, progress bars and charts that move, and at the end an app in the terminal that you really use.',
+    summary:
+      'Letters, dots, colours, progress bars and charts that move, and at the end an app in the terminal that you really use.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       "I can draw a photo and a turning shape with letters, bright where there's light",
@@ -368,7 +374,8 @@ export const ai: Project[] = [
     slug: 'maths-for-ai',
     code: 'ai',
     title: 'Maths for AI',
-    summary: 'Read a formula, turn it into code, and check it: functions and their graphs, what e and the logarithm are for, how steep a curve is at a point, what a matrix does to a space, the way downhill with many numbers at once, and the area under a curve.',
+    summary:
+      'Read a formula, turn it into code, and check it: functions and their graphs, what e and the logarithm are for, how steep a curve is at a point, what a matrix does to a space, the way downhill with many numbers at once, and the area under a curve.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       "I can read a function's graph, turn a formula into code, and undo a power with a logarithm",
@@ -384,7 +391,8 @@ export const ai: Project[] = [
     slug: 'statistics',
     code: 'ai',
     title: 'Statistics',
-    summary: 'Numbers by chance, and what you can learn from them: why averages settle down, how fast, what evidence does to a belief, which numbers fit the data best, and how sure you can be of a result.',
+    summary:
+      'Numbers by chance, and what you can learn from them: why averages settle down, how fast, what evidence does to a belief, which numbers fit the data best, and how sure you can be of a result.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can draw numbers by chance, and say how far their average is from the truth',
@@ -397,7 +405,8 @@ export const ai: Project[] = [
     slug: 'learning-from-data',
     code: 'ai',
     title: 'Learning from data',
-    summary: 'Simple models that learn from tables: a line through data, exactly or step by step, a border between yes and no, fair results on rows the model has never seen, what to do when a model learns the noise, trees that vote, and honest numbers when one answer is rare.',
+    summary:
+      'Simple models that learn from tables: a line through data, exactly or step by step, a border between yes and no, fair results on rows the model has never seen, what to do when a model learns the noise, trees that vote, and honest numbers when one answer is rare.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can fit a line or a plane to data, exactly and by walking downhill, and say why inputs get scaled',
@@ -412,7 +421,8 @@ export const ai: Project[] = [
     slug: 'deeper-networks',
     code: 'ai',
     title: 'Deeper networks',
-    summary: 'What it takes to train a network of any depth: a graph that finds all slopes by itself, steps that suit each weight, layers that stay in range, and a road past each of them.',
+    summary:
+      'What it takes to train a network of any depth: a graph that finds all slopes by itself, steps that suit each weight, layers that stay in range, and a road past each of them.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can build a graph that finds the slopes of any calculation, and check them against measured ones',
@@ -425,7 +435,8 @@ export const ai: Project[] = [
     slug: 'images',
     code: 'ai',
     title: 'Images',
-    summary: 'Networks that see: pictures as numbers, a plain network that reads digits, filters that find the same thing everywhere, a deeper network for colour photos, and a look at its mistakes.',
+    summary:
+      'Networks that see: pictures as numbers, a plain network that reads digits, filters that find the same thing everywhere, a deeper network for colour photos, and a look at its mistakes.',
     buildsOn: ['basics', 'structure', 'file-io'],
     competencies: [
       'I can read a file of pictures by its description, and say what a network gets to see of them',
@@ -439,12 +450,23 @@ export const ai: Project[] = [
     slug: 'words',
     code: 'ai',
     title: 'Words',
-    summary: 'How text becomes numbers: pieces that a program finds by itself, and a network that reads them one by one and remembers, and why it still forgets.',
+    summary:
+      'How text becomes numbers: pieces that a program finds by itself, and a network that reads them one by one and remembers, and why it still forgets.',
     buildsOn: ['basics', 'structure', 'memory'],
     competencies: [
       'I can build a tokenizer that learns its pieces from a text, and gets every text back byte for byte',
       'I can build a network that reads a text of any length into a memory, and send slopes back through time',
       'I can explain why slopes fade or explode through time, measure how far back a network remembers, and clip its slopes',
+    ],
+  },
+  {
+    slug: 'attention',
+    code: 'ai',
+    title: 'Attention',
+    summary: 'How every word looks back at the words that matter to it.',
+    buildsOn: ['basics', 'structure', 'memory'],
+    competencies: [
+      'I can build an attention head, explain its questions, labels and values, and keep every word from looking ahead',
     ],
   },
 ]
@@ -457,4 +479,5 @@ export const units: Part[] = [...parts, ...projects, ...maths, ...ai]
 
 /** The section whose pages teach a unit (src/pages/<section>/<slug>/). */
 export const sectionOf = (slug: string | undefined): 'guide' | keyof typeof beside =>
-  (Object.keys(beside) as (keyof typeof beside)[]).find((key) => beside[key].some((unit) => unit.slug === slug)) ?? 'guide'
+  (Object.keys(beside) as (keyof typeof beside)[]).find((key) => beside[key].some((unit) => unit.slug === slug)) ??
+  'guide'
