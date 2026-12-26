@@ -1,0 +1,47 @@
+{{-- Which way: an arrow to a point you move, its angle from atan2, and the wrong answer atan gives on the left half
+     (the Which way page). Styled in docs.css. --}}
+
+<script lang="ts">
+  let across = state(-3)
+  let up = state(2)
+  const a = () => Math.atan2(up, across)
+  const degrees = (r: number) => ((r * 180) / Math.PI).toFixed(1)
+  const slopeAngle = () => Math.atan(up / across)
+  // The arrow atan points along, as long as the real one.
+  const wrong = () => {
+    const long = Math.hypot(across, up)
+    return 'M0 0L' + long * Math.cos(slopeAngle()) + ' ' + -long * Math.sin(slopeAngle())
+  }
+  const arc = () => 'M0.8 0A0.8 0.8 0 0 ' + (up < 0 ? 1 : 0) + ' ' + 0.8 * Math.cos(a()) + ' ' + -0.8 * Math.sin(a())
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-5.2 -3.4 10.4 6.8"
+    role="img"
+    aria-label="An arrow from the middle to a point, the angle it makes with straight right, and the arrow that atan gives"
+  >
+    <path class="ring" d="M-5 0H5M0 -3.2V3.2" />
+    @if (across !== 0) {
+      <path class="goal" [d]="wrong()" />
+    }
+    <path class="path" [d]="arc()" />
+    <path class="path" [d]="'M0 0L' + across + ' ' + -up" />
+    <circle class="rider" r="0.13" [cx]="across" [cy]="-up" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Across
+      <input type="range" min="-4" max="4" step="1" [value]="across" (input)="across = Number($event.target.value)" />
+      <output>{{ across }}</output></label
+    >
+    <label
+      >Up <input type="range" min="-3" max="3" step="1" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+  </div>
+  <p class="play-numbers">atan2 {{ degrees(a()) }}°, atan @if (across === 0) {has no slope to work with} @else {{{ degrees(slopeAngle()) }}°}</p>
+  <figcaption>
+    Orange is the way to the point, from atan2. Blue is where atan points. Move the point into each quarter.
+  </figcaption>
+</figure>
