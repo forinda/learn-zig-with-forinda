@@ -1,0 +1,109 @@
+{{-- How the loss falls in four trainings, right and wrong ones, and where the floor is (the A tiny GPT page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  // The losses that ai's step 34 measured, every five batches.
+  const runs = [
+    {
+      name: 'the grammar',
+      floor: 1.414,
+      loss: '3.18,2.93,2.69,2.44,2.18,1.96,1.77,1.62,1.56,1.52,1.52,1.48,1.52,1.46,1.49,1.46,1.46,1.45,1.47,1.45,1.45,1.43,1.46,1.43,1.44,1.43,1.46,1.45,1.44,1.44,1.41,1.45,1.42,1.43,1.42,1.44,1.42,1.43,1.43,1.43,1.42,1.43,1.42,1.41,1.43,1.44,1.45,1.44,1.42,1.44,1.42,1.43,1.44,1.42,1.42,1.43,1.42,1.41,1.43,1.42,1.43',
+    },
+    {
+      name: 'four sentences by heart',
+      floor: 0.199,
+      loss: '3.18,2.58,1.97,1.44,0.99,0.65,0.44,0.32,0.27,0.24,0.23,0.22,0.22,0.21,0.21,0.21,0.21,0.21,0.21,0.21,0.21,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20,0.20',
+    },
+    {
+      name: 'a network that peeks',
+      floor: 1.414,
+      loss: '3.18,2.76,2.13,1.53,1.04,0.64,0.40,0.22,0.13,0.08,0.05,0.04,0.03,0.02,0.02,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00',
+    },
+    {
+      name: 'steps that are too large',
+      floor: 1.414,
+      loss: '3.18,4.02,4.03,3.28,3.13,2.76,2.68,2.61,2.49,2.41,2.57,2.54,2.55,2.49,2.45,2.72,2.68,2.63,2.53,2.53,2.47,2.32,2.32,2.47,2.45,2.68,2.70,2.64,2.67,2.70,2.65,2.66,2.60,2.70,2.62,2.60,2.58,2.56,2.52,2.69,2.77,2.69,2.74,2.67,2.69,2.71,2.72,2.74,2.78,2.72,2.69,2.65,2.66,2.61,2.61,2.58,2.57,2.59,2.62,2.50,2.46',
+    },
+  ]
+  let which = state(1)
+  let batch = state(300)
+  const run1 = () => runs[which - 1]!
+  const losses = derived(() => runs[which - 1]!.loss.split(',').map(Number))
+  const x = (i: number) => 6 + 0.93 * i
+  const y = (loss: number) => 34 - 8 * loss
+  const curve = () =>
+    losses
+      .slice(0, batch / 5 + 1)
+      .map((loss, i) => `${i ? 'L' : 'M'}${x(i).toFixed(2)} ${y(loss).toFixed(2)}`)
+      .join('')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (batch < 300) batch += 5
+    else {
+      batch = 0
+      which = (which % 4) + 1
+    }
+    timer = setTimeout(tick, batch === 300 ? 1800 : 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      batch = 300
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 37"
+    role="img"
+    aria-label="A curve for the loss, and a line for the lowest loss that is possible"
+  >
+    <path
+      class="grid"
+      d="M6 2h55.8M6 10h55.8M6 18h55.8M6 26h55.8M6 34h55.8M6 2v32M15.3 2v32M24.6 2v32M33.9 2v32M43.2 2v32M52.5 2v32M61.8 2v32"
+    />
+    @for (loss of [0, 1, 2, 3, 4]; track loss) {
+      <text font-size="2.4" text-anchor="end" x="4.8" [y]="y(loss) + 0.8">{{ loss }}</text>
+    }
+    <path class="goal" [d]="`M6 ${y(run1().floor)}h55.8`" />
+    <path class="path" [d]="curve()" />
+    <circle class="rider" [cx]="x(batch / 5)" [cy]="y(losses[batch / 5]!)" r="0.9" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Training
+      <input type="range" min="1" max="4" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which }}</output></label
+    >
+    <label
+      >Batches
+      <input type="range" min="0" max="300" step="5" [value]="batch" (input)="batch = Number($event.target.value)" />
+      <output>{{ batch }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ run1().name }}: loss {{ losses[batch / 5]!.toFixed(2) }}, at best {{ run1().floor.toFixed(2) }}
+  </p>
+  <figcaption>
+    Orange is the measured loss, and the blue line is the lowest one possible. A square is 1 high and 50 batches wide.
+    In which training does the loss fall below the line, and why is that bad news?
+  </figcaption>
+</figure>
