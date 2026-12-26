@@ -1,0 +1,122 @@
+{{-- A filter of nine weights that slides over a digit, and what it finds (the Convolutions page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { digit, shades } from '~/digits.ts'
+  import { slide } from '~/filters.ts'
+  const kinds = [
+    { name: 'left edge', weights: [-1, 0, 1, -1, 0, 1, -1, 0, 1] },
+    { name: 'right edge', weights: [1, 0, -1, 1, 0, -1, 1, 0, -1] },
+    { name: 'upper edge', weights: [-1, -1, -1, 0, 0, 0, 1, 1, 1] },
+    { name: 'lower edge', weights: [1, 1, 1, 0, 0, 0, -1, -1, -1] },
+    { name: 'slanted line', weights: [-1, -1, 2, -1, 2, -1, 2, -1, -1] },
+  ]
+  const draw = chance(24)
+  const all = Array.from({ length: 10 }, (_, which) => digit(which, draw))
+  let which = state(4)
+  let kind = state(0)
+  let place = state(12 * 26 + 9)
+  const [row, column] = [() => Math.floor(place / 26), () => place % 26]
+  const found = derived(() => slide(all[which]!, 28, kinds[kind]!.weights))
+  const sofar = derived(() =>
+    shades(
+      found.map((v, i) => (i <= place ? Math.min(1, v / 3) : 0)),
+      26,
+    ),
+  )
+  const under = () =>
+    kinds[kind]!.weights.map((_, k) => all[which]![(row() + Math.floor(k / 3)) * 28 + column() + (k % 3)]!)
+  const sum = () => under().reduce((s, v, k) => s + v * kinds[kind]!.weights[k]!, 0) + 0
+  const patches = () => [
+    under().map((v) => v.toFixed(1)),
+    kinds[kind]!.weights.map(String),
+    under().map((v, k) => (v * kinds[kind]!.weights[k]! + 0).toFixed(1)),
+  ]
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (place >= 675) {
+      kind = (kind + 1) % kinds.length
+      if (kind === 0) which = (which + 1) % 10
+      place = 0
+    } else place = Math.min(675, place + 5)
+    timer = setTimeout(tick, place >= 675 ? 1500 : 45)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      place = 675
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 58 45"
+    role="img"
+    aria-label="A digit with a small box, what the filter found so far, and the nine numbers under the box, the nine weights and their products"
+  >
+    <path class="grid" [d]="grid(0, 0, 28, 28) + grid(31, 1, 26, 26)" />
+    @for (shade of shades(all[which]!, 28); track $index; let i = $index) {
+      <path class="dot" [d]="shade" [opacity]="(i + 1) / 8" />
+    }
+    <rect class="path" [x]="column()" [y]="row()" width="3" height="3" />
+    <g transform="translate(31 1)">
+      @for (shade of sofar; track $index; let i = $index) {
+        <path class="rider" [d]="shade" [opacity]="(i + 1) / 8" />
+      }
+      <rect class="path" [x]="column()" [y]="row()" width="1" height="1" />
+    </g>
+    @for (patch of patches(); track $index; let k = $index) {
+      <path class="grid" [d]="grid(20 * k + 1, 30, 15, 15, 5)" />
+      @for (v of patch; track $index; let i = $index) {
+        <text font-size="2.4" text-anchor="middle" [x]="20 * k + 3.5 + 5 * (i % 3)" [y]="33.4 + 5 * Math.floor(i / 3)">
+          {{ v }}
+        </text>
+      }
+    }
+    <text font-size="3" text-anchor="middle" x="18.5" y="38.5">×</text>
+    <text font-size="3" text-anchor="middle" x="38.5" y="38.5">=</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Digit
+      <input type="range" min="0" max="9" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which }}</output></label
+    >
+    <label
+      >Filter
+      <input type="range" min="0" max="4" step="1" [value]="kind" (input)="kind = Number($event.target.value)" />
+      <output>{{ kind + 1 }}</output></label
+    >
+    <label
+      >Place
+      <input type="range" min="0" max="675" step="1" [value]="place" (input)="place = Number($event.target.value)" />
+      <output>{{ place }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ kinds[kind]!.name }}: the nine products add up to {{ (Math.round(10 * sum()) / 10 + 0).toFixed(1) }}
+  </p>
+  <figcaption>
+    Above, a square is a pixel: left the digit, right what the filter found so far. Below are the nine pixels in the
+    box, the nine weights, and their products. If the sum is below 0, it becomes 0. Where is it largest?
+  </figcaption>
+</figure>
