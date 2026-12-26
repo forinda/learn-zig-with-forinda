@@ -256,6 +256,14 @@ export const maths: Project[] = [
       'I can tell what hits what, even between two frames, and make it bounce',
     ],
   },
+  {
+    slug: 'transforms',
+    code: 'gfx',
+    title: 'Transforms',
+    summary: 'Matrices as two arrows: scaling, turning, mirroring and slanting a whole drawing with one function.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can scale, turn, mirror and slant a drawing with one matrix, in the right order'],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */

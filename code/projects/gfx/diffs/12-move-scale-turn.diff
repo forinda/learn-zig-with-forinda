@@ -1,0 +1,240 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,14 +1,13 @@
+-//! gfx: the mathematics of drawing and motion. Step 11: did it hit?
+-//! `zig build run` prints the numbers and rays that hit a ball; `zig build run -- move` lets a ball bounce until you
+-//! press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 12: scaling, turning, mirroring and slanting with one function.
++//! `zig build run` prints an F six ways; `zig build run -- move` flips it like a card until you press Ctrl+C.
+ 
+ const std = @import("std");
++const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+-const geometry = @import("geometry.zig");
+-const hit = @import("hit.zig");
+-const vector = @import("vector.zig");
+-const Arrow = vector.Arrow;
+-const Point = geometry.Point;
++const cube = @import("cube.zig");
++const matrix = @import("matrix.zig");
++const Matrix = matrix.Matrix;
++const Point = @import("geometry.zig").Point;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -19,86 +18,76 @@ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    // A bullet flies 8 to the right in each frame. The target is 1 wide, and it's 5 away.
+-    const target: hit.Circle = .{ .at = .{ .x = 5, .y = 0 }, .radius = 0.5 };
+-    const flight: Arrow = .{ .x = 8, .y = 0 };
+-    var bullet: Point = .{ .x = 0, .y = 0 };
+-    for (0..3) |frame| {
+-        const touches = geometry.within(bullet, target.at, target.radius);
+-        const step = flight.length();
+-        const far = hit.ray(bullet, flight.unit().?, target);
+-        const on_the_way = if (far) |f| f <= step else false;
+-        try out.print("frame {d}: bullet at {d:>2}, touches: {}, on the way: {}\n", .{ frame, bullet.x, touches, on_the_way });
+-        bullet = vector.moved(bullet, flight);
+-    }
++    const quarter = matrix.rotation(angle.radians(90));
++    const wide = matrix.scale(1.8, 0.8);
++    try sideBySide(out, .{ "as drawn", "scaled", "mirrored" }, .{ matrix.same, wide, matrix.scale(-1, 1) });
++    try sideBySide(out, .{ "slanted", "scaled, turned", "turned, scaled" }, .{ matrix.slant(0.5), quarter.after(wide), wide.after(quarter) });
++}
+ 
+-    const ball: hit.Circle = .{ .at = .{ .x = 1, .y = 0 }, .radius = 3 };
++/// An F, as three upright bars: left, bottom, right, top.
++const bars = [_][4]f32{ .{ -1.5, -2.5, -0.5, 2.5 }, .{ -0.5, 1.5, 2, 2.5 }, .{ -0.5, -0.5, 1, 0.5 } };
++
++fn letter(m: Matrix) Canvas {
+     var canvas: Canvas = .{};
+-    for (0..Canvas.height) |row| {
+-        const from: Point = .{ .x = -5.5, .y = 5 - @as(f32, @floatFromInt(row)) };
+-        const far = hit.ray(from, .{ .x = 1, .y = 0 }, ball);
+-        var x: f32 = 0;
+-        while (x < (far orelse 11.5)) : (x += 0.5) canvas.plot(.{ .x = from.x + x, .y = from.y }, '-');
+-        if (far) |f| canvas.plot(.{ .x = from.x + f, .y = from.y }, '#');
++    for (bars) |bar| {
++        const a = place(m, bar[0], bar[1]);
++        const b = place(m, bar[2], bar[1]);
++        const c = place(m, bar[2], bar[3]);
++        const d = place(m, bar[0], bar[3]);
++        cube.fill(&canvas, .{ .a = a, .b = b, .c = c }, '#');
++        cube.fill(&canvas, .{ .a = a, .b = c, .c = d }, '#');
+     }
++    return canvas;
++}
++
++/// Where the matrix puts this corner.
++fn place(m: Matrix, x: f32, y: f32) Point {
++    const a = m.apply(.{ .x = x, .y = y });
++    return .{ .x = a.x, .y = a.y };
++}
++
++fn sideBySide(out: *std.Io.Writer, names: [3][]const u8, matrices: [3]Matrix) !void {
++    for (names) |name| try out.print("{s:<25}", .{name});
+     try out.writeAll("\n");
+-    try canvas.write(out);
++    var pictures: [3]Canvas = undefined;
++    for (matrices, &pictures) |m, *p| p.* = letter(m);
++    for (0..Canvas.height) |row| {
++        for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
++        try out.writeAll("\n");
++    }
+ }
+ 
+-const pillar: hit.Box = .{ .low = .{ .x = -1, .y = -1 }, .high = .{ .x = 2, .y = 1 } };
+-const walls = [_]struct { at: Point, out: Arrow }{
+-    .{ .at = .{ .x = -5.5, .y = 0 }, .out = .{ .x = 1, .y = 0 } },
+-    .{ .at = .{ .x = 5.5, .y = 0 }, .out = .{ .x = -1, .y = 0 } },
+-    .{ .at = .{ .x = 0, .y = -5.5 }, .out = .{ .x = 0, .y = 1 } },
+-    .{ .at = .{ .x = 0, .y = 5.5 }, .out = .{ .x = 0, .y = -1 } },
+-};
+-
+-/// Lets a ball bounce round a pillar, until you press Ctrl+C.
++/// Flips the F like a card while it slowly turns, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    var ball: hit.Circle = .{ .at = .{ .x = -4, .y = -3 }, .radius = 0.5 };
+-    var speed: Arrow = .{ .x = 5, .y = 3.5 };
+-    while (true) {
+-        var canvas: Canvas = .{};
+-        var x = pillar.low.x;
+-        while (x <= pillar.high.x) : (x += 0.5) {
+-            var y = pillar.low.y;
+-            while (y <= pillar.high.y) : (y += 1) canvas.plot(.{ .x = x, .y = y }, '#');
+-        }
+-        canvas.plot(ball.at, 'O');
+-        try canvas.write(out);
++    while (true) for (0..180) |frame| {
++        const a = angle.radians(@floatFromInt(frame * 2));
++        // Seen from the front, a card that flips only gets narrower, and then wider again the other way round.
++        const flip = matrix.scale(@cos(2 * a), 1);
++        try letter(matrix.rotation(a).after(flip)).write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+         try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+-
+-        ball.at = vector.moved(ball.at, speed.times(1.0 / 30.0));
+-        for (walls) |wall| {
+-            // How far the ball is from the wall: the way there, along the arrow that points out of it.
+-            if (vector.way(wall.at, ball.at).dot(wall.out) < ball.radius) speed = hit.bounce(speed, wall.out);
+-        }
+-        if (hit.circleBox(ball, pillar)) {
+-            // Straight out of the pillar is from its nearest place to the ball.
+-            if (vector.way(pillar.nearest(ball.at), ball.at).unit()) |o| speed = hit.bounce(speed, o);
+-        }
+-    }
++    };
+ }
+ 
+ test {
+-    _ = @import("angle.zig");
++    _ = angle;
+     _ = @import("ball.zig");
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+-    _ = @import("cube.zig");
++    _ = cube;
+     _ = @import("direction.zig");
+-    _ = geometry;
+-    _ = hit;
++    _ = @import("geometry.zig");
++    _ = @import("hit.zig");
++    _ = matrix;
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+-    _ = vector;
++    _ = @import("vector.zig");
+     _ = @import("wave.zig");
+ }
+diff --git src/matrix.zig src/matrix.zig
+new file mode 100644
+--- /dev/null
++++ src/matrix.zig
+@@ -0,0 +1,89 @@
++//! A 2 × 2 matrix: scaling, turning, mirroring and slanting, all as one kind of thing.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const turn = @import("turn.zig");
++const Arrow = @import("vector.zig").Arrow;
++
++/// Where the arrows "one across" and "one up" end. Everything else follows from those two.
++pub const Matrix = struct {
++    across: Arrow,
++    up: Arrow,
++
++    /// Where `a` ends: as many of the new arrows as it had of the old ones.
++    pub fn apply(m: Matrix, a: Arrow) Arrow {
++        return m.across.times(a.x).plus(m.up.times(a.y));
++    }
++
++    /// Both in one matrix: first `first`, and then `m`.
++    pub fn after(m: Matrix, first: Matrix) Matrix {
++        return .{ .across = m.apply(first.across), .up = m.apply(first.up) };
++    }
++
++    /// How many times larger areas get. Below 0, the drawing is mirrored; at 0, it's flat.
++    pub fn area(m: Matrix) f32 {
++        return m.across.cross(m.up);
++    }
++};
++
++/// Changes nothing.
++pub const same: Matrix = .{ .across = .{ .x = 1, .y = 0 }, .up = .{ .x = 0, .y = 1 } };
++
++/// `x` times as wide and `y` times as tall. Below 0, it's mirrored too.
++pub fn scale(x: f32, y: f32) Matrix {
++    return .{ .across = .{ .x = x, .y = 0 }, .up = .{ .x = 0, .y = y } };
++}
++
++/// Turned by `a` radians, counterclockwise.
++pub fn rotation(a: f32) Matrix {
++    return .{ .across = .{ .x = @cos(a), .y = @sin(a) }, .up = .{ .x = -@sin(a), .y = @cos(a) } };
++}
++
++/// Pushed sideways, more the higher it is, as italic letters are.
++pub fn slant(k: f32) Matrix {
++    return .{ .across = .{ .x = 1, .y = 0 }, .up = .{ .x = k, .y = 1 } };
++}
++
++fn expectArrow(expected: Arrow, actual: Arrow) !void {
++    try std.testing.expectApproxEqAbs(expected.x, actual.x, 0.0001);
++    try std.testing.expectApproxEqAbs(expected.y, actual.y, 0.0001);
++}
++
++test "a matrix does what its two arrows say" {
++    const a: Arrow = .{ .x = 3, .y = 2 };
++    try expectArrow(a, same.apply(a));
++    try expectArrow(.{ .x = 6, .y = 1 }, scale(2, 0.5).apply(a));
++    try expectArrow(.{ .x = 4, .y = 2 }, slant(0.5).apply(a));
++}
++
++test "a rotation is the turn from step 6" {
++    for (0..24) |i| {
++        const by = angle.radians(@floatFromInt(i * 15));
++        const p = turn.turned(.{ .x = 3, .y = 2 }, by);
++        try expectArrow(.{ .x = p.x, .y = p.y }, rotation(by).apply(.{ .x = 3, .y = 2 }));
++    }
++}
++
++test "one matrix for two steps gives the same as two steps" {
++    const a: Arrow = .{ .x = 3, .y = 2 };
++    const wide = scale(2, 1);
++    const quarter = rotation(angle.radians(90));
++    try expectArrow(quarter.apply(wide.apply(a)), quarter.after(wide).apply(a));
++    // The order matters: 3, 2 is 6, 2 and then -2, 6; or it's -2, 3 and then -4, 3.
++    try expectArrow(.{ .x = -2, .y = 6 }, quarter.after(wide).apply(a));
++    try expectArrow(.{ .x = -4, .y = 3 }, wide.after(quarter).apply(a));
++}
++
++test "areas: turning and slanting keep them, and a mirror changes the sign" {
++    try std.testing.expectEqual(6, scale(2, 3).area());
++    try std.testing.expectApproxEqAbs(1, rotation(1).area(), 0.0001);
++    try std.testing.expectEqual(1, slant(0.5).area());
++    try std.testing.expectEqual(-1, scale(-1, 1).area());
++    try std.testing.expectApproxEqAbs(6, rotation(1).after(scale(2, 3)).area(), 0.0001);
++}
