@@ -1,0 +1,451 @@
+diff --git src/curve.zig src/curve.zig
+new file mode 100644
+--- /dev/null
++++ src/curve.zig
+@@ -0,0 +1,170 @@
++//! Curves with more and more bends through noisy points, and holding their weights down.
++
++const std = @import("std");
++const sample = @import("sample.zig");
++const solve = @import("regression.zig").solve;
++
++/// The highest power of x that a curve can have.
++pub const most = 15;
++
++/// A line has the power 1. Each further power allows one more bend.
++pub const Curve = struct {
++    /// The bias, and then the weights of x, x², x³ and so on.
++    weights: [most + 1]f64 = @splat(0),
++
++    pub fn at(curve: Curve, x: f64) f64 {
++        // From the back: ((c x + b) x + a) saves working out the powers.
++        var sum: f64 = 0;
++        var i = curve.weights.len;
++        while (i > 0) : (i -= 1) sum = sum * x + curve.weights[i - 1];
++        return sum;
++    }
++
++    /// The average squared mistake.
++    pub fn loss(curve: Curve, xs: []const f64, ys: []const f64) f64 {
++        var sum: f64 = 0;
++        for (xs, ys) |x, y| sum += (curve.at(x) - y) * (curve.at(x) - y);
++        return sum / @as(f64, @floatFromInt(xs.len));
++    }
++
++    /// All weights squared and added up, without the bias.
++    pub fn size(curve: Curve) f64 {
++        var sum: f64 = 0;
++        for (curve.weights[1..]) |w| sum += w * w;
++        return sum;
++    }
++};
++
++/// The curve with the smallest loss + hold × size. The powers of x are columns, as in linear regression, and `hold` is added to the
++/// diagonal of the equations. A tiny bit of it is always there: otherwise the equations for high powers are too much for an f64.
++pub fn fit(xs: []const f64, ys: []const f64, power: usize, hold: f64) Curve {
++    const count: f64 = @floatFromInt(xs.len);
++    var left: [most + 1][most + 1]f64 = @splat(@splat(0));
++    var right: [most + 1]f64 = @splat(0);
++    for (xs, ys) |x, y| {
++        var row: [most + 1]f64 = @splat(0);
++        row[0] = 1;
++        for (1..power + 1) |i| row[i] = row[i - 1] * x;
++        for (&left, &right, row) |*sums, *sum, a| {
++            for (sums, row) |*s, b| s.* += a * b / count;
++            sum.* += a * y / count;
++        }
++    }
++    for (1..most + 1) |i| left[i][i] += if (i <= power) @max(hold, 1e-10) else 1; // 1 × weight = 0 for those that aren't used
++    return .{ .weights = solve(most + 1, left, right).? };
++}
++
++/// What's really behind the points.
++pub fn truth(x: f64) f64 {
++    return @sin(4 * x);
++}
++
++/// Points around the truth, off by chance with the standard deviation 0.3. From -1 to 1 there's a slice for each point, so that
++/// no large gaps are left.
++pub fn points(random: std.Random, xs: []f64, ys: []f64) void {
++    for (xs, ys, 0..) |*x, *y, i| {
++        const slice = @as(f64, @floatFromInt(i)) + sample.uniform(random);
++        x.* = 2 * slice / @as(f64, @floatFromInt(xs.len)) - 1;
++        y.* = truth(x.*) + 0.3 * sample.normal(random);
++    }
++}
++
++/// How far off a kind of curve is, taken apart. `bias`: how far the average curve is from the truth. `variance`: how far
++/// the single curves are from their average. Both squared.
++pub const Parts = struct { bias: f64, variance: f64, both: f64 };
++
++/// Learns again and again from 20 new points each time.
++pub fn parts(random: std.Random, power: usize, hold: f64) Parts {
++    const times = 300;
++    const places = 41;
++    var sum: [places]f64 = @splat(0);
++    var squares: [places]f64 = @splat(0);
++    var out: Parts = .{ .bias = 0, .variance = 0, .both = 0 };
++    for (0..times) |_| {
++        var xs: [20]f64 = undefined;
++        var ys: [20]f64 = undefined;
++        points(random, &xs, &ys);
++        const curve = fit(&xs, &ys, power, hold);
++        for (&sum, &squares, 0..) |*s, *q, i| {
++            const x = place(i);
++            const y = curve.at(x);
++            s.* += y / times;
++            q.* += y * y / times;
++            out.both += (y - truth(x)) * (y - truth(x)) / (times * places);
++        }
++    }
++    for (sum, squares, 0..) |mean, square, i| {
++        const off = mean - truth(place(i));
++        out.bias += off * off / places;
++        out.variance += (square - mean * mean) / places;
++    }
++    return out;
++}
++
++/// 41 places from -0.8 to 0.8. Outside of that there may be no points at all, and curves with many bends go anywhere.
++fn place(i: usize) f64 {
++    return @as(f64, @floatFromInt(i)) / 25 - 0.8;
++}
++
++test "without noise, a parabola is found again" {
++    const xs = [_]f64{ -1, -0.5, 0, 0.3, 0.9 };
++    var ys: [5]f64 = undefined;
++    for (&ys, xs) |*y, x| y.* = 2 * x * x - x + 0.5;
++    const curve = fit(&xs, &ys, 2, 0);
++    for ([_]f64{ 0.5, -1, 2, 0 }, curve.weights[0..4]) |right, found| try std.testing.expectApproxEqAbs(right, found, 1e-6);
++}
++
++test "with more bends, the loss on what it learned only falls. On other points it turns up" {
++    var prng: std.Random.DefaultPrng = .init(15);
++    var xs: [20]f64 = undefined;
++    var ys: [20]f64 = undefined;
++    var other_xs: [500]f64 = undefined;
++    var other_ys: [500]f64 = undefined;
++    points(prng.random(), &xs, &ys);
++    points(prng.random(), &other_xs, &other_ys);
++    var last = std.math.inf(f64);
++    var best = std.math.inf(f64);
++    for (1..most + 1) |power| {
++        const curve = fit(&xs, &ys, power, 0);
++        const loss = curve.loss(&xs, &ys);
++        try std.testing.expect(loss < last + 1e-4); // not 0, because of the tiny bit that holds the weights
++        last = loss;
++        best = @min(best, curve.loss(&other_xs, &other_ys));
++    }
++    try std.testing.expect(fit(&xs, &ys, most, 0).loss(&other_xs, &other_ys) > 2 * best);
++}
++
++test "holding down makes the weights smaller, down to a flat line at the mean" {
++    var prng: std.Random.DefaultPrng = .init(5);
++    var xs: [20]f64 = undefined;
++    var ys: [20]f64 = undefined;
++    points(prng.random(), &xs, &ys);
++    var last = std.math.inf(f64);
++    for ([_]f64{ 0, 1e-6, 1e-3, 0.1, 10 }) |hold| {
++        const size = fit(&xs, &ys, most, hold).size();
++        try std.testing.expect(size < last);
++        last = size;
++    }
++    var mean: f64 = 0;
++    for (ys) |y| mean += y / 20.0;
++    try std.testing.expectApproxEqAbs(mean, fit(&xs, &ys, most, 1e9).at(0.7), 1e-6);
++}
++
++test "bias and variance add up to the whole mistake" {
++    var prng: std.Random.DefaultPrng = .init(6);
++    const line = parts(prng.random(), 1, 0);
++    const wild = parts(prng.random(), 9, 0);
++    for ([_]Parts{ line, wild }) |one| try std.testing.expectApproxEqRel(one.both, one.bias + one.variance, 1e-9);
++    try std.testing.expect(line.bias > 10 * wild.bias);
++    try std.testing.expect(wild.variance > line.variance);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,9 +1,8 @@
+-//! ai: artificial intelligence from the ground up. Step 14: data in three parts.
+-//! `zig build run` prints numbers. `zig build run -- deal`, `near` and `turns` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 15: learning the noise, and how to prevent it.
++//! `zig build run` prints numbers. `zig build run -- bends`, `again`, `hold` and `more` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const split = @import("split.zig");
+-const Row = split.Row;
++const curve = @import("curve.zig");
+ const Plot = @import("plot.zig").Plot;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -13,9 +12,9 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, deal, near, turns };
++    const Mode = enum { all, bends, again, hold, more };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("deal, near or turns\n");
++        return out.writeAll("bends, again, hold or more\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+@@ -23,150 +22,159 @@ pub fn main(init: std.process.Init) !void {
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .deal => try deal(init.io, random, out),
+-        .near => try near(init.io, random, out),
+-        .turns => try turns(init.io, random, out),
++        .bends => try bends(init.io, random, out),
++        .again => try again(init.io, random, out),
++        .hold => try hold(init.io, random, out),
++        .more => try more(init.io, random, out),
+     }
+ }
+ 
+-const sizes = [_]usize{ 1, 3, 7, 15, 31, 61, 121 };
+-
+ fn all(out: *std.Io.Writer) !void {
+-    var prng: std.Random.DefaultPrng = .init(14);
++    var prng: std.Random.DefaultPrng = .init(15);
+     const random = prng.random();
+-    var rows: [300]Row = undefined;
+-    split.moons(random, &rows);
+-    var order: [300]usize = undefined;
+-    const parts = split.split(random, &order);
+-
+-    try out.writeAll("neighbours    on what it learned    on what it's chosen with\n");
+-    var best: usize = 1;
+-    var best_share: f64 = 0;
+-    for (sizes) |k| {
+-        const share = split.right(&rows, parts.learn, k, parts.choose);
+-        try out.print("{d:>10} {d:>19.1}% {d:>26.1}%\n", .{ k, 100 * split.right(&rows, parts.learn, k, parts.learn), 100 * share });
+-        if (share > best_share) {
+-            best = k;
+-            best_share = share;
+-        }
++    var xs: [20]f64 = undefined;
++    var ys: [20]f64 = undefined;
++    var other_xs: [500]f64 = undefined;
++    var other_ys: [500]f64 = undefined;
++    curve.points(random, &xs, &ys);
++    curve.points(random, &other_xs, &other_ys);
++    try out.writeAll("power   loss on 20 it learned   loss on 500 others   weights squared\n");
++    for ([_]usize{ 1, 2, 3, 4, 5, 6, 8, 10, 12, 15 }) |power| {
++        const one = curve.fit(&xs, &ys, power, 0);
++        try out.print("{d:>5} {d:>23.3} {d:>20.3} {d:>17.0}\n", .{ power, one.loss(&xs, &ys), one.loss(&other_xs, &other_ys), one.size() });
+     }
+-    try out.print("chosen: {d}. On the last part, once: {d:.1}%\n", .{ best, 100 * split.right(&rows, parts.learn, best, parts.report) });
+-
+-    try out.writeAll("\nneighbours    five turns                             mean\n");
+-    const known = order[0..240]; // the last part stays out of it
+-    for (sizes) |k| {
+-        var results: [5]f64 = undefined;
+-        split.turns(&rows, known, k, &results);
+-        try out.print("{d:>10}   ", .{k});
+-        var mean: f64 = 0;
+-        for (results) |result| {
+-            try out.print("{d:>6.1}%", .{100 * result});
+-            mean += result / 5;
++
++    try out.writeAll("\npower   bias²   variance   together\n");
++    for ([_]usize{ 1, 3, 5, 7, 9 }) |power| {
++        const one = curve.parts(random, power, 0);
++        try out.print("{d:>5} {d:>7.3} {d:>10.3} {d:>10.3}\n", .{ power, one.bias, one.variance, one.both });
++    }
++
++    try out.writeAll("\n  hold   loss on 20 it learned   loss on 500 others   weights squared\n");
++    for ([_]f64{ 0, 1e-6, 1e-4, 1e-3, 1e-2, 1e-1, 1 }) |strength| {
++        const one = curve.fit(&xs, &ys, 15, strength);
++        try out.print("{d:>6} {d:>23.3} {d:>20.3} {d:>17.1}\n", .{ strength, one.loss(&xs, &ys), one.loss(&other_xs, &other_ys), one.size() });
++    }
++
++    try out.writeAll("\npoints   power 1   power 15   (loss on the 500 others)\n");
++    for ([_]usize{ 20, 50, 200, 1000, 10_000 }) |count| {
++        var many_xs: [10_000]f64 = undefined;
++        var many_ys: [10_000]f64 = undefined;
++        curve.points(random, many_xs[0..count], many_ys[0..count]);
++        try out.print("{d:>6}", .{count});
++        for ([_]usize{ 1, 15 }) |power| {
++            try out.print("{d:>10.3}", .{curve.fit(many_xs[0..count], many_ys[0..count], power, 0).loss(&other_xs, &other_ys)});
+         }
+-        try out.print("{d:>8.1}%\n", .{100 * mean});
++        try out.writeAll("\n");
+     }
+-
+-    // Every row is in the table twice, as if somebody had pasted it together from two lists.
+-    var twice: [600]Row = undefined;
+-    @memcpy(twice[0..300], &rows);
+-    @memcpy(twice[300..], &rows);
+-    var more: [600]usize = undefined;
+-    const leaky = split.split(random, &more);
+-    var fresh: [2000]Row = undefined;
+-    split.moons(random, &fresh);
+-    var share: f64 = 0;
+-    for (fresh) |row| {
+-        if ((split.near(&twice, leaky.learn, 1, row.x) > 0.5) == row.yes) share += 1.0 / 2000.0;
++}
++
++fn draw(plot: *Plot, one: curve.Curve, letter: u8) void {
++    for (0..401) |i| {
++        const x = -1 + @as(f64, @floatFromInt(i)) / 200;
++        plot.dot(x, one.at(x), letter);
+     }
+-    try out.print("\nwith every row twice, 1 neighbour: {d:.1}% on the last part, {d:.1}% on fresh rows\n", .{
+-        100 * split.right(&twice, leaky.learn, 1, leaky.report), 100 * share,
+-    });
+ }
+ 
+-/// 48 rows in their order, 24 yes and 24 no. They're shuffled and dealt out to three parts, one after the other.
+-fn deal(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++const window: Plot = .init(.{ .left = -1, .right = 1, .low = -2, .high = 2 });
++
++/// The same 20 points, and a curve with more and more bends. '.' is what's really behind the points.
++fn bends(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     while (true) {
+-        var order: [48]usize = undefined;
+-        const parts = split.split(random, &order);
+-        var plot: Plot = .{};
+-        for (0..48) |i| plot.cells[1][i] = if (i < 24) 'y' else 'n';
+-        for ([_][]const usize{ parts.learn, parts.choose, parts.report }, [_][]const u8{ "learn", "choose", "report" }, [_]usize{ 5, 9, 13 }) |part, name, line| {
+-            @memcpy(plot.cells[line][0..name.len], name);
+-            for (part, 0..) |row, i| {
+-                plot.cells[1][row] = '.';
+-                plot.cells[2][row] = '|';
+-                plot.cells[line][10 + i] = if (row < 24) 'y' else 'n';
+-                try show(out, plot, "all rows, first every yes and then every no");
+-                plot.cells[2][row] = ' ';
+-                try pause(io, out, 130);
++        var xs: [20]f64 = undefined;
++        var ys: [20]f64 = undefined;
++        var other_xs: [500]f64 = undefined;
++        var other_ys: [500]f64 = undefined;
++        curve.points(random, &xs, &ys);
++        curve.points(random, &other_xs, &other_ys);
++        for (1..curve.most + 1) |power| {
++            const one = curve.fit(&xs, &ys, power, 0);
++            var plot = window;
++            for (0..401) |i| {
++                const x = -1 + @as(f64, @floatFromInt(i)) / 200;
++                plot.dot(x, curve.truth(x), '.');
+             }
++            draw(&plot, one, '*');
++            for (xs, ys) |x, y| plot.dot(x, y, 'o');
++            var name: [80]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "power {d}: loss {d:.3} here, {d:.3} on others", .{ power, one.loss(&xs, &ys), one.loss(&other_xs, &other_ys) }) catch unreachable);
++            try pause(io, out, 700);
+         }
+-        try pause(io, out, 1500);
++        try pause(io, out, 1200);
+     }
+ }
+ 
+-/// The map of what the neighbours say, with more and more of them. '.' is where most are a yes.
+-fn near(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    while (true) {
+-        var rows: [200]Row = undefined;
+-        split.moons(random, &rows);
+-        var order: [200]usize = undefined;
+-        const parts = split.split(random, &order);
+-        for (sizes[0..6]) |k| {
+-            var plot: Plot = .init(.{ .left = -2.4, .right = 2.4, .low = -1.6, .high = 1.6 });
+-            for (&plot.cells, 0..) |*cells, l| for (cells, 0..) |*cell, c| {
+-                const place = [_]f64{ @as(f64, @floatFromInt(c)) / 10 - 2.4, 1.6 - @as(f64, @floatFromInt(l)) / 5 };
+-                cell.* = if (split.near(&rows, parts.learn, k, place) > 0.5) '.' else ' ';
+-            };
+-            for (parts.learn) |i| plot.dot(rows[i].x[0], rows[i].x[1], if (rows[i].yes) 'Y' else 'n');
++/// New points each time: a line hardly moves, but it's always wrong. A curve with many bends goes somewhere else each time.
++fn again(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) for ([_]usize{ 1, 5, 12 }) |power| {
++        var trail = window;
++        for (0..16) |turn| {
++            var xs: [20]f64 = undefined;
++            var ys: [20]f64 = undefined;
++            curve.points(random, &xs, &ys);
++            const one = curve.fit(&xs, &ys, power, 0);
++            var plot = trail;
++            draw(&plot, one, '*');
++            draw(&trail, one, '.');
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} neighbours: {d:.0}% right on what it knows, {d:.0}% on others", .{
+-                k, 100 * split.right(&rows, parts.learn, k, parts.learn), 100 * split.right(&rows, parts.learn, k, parts.choose),
+-            }) catch unreachable);
+-            try pause(io, out, 1300);
++            try show(out, plot, std.fmt.bufPrint(&name, "power {d}: 20 new points, for the {d}. time", .{ power, turn + 1 }) catch unreachable);
++            try pause(io, out, 300);
+         }
+-    }
++        try pause(io, out, 1200);
++    };
+ }
+ 
+-/// Five turns: each time, another piece is asked, and the others are there to learn from.
+-fn turns(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// Power 15, and its weights are held down more and more. Then they're let go again.
++fn hold(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     while (true) {
+-        var rows: [150]Row = undefined;
+-        split.moons(random, &rows);
+-        var order: [150]usize = undefined;
+-        _ = split.split(random, &order);
+-        var results: [5]f64 = undefined;
+-        split.turns(&rows, &order, 15, &results);
+-        var plot: Plot = .{};
+-        var mean: f64 = 0;
+-        for (results, 0..) |result, turn| {
+-            const line = 1 + 3 * turn;
+-            for (0..5) |piece| {
+-                @memset(plot.cells[line][piece * 8 ..][0..7], if (piece == turn) '#' else '.');
+-            }
+-            mean += result / 5;
+-            _ = std.fmt.bufPrint(plot.cells[line][42..], "{d:.1}%", .{100 * result}) catch unreachable;
++        var xs: [20]f64 = undefined;
++        var ys: [20]f64 = undefined;
++        curve.points(random, &xs, &ys);
++        for (0..121) |i| {
++            const down = 60 - @abs(@as(f64, @floatFromInt(i)) - 60); // up to 60 and back
++            const strength = std.math.pow(f64, 10, -9 + down / 6);
++            const one = curve.fit(&xs, &ys, 15, strength);
++            var plot = window;
++            draw(&plot, one, '*');
++            for (xs, ys) |x, y| plot.dot(x, y, 'o');
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "turn {d}: '#' is asked, '.' is learned from", .{turn + 1}) catch unreachable);
+-            try pause(io, out, 900);
++            try show(out, plot, std.fmt.bufPrint(&name, "hold {e:.1}: weights squared {d:.1}, loss {d:.3}", .{ strength, one.size(), one.loss(&xs, &ys) }) catch unreachable);
++            try pause(io, out, 90);
+         }
+-        var name: [80]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "all rows were asked once, and the mean is {d:.1}%", .{100 * mean}) catch unreachable);
+-        try pause(io, out, 2000);
+     }
+ }
++
++/// Power 15 again, but with more and more points. It settles down all by itself.
++fn more(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) for ([_]usize{ 16, 20, 25, 32, 40, 50, 64, 80, 100, 130, 160, 200 }) |count| {
++        var xs: [200]f64 = undefined;
++        var ys: [200]f64 = undefined;
++        curve.points(random, xs[0..count], ys[0..count]);
++        const one = curve.fit(xs[0..count], ys[0..count], 15, 0);
++        var plot = window;
++        for (xs[0..count], ys[0..count]) |x, y| plot.dot(x, y, 'o');
++        draw(&plot, one, '*');
++        var name: [80]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "power 15, {d} points: loss {d:.3}", .{ count, one.loss(xs[0..count], ys[0..count]) }) catch unreachable);
++        try pause(io, out, 900);
++    };
++}
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -183,6 +191,7 @@ test {
+     _ = @import("agama.zig");
+     _ = @import("bayes.zig");
+     _ = @import("confidence.zig");
++    _ = @import("curve.zig");
+     _ = @import("derivative.zig");
+     _ = @import("eigen.zig");
+     _ = @import("functions.zig");

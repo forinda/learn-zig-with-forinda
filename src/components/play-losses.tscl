@@ -1,0 +1,89 @@
+{{-- The loss for each power, on the points it learned and on others (the Overfitting page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { fit, loss, seeded } from '~/curve.ts'
+  const COUNTS = [16, 20, 25, 30, 40, 50, 65, 80, 100, 150, 200, 300]
+  const others = seeded(4, 300)
+  let which = state(1)
+  let power = state(5)
+  const all = () => seeded(3, COUNTS[which]!)
+  const powers = Array.from({ length: 15 }, (_, i) => i + 1)
+  const both = () =>
+    powers.map((p) => {
+      const one = fit(all(), p)
+      return [loss(one, all()), loss(one, others)] as const
+    })
+  // Each line of the grid is ten times the one below: from 0.01 to 10.
+  const up = (value: number) => -Math.min(3.2, Math.max(-0.2, Math.log10(value) + 2))
+  const line = (part: 0 | 1) =>
+    both()
+      .map((pair, i) => i + 1 + ',' + (4 * up(pair[part])).toFixed(3))
+      .join(' ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    which = (which + 1) % COUNTS.length
+    timer = setTimeout(tick, which === COUNTS.length - 1 ? 2000 : 700)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      which = COUNTS.length - 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -13 16 14.5"
+    role="img"
+    aria-label="Two curves over the power: one falls, the other falls and then rises"
+  >
+    <path class="grid" [d]="grid(0, -12, 16, 12)" />
+    <path class="ring" [d]="'M' + power + ' 0V-12M0 0H16M0 -4H16M0 -8H16'" />
+    <polyline class="goal" [points]="line(0)" />
+    <polyline class="path" [points]="line(1)" />
+    <circle class="dot" r="0.25" [cx]="power" [cy]="4 * up(both()[power - 1]![0])" />
+    <circle class="rider" r="0.25" [cx]="power" [cy]="4 * up(both()[power - 1]![1])" />
+    <text x="0.2" y="-0.3" font-size="0.8">0.01</text>
+    <text x="0.2" y="-4.3" font-size="0.8">0.1</text>
+    <text x="0.2" y="-8.3" font-size="0.8">1</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Points
+      <input type="range" min="0" max="11" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ COUNTS[which] }}</output></label
+    >
+    <label
+      >Power
+      <input type="range" min="1" max="15" step="1" [value]="power" (input)="power = Number($event.target.value)" />
+      <output>{{ power }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    power {{ power }}: {{ both()[power - 1]![0].toFixed(3) }} on what it learned,
+    {{ both()[power - 1]![1].toFixed(3) }} on others
+  </p>
+  <figcaption>
+    Each square to the right is one power more, and four squares up are ten times the loss. Blue is the loss on what the
+    curve learned, orange on 300 others. What happens to the gap if there are more points?
+  </figcaption>
+</figure>
