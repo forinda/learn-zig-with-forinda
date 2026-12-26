@@ -1,0 +1,44 @@
+{{-- A colour, and two greys for it: the plain middle of its numbers, and the one that looks as bright (the Pictures from
+     files page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { brightness, numberFor } from '~/photo.ts'
+  let red = state(40)
+  let green = state(60)
+  let blue = state(255)
+  const plain = () => Math.round((red + green + blue) / 3)
+  const looks = () => numberFor(brightness([red, green, blue]))
+  const gray = (n: number) => `rgb(${n}, ${n}, ${n})`
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 12 6" role="img" aria-label="A colour, and two greys on it">
+    <rect width="12" height="6" [fill]="`rgb(${red}, ${green}, ${blue})`" />
+    <rect x="1" y="1" width="4" height="4" [fill]="gray(plain())" />
+    <rect x="7" y="1" width="4" height="4" [fill]="gray(looks())" />
+    <path class="grid" style="stroke: #fff; opacity: 0.2" [d]="grid(0, 0, 12, 6)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Red
+      <input type="range" min="0" max="255" [value]="red" (input)="red = Number($event.target.value)" />
+      <output>{{ red }}</output></label
+    >
+    <label
+      >Green
+      <input type="range" min="0" max="255" [value]="green" (input)="green = Number($event.target.value)" />
+      <output>{{ green }}</output></label
+    >
+    <label
+      >Blue
+      <input type="range" min="0" max="255" [value]="blue" (input)="blue = Number($event.target.value)" />
+      <output>{{ blue }}</output></label
+    >
+  </div>
+  <p class="play-numbers">plain middle {{ plain() }}, looks like {{ looks() }}</p>
+  <figcaption>
+    On the left is the plain middle of the three numbers, and on the right the grey that looks as bright. Half close
+    your eyes: which of the two disappears in the colour?
+  </figcaption>
+</figure>

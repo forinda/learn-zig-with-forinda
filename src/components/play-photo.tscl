@@ -1,0 +1,92 @@
+{{-- A photo of coins: grey, flipped, turned, and a window that wanders over it (the Pictures from files page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, at, brightness, coinPhoto, make, numberFor, type Photo, type Rgb } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const start = coinPhoto()
+  const toGray = (photo: Photo) =>
+    make(photo.width, photo.height, (x, y) => {
+      const n = numberFor(brightness(at(photo, x, y)))
+      return [n, n, n]
+    })
+  let photo = state(start)
+  let gray = state(false)
+  let time = state(1)
+  let running = state(false)
+
+  // The window: 12 x 8 pixels that stay as they are.
+  const left = () => Math.round(0.5 * (1 + Math.sin(time)) * (photo.width - 12))
+  const top = () => Math.round(0.5 * (1 + Math.cos(1.7 * time)) * (photo.height - 8))
+  const shown = () => address(gray ? toGray(photo) : photo)
+  const piece = () => address(make(12, 8, (x, y): Rgb => at(photo, left() + x, top() + y)))
+  // A turned photo is higher than it's wide, so it stands in the middle.
+  const aside = () => (40 - photo.width) / 2
+  const above = () => (40 - photo.height) / 2
+
+  const flip = () => {
+    const old = photo
+    photo = make(old.width, old.height, (x, y) => at(old, old.width - 1 - x, y))
+  }
+  const turn = () => {
+    const old = photo
+    photo = make(old.height, old.width, (x, y) => at(old, y, old.height - 1 - x))
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.04
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      time += 0.8
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 40" role="img" aria-label="A photo of ten coins on a table, and a small window on it">
+    <foreignObject [x]="aside()" [y]="above()" [width]="photo.width" [height]="photo.height">
+      <img class="pixels" alt="" [src]="shown()" />
+    </foreignObject>
+    <foreignObject [x]="aside() + left()" [y]="above() + top()" width="12" height="8">
+      <img class="pixels" alt="" [src]="piece()" />
+    </foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.12" [d]="grid(aside(), above(), photo.width, photo.height)" />
+    <rect
+      fill="none"
+      stroke="#f8682f"
+      stroke-width="0.3"
+      [x]="aside() + left()"
+      [y]="above() + top()"
+      width="12"
+      height="8"
+    />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="gray ? 'true' : 'false'" (click)="gray = !gray">Grey</button>
+    <button type="button" (click)="flip()">Flip</button>
+    <button type="button" (click)="turn()">Turn</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ photo.width }} x {{ photo.height }}, window at {{ left() }}, {{ top() }}</p>
+  <figcaption>
+    A square is a pixel. Flip twice, and you're back. Turn four times, and you're back as well. Is flipping and then
+    turning the same as turning and then flipping?
+  </figcaption>
+</figure>
