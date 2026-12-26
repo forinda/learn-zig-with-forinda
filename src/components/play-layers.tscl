@@ -1,0 +1,94 @@
+{{-- The numbers in each of ten layers, plain and levelled (the Dropout and normalising page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const [LAYERS, WIDE] = [10, 24]
+  const draw = chance(5)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+  const weights = Array.from({ length: LAYERS }, () =>
+    Array.from({ length: WIDE }, () => Array.from({ length: WIDE }, () => normal() / Math.sqrt(WIDE))),
+  )
+  const start = Array.from({ length: WIDE }, normal)
+  let power = state(-0.5)
+  let level = state(false)
+  let time = 0
+  const scale = () => 2 ** power
+  const spread = (row: number[]) => {
+    const middle = row.reduce((sum, v) => sum + v, 0) / WIDE
+    return [middle, Math.sqrt(row.reduce((sum, v) => sum + (v - middle) ** 2, 0) / WIDE)] as const
+  }
+  const layers = () => {
+    let x = start
+    return weights.map((layer) => {
+      let sums = layer.map((row) => row.reduce((sum, w, i) => sum + w * scale() * x[i]!, 0))
+      if (level) {
+        const [middle, deviation] = spread(sums)
+        sums = sums.map((v) => (v - middle) / (deviation + 1e-9))
+      }
+      return (x = sums.map(Math.tanh))
+    })
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.04
+    power = Math.round(100 * (3 * Math.sin(time))) / 100
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      level = true
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -5.4 20 10.8"
+    role="img"
+    aria-label="Ten columns of points between minus one and one, a column for each layer"
+  >
+    <path class="grid" [d]="grid(0, -5, 20, 10)" />
+    <path class="ring" d="M0 0H20" />
+    @for (layer of layers(); track $index; let i = $index) {
+      @for (v of layer; track $index; let k = $index) {
+        <circle class="dot" r="0.13" [cx]="2 * i + 0.3 + k * 0.06" [cy]="-5 * v" />
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="level" (click)="level = !level">Level each layer</button>
+    <label
+      >Weights
+      <input type="range" min="-3" max="3" step="0.05" [value]="power" (input)="power = Number($event.target.value)" />
+      <output>{{ '× ' + scale().toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    standard deviation in layer 1: {{ spread(layers()[0]!)[1].toFixed(3) }}, in layer 10:
+    {{ spread(layers()[9]!)[1].toFixed(3) }}
+  </p>
+  <figcaption>
+    Each column is a layer with 24 neurons, from the first on the left to the tenth on the right. The upper edge of the
+    squares is 1, the lower one -1, and a square is 0.2 high. What happens in the last layers if the weights are a bit
+    too small? And if they're too large?
+  </figcaption>
+</figure>
