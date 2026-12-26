@@ -7,7 +7,7 @@ import temml from 'temml'
 import texmath from 'markdown-it-texmath'
 import { schemas } from './src/schemas.ts'
 
-// GitHub Pages serves the site under /learn-zig-with-forinda/ (BASE in the deploy workflow); locally it's at /.
+// The site is served from the root of tutme.forinda.org, so the base stays '/'. BASE can still override it.
 export default defineConfig({
   base: process.env.BASE ?? '/',
   plugins: [
@@ -18,7 +18,7 @@ export default defineConfig({
       llms: {
         title: 'Zero to Hero in Zig',
         summary: 'A course from zero programming to confident Zig 0.17, building a terminal cycling race: basics, memory, data structures, simulation, AI, file I/O, the build system, C libraries and networking.',
-        site: 'https://forinda.github.io/learn-zig-with-forinda',
+        site: 'https://tutme.forinda.org',
       },
     }),
     // Components in src/components, and layouts, are used by their kebab-case name, no @import needed (its default).
@@ -27,7 +27,7 @@ export default defineConfig({
       fragments: true,
       // The site's address (the path comes from base): vite build writes sitemap.xml and robots.txt, and pages get
       // canonical URLs and social cards.
-      site: { url: 'https://forinda.github.io', name: 'Zero to Hero in Zig', image: '/og.png' },
+      site: { url: 'https://tutme.forinda.org', name: 'Zero to Hero in Zig', image: '/og.png' },
       head: {
         titleTemplate: '%s · Zero to Hero in Zig',
         tags: [
