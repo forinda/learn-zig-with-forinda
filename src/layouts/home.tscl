@@ -131,7 +131,7 @@
   <section class="band" aria-labelledby="route-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="route-title">The route: 13 parts, then 5 projects</h2>
+        <h2 id="route-title">The route: 13 parts, then 6 projects</h2>
         <p>
           From your first <code>zig build run</code> to a release on every system. Each part adds to the same game, so
           what you learn always has somewhere to go.

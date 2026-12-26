@@ -1,7 +1,7 @@
 {{-- The course as a route (the home page): the 13 parts along one road, each at its kilometre stone with its summary,
      its "I can ..." competencies, and links to its first Guide page (read) and first lesson (check), from the pages
      theme-docs read; "Coming soon" until it has them. Then the projects, after the finish. Styled in home.css. --}}
-@import { parts, projects } from '~/course.ts'
+@import { maths, parts, projects } from '~/course.ts'
 @import pages from 'virtual:theme-docs/pages'
 
 <script>
@@ -45,7 +45,7 @@
   <p class="finish">
     <span class="flag" aria-hidden="true"></span>The finish: Tour, released for Linux, macOS and Windows.
   </p>
-  <h3 class="projects-title" id="projects">After the finish: five projects</h3>
+  <h3 class="projects-title" id="projects">After the finish: six projects</h3>
   <p class="projects-lead">
     Real software built the same way, with concept pages, complete code for every step, and lessons. Each starts from
     what the course taught.
@@ -64,6 +64,21 @@
           }
         </h4>
         <p>{{ project.summary }}</p>
+      </li>
+    }
+  </ul>
+  <h3 class="projects-title" id="maths">Beside the course: maths for graphics</h3>
+  <p class="projects-lead">
+    What games and pictures are made of: angles, vectors, motion and colour, from the beginning, with figures to play
+    with. You can start it after Part 3.
+  </p>
+  <ul class="projects">
+    @for (stage of maths; track stage.slug) {
+      <li>
+        <h4>
+          <a [href]="first(stage.title, '/maths/').href">{{ stage.title }}</a>
+        </h4>
+        <p>{{ stage.summary }}</p>
       </li>
     }
   </ul>

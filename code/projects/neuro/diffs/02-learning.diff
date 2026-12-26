@@ -1,0 +1,201 @@
+diff --git src/learn.zig src/learn.zig
+new file mode 100644
+--- /dev/null
++++ src/learn.zig
+@@ -0,0 +1,89 @@
++//! Learning: a line finds its own weight and bias from examples, by walking downhill.
++
++const std = @import("std");
++
++pub const Example = struct { x: f32, y: f32 };
++
++/// A neuron with one input: y = w × x + b.
++pub const Line = struct {
++    w: f32 = 0,
++    b: f32 = 0,
++
++    pub fn answer(line: Line, x: f32) f32 {
++        return line.w * x + line.b;
++    }
++};
++
++/// How wrong a line is: each mistake squared, averaged over the examples. 0 is perfect.
++pub fn loss(line: Line, examples: []const Example) f32 {
++    var total: f32 = 0;
++    for (examples) |e| {
++        const mistake = line.answer(e.x) - e.y;
++        total += mistake * mistake;
++    }
++    return total / @as(f32, @floatFromInt(examples.len));
++}
++
++/// The slope of the loss for w and for b: how fast the loss grows when each one grows.
++pub fn slopes(line: Line, examples: []const Example) Line {
++    var s: Line = .{};
++    for (examples) |e| {
++        const mistake = line.answer(e.x) - e.y;
++        s.w += 2 * mistake * e.x;
++        s.b += 2 * mistake;
++    }
++    const n: f32 = @floatFromInt(examples.len);
++    return .{ .w = s.w / n, .b = s.b / n };
++}
++
++/// The same slopes, measured: move each number a little both ways and see what the loss does. Slow, but hard to get
++/// wrong, so it checks `slopes`.
++pub fn measuredSlopes(line: Line, examples: []const Example) Line {
++    const h = 0.01;
++    var up = line;
++    var down = line;
++    up.w += h;
++    down.w -= h;
++    const w = (loss(up, examples) - loss(down, examples)) / (2 * h);
++    up = line;
++    down = line;
++    up.b += h;
++    down.b -= h;
++    return .{ .w = w, .b = (loss(up, examples) - loss(down, examples)) / (2 * h) };
++}
++
++/// One step of gradient descent: each number moves against its slope, `rate` times as far as the slope is steep.
++pub fn step(line: *Line, examples: []const Example, rate: f32) void {
++    const s = slopes(line.*, examples);
++    line.w -= rate * s.w;
++    line.b -= rate * s.b;
++}
++
++/// Minutes to ride x kilometres: two for each, and one to get going.
++pub const rides = [_]Example{ .{ .x = 0, .y = 1 }, .{ .x = 1, .y = 3 }, .{ .x = 2, .y = 5 }, .{ .x = 3, .y = 7 } };
++
++test "the slopes match the measured ones" {
++    for ([_]Line{ .{}, .{ .w = 1, .b = -2 }, .{ .w = 3, .b = 4 } }) |line| {
++        const formula = slopes(line, &rides);
++        const measured = measuredSlopes(line, &rides);
++        try std.testing.expectApproxEqAbs(measured.w, formula.w, 0.01);
++        try std.testing.expectApproxEqAbs(measured.b, formula.b, 0.01);
++    }
++}
++
++test "a line learns two minutes a kilometre and one to get going" {
++    var line: Line = .{};
++    for (0..500) |_| step(&line, &rides, 0.05);
++    try std.testing.expectApproxEqAbs(2, line.w, 0.01);
++    try std.testing.expectApproxEqAbs(1, line.b, 0.01);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,32 +1,31 @@
+-//! neuro: a neural network from nothing. Step 1: one neuron, its weights chosen by hand.
++//! neuro: a neural network from nothing. Step 2: a line that finds its own weight and bias.
+ 
+ const std = @import("std");
+-const neuron = @import("neuron.zig");
++const learn = @import("learn.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
++    const args = try init.minimal.args.toSlice(init.arena.allocator());
++    const rate = if (args.len > 1) try std.fmt.parseFloat(f32, args[1]) else 0.05;
+ 
+-    // Should a rider attack? The inputs: are the legs fresh, and is the finish near (1 yes, 0 no)?
+-    const careful: neuron.Neuron = .{ .weights = .{ 1, 1 }, .bias = -1.5 }; // both must be true
+-    const bold: neuron.Neuron = .{ .weights = .{ 1, 1 }, .bias = -0.5 }; // either is enough
+-    try out.writeAll("fresh near   careful      bold\n");
+-    for (neuron.cases) |case| {
+-        try out.print("{d:>5} {d:>4}   {d:>4.1} {s:<5} {d:>5.1} {s}\n", .{
+-            case[0],           case[1],
+-            careful.sum(case), if (careful.fires(case)) "yes" else "no",
+-            bold.sum(case),    if (bold.fires(case)) "yes" else "no",
+-        });
++    var line: learn.Line = .{};
++    const formula = learn.slopes(line, &learn.rides);
++    const measured = learn.measuredSlopes(line, &learn.rides);
++    try out.print("slopes at the start: w {d:.3}, b {d:.3}\n", .{ formula.w, formula.b });
++    try out.print("measured:            w {d:.3}, b {d:.3}\n\n", .{ measured.w, measured.b });
++    for (0..201) |i| {
++        if (i < 4 or i % 50 == 0) {
++            try out.print("step {d:>3}: loss {d:.4}, w {d:.3}, b {d:.3}\n", .{ i, learn.loss(line, &learn.rides), line.w, line.b });
++        }
++        learn.step(&line, &learn.rides, rate);
+     }
+-
+-    try out.print("\nbest neuron for both:        {d} of 4 right\n", .{neuron.bestScore(.{ false, false, false, true })});
+-    try out.print("best neuron for exactly one: {d} of 4 right\n", .{neuron.bestScore(.{ false, true, true, false })});
+ }
+ 
+ test {
+-    _ = neuron;
++    _ = learn;
+ }
+diff --git src/neuron.zig src/neuron.zig
+deleted file mode 100644
+--- src/neuron.zig
++++ /dev/null
+@@ -1,71 +0,0 @@
+-//! One neuron: a few inputs, a weight for each, and a bias, added up into one number.
+-
+-const std = @import("std");
+-
+-/// The dot product: each input times its own weight, all added up. The two must be the same length.
+-pub fn dot(inputs: []const f32, weights: []const f32) f32 {
+-    var total: f32 = 0;
+-    for (inputs, weights) |x, w| total += x * w;
+-    return total;
+-}
+-
+-/// A neuron with two inputs. Its answer is yes when its sum is above 0.
+-pub const Neuron = struct {
+-    weights: [2]f32,
+-    bias: f32,
+-
+-    pub fn sum(n: Neuron, inputs: [2]f32) f32 {
+-        return dot(&inputs, &n.weights) + n.bias;
+-    }
+-
+-    pub fn fires(n: Neuron, inputs: [2]f32) bool {
+-        return n.sum(inputs) > 0;
+-    }
+-};
+-
+-/// Every pair of yes (1) and no (0).
+-pub const cases = [4][2]f32{ .{ 0, 0 }, .{ 0, 1 }, .{ 1, 0 }, .{ 1, 1 } };
+-
+-/// Tries every neuron with weights and bias from -2 to 2 in steps of 0.1, and returns the most of the four cases any of
+-/// them answers as `want` does.
+-pub fn bestScore(want: [4]bool) usize {
+-    var best: usize = 0;
+-    for (0..41) |i| for (0..41) |j| for (0..41) |k| {
+-        const n: Neuron = .{ .weights = .{ tenths(i), tenths(j) }, .bias = tenths(k) };
+-        var right: usize = 0;
+-        for (cases, want) |case, answer| {
+-            if (n.fires(case) == answer) right += 1;
+-        }
+-        best = @max(best, right);
+-    };
+-    return best;
+-}
+-
+-fn tenths(i: usize) f32 {
+-    return @as(f32, @floatFromInt(i)) / 10 - 2;
+-}
+-
+-test "a dot product by hand" {
+-    // 0.5 × 1 + (-1) × 2 = -1.5
+-    try std.testing.expectEqual(-1.5, dot(&.{ 1, 2 }, &.{ 0.5, -1 }));
+-}
+-
+-test "the bias moves the point where a neuron says yes" {
+-    const both: Neuron = .{ .weights = .{ 1, 1 }, .bias = -1.5 };
+-    const either: Neuron = .{ .weights = .{ 1, 1 }, .bias = -0.5 };
+-    for (cases, [4]bool{ false, false, false, true }) |c, want| try std.testing.expectEqual(want, both.fires(c));
+-    for (cases, [4]bool{ false, true, true, true }) |c, want| try std.testing.expectEqual(want, either.fires(c));
+-}
+-
+-test "no neuron can answer exactly one" {
+-    try std.testing.expectEqual(4, bestScore(.{ false, false, false, true }));
+-    try std.testing.expectEqual(3, bestScore(.{ false, true, true, false }));
+-}

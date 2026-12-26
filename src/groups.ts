@@ -1,7 +1,7 @@
 // The site's sections and each one's sidebar groups, in order. src/sidebar.ts builds the sidebar from them;
 // src/schemas.ts only accepts these titles in a page's `group`, so a typo fails the build. The Guide teaches and the
 // Course checks understanding: both are grouped by the 13 parts, and the Projects after them have their own section
-// (the Course has their lessons too, after the parts). The course is one section (`learn`) so the lesson
+// (the Course has their lessons too, after the parts). Maths for graphics stands beside the course, in stages. The course is one section (`learn`) so the lesson
 // layout numbers every lesson across it.
 import type { GroupIcon } from '@clarusjs/theme-docs/nav.ts'
 
@@ -11,6 +11,7 @@ export const sections = {
   start: 'Start here',
   guide: 'Guide',
   projects: 'Projects',
+  maths: 'Maths for graphics',
   learn: 'Course',
 } as const
 
@@ -40,11 +41,16 @@ const projects = [
   { title: 'An interpreter', icon: 'code' },
   { title: 'Version control', icon: 'layers' },
   { title: 'An emulator and a kernel', icon: 'terminal' },
+  { title: 'A neural network', icon: 'sparkles' },
 ] as const
+
+/** The stages of Maths for graphics, in order (its section's groups, and the Course's after the projects). */
+const maths = [{ title: 'Angles', icon: 'image' }] as const
 
 export const groups = {
   start: [{ title: 'Welcome', icon: 'rocket' }],
   guide: parts,
   projects,
-  learn: [...parts, ...projects],
+  maths,
+  learn: [...parts, ...projects, ...maths],
 } as const satisfies Record<SectionKey, G>

@@ -3,7 +3,7 @@
 // Build it, and Stretch at the end of a part).
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { projects, units, type Part } from '../src/course.ts'
+import { maths, projects, sectionOf, units, type Part } from '../src/course.ts'
 
 export const GAME = 'In the game'
 export const PROJECT = 'In the project'
@@ -41,9 +41,9 @@ const h2s = (text: string) => [...prose(text).matchAll(/^## (.+)$/gm)].map((m) =
 const section = (text: string, title: string) => text.split(new RegExp(`^## ${title}\\s*$`, 'm'))[1]?.split(/^## /m)[0] ?? ''
 
 /** Where a part's or a project's step folders are, relative to the repository: code/steps for the parts,
- * code/projects/<code>/steps for a project. */
+ * code/projects/<code>/steps for a project or a maths stage. */
 export function stepsPath(unit: Part | undefined): string {
-  const project = projects.find((p) => p.slug === unit?.slug)
+  const project = [...projects, ...maths].find((p) => p.slug === unit?.slug)
   return project ? `code/projects/${project.code}/steps` : 'code/steps'
 }
 
@@ -76,7 +76,7 @@ export function guideProblems(file: string, codeDir: string, pagesDir: string): 
   const b = body(text)
   const problems = common(file, fm, b, codeDir)
   const part = units.find((p) => p.title === fm.group)
-  const last = projects.some((p) => p.slug === part?.slug) ? PROJECT : GAME
+  const last = sectionOf(part?.slug) === 'guide' ? GAME : PROJECT
   const steps = stepsPath(part)
   const h = h2s(b)
   if (!h.includes(last)) problems.push(`game: no "## ${last}" section`)
@@ -110,7 +110,7 @@ export function lessonProblems(file: string, codeDir: string, pagesDir: string):
   if (!/zig build test/.test(build)) problems.push('Build it: no zig build test')
   if (!/^### Exercise/m.test(build)) problems.push('Build it: no ### Exercise')
   const unit = units.find((p) => p.title === fm.group)
-  const teaching = projects.some((p) => p.slug === unit?.slug) ? 'projects' : 'guide'
+  const teaching = sectionOf(unit?.slug)
   const guides = linkedPages(b.split(/^## /m)[0] ?? '', teaching, pagesDir)
   const own = `/${teaching}/${basename(dirname(file))}/${basename(file, '.md')}`
   if (!guides.length) problems.push(`guide: no "read first" link to its page (/${teaching}/...) before the first step`)
@@ -124,11 +124,11 @@ export function lessonProblems(file: string, codeDir: string, pagesDir: string):
 /** Every guide (or project) page has a lesson at the same path under learn/, and every lesson a page. */
 export function pairProblems(pagesDir: string): string[] {
   const rel = (section: string) => mdUnder(join(pagesDir, section)).map((f) => f.slice(join(pagesDir, section).length))
-  const teaching = new Map([...rel('guide').map((f) => [f, 'guide'] as const), ...rel('projects').map((f) => [f, 'projects'] as const)])
+  const teaching = new Map((['guide', 'projects', 'maths'] as const).flatMap((s) => rel(s).map((f) => [f, s] as const)))
   const learn = new Set(rel('learn'))
   return [
     ...[...teaching].filter(([f]) => !learn.has(f)).map(([f, s]) => `pair: ${s}${f} has no lesson learn${f}`),
-    ...[...learn].filter((f) => !teaching.has(f)).map((f) => `pair: learn${f} has no guide or project page`),
+    ...[...learn].filter((f) => !teaching.has(f)).map((f) => `pair: learn${f} has no guide, project or maths page`),
   ]
 }
 

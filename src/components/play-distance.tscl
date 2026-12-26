@@ -1,0 +1,38 @@
+{{-- Pythagoras, to play with: a triangle with sides you choose, and its long side (the Distance page). Styled in docs.css. --}}
+
+<script lang="ts">
+  let along = state(3)
+  let up = state(4)
+  const away = () => Math.sqrt(along * along + up * up)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-1 -6.6 10 7.4"
+    role="img"
+    aria-label="A right-angled triangle: the side along, the side up, and the straight line that joins their ends"
+  >
+    <path class="goal" [d]="'M0 0H' + along + 'V' + -up" />
+    {{-- No @if inside an svg until clarusjs is upgraded: 0.23 brings its elements back as HTML ones, which don't draw
+         (fixed after it: https://github.com/forinda/clarusjs/pull/1017). --}}
+    <path class="ring" [d]="along > 0 && up > 0 ? 'M' + (along - 0.3) + ' 0v-0.3h0.3' : ''" />
+    <path class="path" [d]="'M0 0L' + along + ' ' + -up" />
+    <circle class="rider" r="0.13" cx="0" cy="0" />
+    <circle class="rider" r="0.13" [cx]="along" [cy]="-up" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Along
+      <input type="range" min="0" max="8" step="1" [value]="along" (input)="along = Number($event.target.value)" />
+      <output>{{ along }}</output></label
+    >
+    <label
+      >Up <input type="range" min="0" max="6" step="1" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    {{ along }}² + {{ up }}² = {{ along * along + up * up }}, and its square root is {{ away().toFixed(2) }}
+  </p>
+  <figcaption>The orange line is the distance. Find another triangle where it's a whole number.</figcaption>
+</figure>

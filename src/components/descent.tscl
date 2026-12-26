@@ -1,0 +1,109 @@
+{{-- Gradient descent on the Learning page's four rides, from above: rings of equal loss, and the path from w = 0, b = 0.
+     The numbers are the page's (code/projects/neuro/steps/02-learning). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser } from 'clarusjs/runtime'
+
+  // The loss is a bowl around w = 2, b = 1. Its two curvatures (the eigenvalues of [[7, 3], [3, 2]]) and their
+  // angle (25.1°) give the rings: loss L is an ellipse with half-axes sqrt(2L / curvature).
+  const STEEP = 8.405
+  const FLAT = 0.595
+  const rings = [0.25, 1, 3, 7, 13, 21, 32, 48].map((l) => ({
+    l,
+    rx: Math.sqrt((2 * l) / STEEP),
+    ry: Math.sqrt((2 * l) / FLAT),
+  }))
+  const rides = [
+    [0, 1],
+    [1, 3],
+    [2, 5],
+    [3, 7],
+  ]
+  const LAST = 200
+
+  let rate = state(0.05)
+  let path = state([{ w: 0, b: 0 }])
+  let running = state(false)
+
+  const at = () => path[path.length - 1]
+  const loss = ({ w, b }) => rides.reduce((sum, [x, y]) => sum + (w * x + b - y) ** 2, 0) / rides.length
+  const lost = () => loss(at()) > 1e4
+  const over = () => lost() || path.length > LAST
+  // The map shows w from -3 to 7 and b from -3 to 5; b runs up, SVG's y runs down.
+  const points = () => path.map(({ w, b }) => w.toFixed(3) + ',' + (-b).toFixed(3)).join(' ')
+
+  function step() {
+    const { w, b } = at()
+    let sw = 0
+    let sb = 0
+    for (const [x, y] of rides) {
+      const mistake = w * x + b - y
+      sw += (2 * mistake * x) / rides.length
+      sb += (2 * mistake) / rides.length
+    }
+    path = [...path, { w: w - rate * sw, b: b - rate * sb }]
+  }
+  // One timer at most: stopping clears it, so Run, Stop, Run doesn't leave two.
+  let timer
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    step()
+    if (over()) running = false
+    else timer = setTimeout(tick, 120)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (over()) path = [{ w: 0, b: 0 }]
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      while (!over()) step()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 120)
+  }
+  function reset() {
+    stop()
+    path = [{ w: 0, b: 0 }]
+  }
+  function setRate(event) {
+    rate = Number(event.target.value)
+    reset()
+  }
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-3 -5 10 8"
+    role="img"
+    aria-label="The loss as a landscape seen from above, with the path gradient descent takes to the lowest point, w = 2 and b = 1"
+  >
+    <g transform="translate(2 -1) rotate(-25.1)">
+      @for (r of rings; track r.l) {
+        <ellipse class="ring" [rx]="r.rx" [ry]="r.ry" />
+      }
+    </g>
+    <path class="goal" d="M1.8 -1h.4M2 -1.2v.4" />
+    <polyline class="path" [points]="points()" />
+    <circle class="rider" r="0.13" [cx]="at().w" [cy]="-at().b" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Rate <input type="range" min="0.01" max="0.3" step="0.01" [value]="rate" (input)="setRate($event)" />
+      <output>{{ rate.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="step()" [disabled]="running || over()">Step</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+    <button type="button" (click)="reset()">Reset</button>
+  </div>
+  <p class="play-numbers">
+    step {{ path.length - 1 }}: loss {{ loss(at()).toFixed(4) }}, w {{ at().w.toFixed(3) }}, b {{ at().b.toFixed(3) }}
+  </p>
+  <figcaption role="status">@if (lost()) {It left the map: every step lands higher than the last. The rate is too large.} @else if (path.length > 200) {200 steps done.} @else {Each ring is one height of loss, and the cross is the lowest point. Try a rate of 0.05, then 0.23, then 0.24.}</figcaption>
+</figure>

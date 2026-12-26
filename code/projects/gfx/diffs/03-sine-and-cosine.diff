@@ -1,0 +1,126 @@
+diff --git src/canvas.zig src/canvas.zig
+new file mode 100644
+--- /dev/null
++++ src/canvas.zig
+@@ -0,0 +1,38 @@
++//! A picture made of characters.
++
++const std = @import("std");
++const Point = @import("geometry.zig").Point;
++
++/// Shows x and y from -5.5 to 5.5. A character is about twice as tall as it is wide, so there are two columns for
++/// each step across and one row for each step up.
++pub const Canvas = struct {
++    pub const width = 23;
++    pub const height = 11;
++    cells: [height][width]u8 = @splat(@splat(' ')),
++
++    /// Puts `mark` in the cell that `p` falls in. A point off the picture is left out.
++    pub fn plot(canvas: *Canvas, p: Point, mark: u8) void {
++        const column = @round(p.x * 2) + width / 2;
++        const row = height / 2 - @round(p.y); // y goes up, and rows go down
++        if (column < 0 or column >= width or row < 0 or row >= height) return;
++        canvas.cells[@intFromFloat(row)][@intFromFloat(column)] = mark;
++    }
++
++    pub fn write(canvas: *const Canvas, out: *std.Io.Writer) !void {
++        for (canvas.cells) |line| try out.print("{s}\n", .{std.mem.trimEnd(u8, &line, " ")});
++    }
++};
++
++test "the middle, up, and off the picture" {
++    var canvas: Canvas = .{};
++    canvas.plot(.{ .x = 0, .y = 0 }, 'o');
++    canvas.plot(.{ .x = 0, .y = 5 }, '^');
++    canvas.plot(.{ .x = 100, .y = -100 }, '!');
++    try std.testing.expectEqual('o', canvas.cells[5][11]);
++    try std.testing.expectEqual('^', canvas.cells[0][11]);
++    for (canvas.cells) |line| try std.testing.expect(std.mem.indexOfScalar(u8, &line, '!') == null);
++}
+diff --git src/circle.zig src/circle.zig
+new file mode 100644
+--- /dev/null
++++ src/circle.zig
+@@ -0,0 +1,33 @@
++//! Points on a circle, from an angle.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const geometry = @import("geometry.zig");
++const Point = geometry.Point;
++
++/// The point `radius` away from `centre`, `a` radians round from "straight right", counterclockwise.
++pub fn pointAt(centre: Point, radius: f32, a: f32) Point {
++    return .{ .x = centre.x + radius * @cos(a), .y = centre.y + radius * @sin(a) };
++}
++
++test "every point is the radius away from the centre" {
++    const hub: Point = .{ .x = 2, .y = -1 };
++    for (0..360) |d| {
++        const p = pointAt(hub, 5, angle.radians(@floatFromInt(d)));
++        try std.testing.expectApproxEqAbs(5, geometry.distance(hub, p), 0.0001);
++    }
++}
++
++test "a quarter turn is straight up, and half a turn straight left" {
++    const hub: Point = .{ .x = 0, .y = 0 };
++    const up = pointAt(hub, 1, angle.radians(90));
++    try std.testing.expectApproxEqAbs(0, up.x, 0.0001);
++    try std.testing.expectApproxEqAbs(1, up.y, 0.0001);
++    const left = pointAt(hub, 1, angle.radians(180));
++    try std.testing.expectApproxEqAbs(-1, left.x, 0.0001);
++    try std.testing.expectApproxEqAbs(0, left.y, 0.0001);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,7 +1,9 @@
+-//! gfx: the mathematics of drawing and motion. Step 2: angles, and a wheel that rolls.
++//! gfx: the mathematics of drawing and motion. Step 3: sine and cosine, and a wheel drawn with them.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
++const Canvas = @import("canvas.zig").Canvas;
++const circle = @import("circle.zig");
+ const geometry = @import("geometry.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -11,22 +13,35 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+-    const wheel = 0.34; // metres from the hub to the road
+-    try out.writeAll("degrees  radians  rolled\n");
+-    for ([_]f32{ 30, 57.3, 90, 180, 360 }) |d| {
++    try out.writeAll("degrees  cosine    sine\n");
++    for ([_]f32{ 0, 30, 45, 60, 90, 180, 270 }) |d| {
+         const a = angle.radians(d);
+-        try out.print("{d:>7}  {d:>7.3}  {d:.3} m\n", .{ d, a, angle.rolled(a, wheel) });
++        try out.print("{d:>7}  {d:>6.3}  {d:>6.3}\n", .{ d, tidy(@cos(a)), tidy(@sin(a)) });
+     }
++    try out.writeAll("\n");
+ 
+-    // The other way round: a kilometre of road, as turns of the wheel.
+-    const turned = 1000.0 / wheel; // radians
+-    try out.print("\n1 km turns the wheel {d:.0} radians, {d:.0} times round\n", .{ turned, turned / (2 * std.math.pi) });
++    const hub: geometry.Point = .{ .x = 0, .y = 0 };
++    var canvas: Canvas = .{};
++    for (0..120) |i| canvas.plot(circle.pointAt(hub, 5.2, angle.radians(@floatFromInt(i * 3))), '#');
++    for (0..8) |spoke| {
++        const a = angle.radians(@floatFromInt(spoke * 45));
++        for (1..9) |half| canvas.plot(circle.pointAt(hub, @as(f32, @floatFromInt(half)) / 2, a), '.');
++    }
++    canvas.plot(hub, 'o');
++    try canvas.write(out);
++}
++
++/// Rounding leaves numbers like -0.00000009 where the answer is 0: they'd print as -0.000.
++fn tidy(x: f32) f32 {
++    return if (@abs(x) < 0.0005) 0 else x;
+ }
+ 
+ test {
+     _ = angle;
++    _ = @import("canvas.zig");
++    _ = circle;
+     _ = geometry;
+ }

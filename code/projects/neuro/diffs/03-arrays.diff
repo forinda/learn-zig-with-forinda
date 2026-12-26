@@ -1,0 +1,330 @@
+diff --git src/learn.zig src/learn.zig
+deleted file mode 100644
+--- src/learn.zig
++++ /dev/null
+@@ -1,89 +0,0 @@
+-//! Learning: a line finds its own weight and bias from examples, by walking downhill.
+-
+-const std = @import("std");
+-
+-pub const Example = struct { x: f32, y: f32 };
+-
+-/// A neuron with one input: y = w × x + b.
+-pub const Line = struct {
+-    w: f32 = 0,
+-    b: f32 = 0,
+-
+-    pub fn answer(line: Line, x: f32) f32 {
+-        return line.w * x + line.b;
+-    }
+-};
+-
+-/// How wrong a line is: each mistake squared, averaged over the examples. 0 is perfect.
+-pub fn loss(line: Line, examples: []const Example) f32 {
+-    var total: f32 = 0;
+-    for (examples) |e| {
+-        const mistake = line.answer(e.x) - e.y;
+-        total += mistake * mistake;
+-    }
+-    return total / @as(f32, @floatFromInt(examples.len));
+-}
+-
+-/// The slope of the loss for w and for b: how fast the loss grows when each one grows.
+-pub fn slopes(line: Line, examples: []const Example) Line {
+-    var s: Line = .{};
+-    for (examples) |e| {
+-        const mistake = line.answer(e.x) - e.y;
+-        s.w += 2 * mistake * e.x;
+-        s.b += 2 * mistake;
+-    }
+-    const n: f32 = @floatFromInt(examples.len);
+-    return .{ .w = s.w / n, .b = s.b / n };
+-}
+-
+-/// The same slopes, measured: move each number a little both ways and see what the loss does. Slow, but hard to get
+-/// wrong, so it checks `slopes`.
+-pub fn measuredSlopes(line: Line, examples: []const Example) Line {
+-    const h = 0.01;
+-    var up = line;
+-    var down = line;
+-    up.w += h;
+-    down.w -= h;
+-    const w = (loss(up, examples) - loss(down, examples)) / (2 * h);
+-    up = line;
+-    down = line;
+-    up.b += h;
+-    down.b -= h;
+-    return .{ .w = w, .b = (loss(up, examples) - loss(down, examples)) / (2 * h) };
+-}
+-
+-/// One step of gradient descent: each number moves against its slope, `rate` times as far as the slope is steep.
+-pub fn step(line: *Line, examples: []const Example, rate: f32) void {
+-    const s = slopes(line.*, examples);
+-    line.w -= rate * s.w;
+-    line.b -= rate * s.b;
+-}
+-
+-/// Minutes to ride x kilometres: two for each, and one to get going.
+-pub const rides = [_]Example{ .{ .x = 0, .y = 1 }, .{ .x = 1, .y = 3 }, .{ .x = 2, .y = 5 }, .{ .x = 3, .y = 7 } };
+-
+-test "the slopes match the measured ones" {
+-    for ([_]Line{ .{}, .{ .w = 1, .b = -2 }, .{ .w = 3, .b = 4 } }) |line| {
+-        const formula = slopes(line, &rides);
+-        const measured = measuredSlopes(line, &rides);
+-        try std.testing.expectApproxEqAbs(measured.w, formula.w, 0.01);
+-        try std.testing.expectApproxEqAbs(measured.b, formula.b, 0.01);
+-    }
+-}
+-
+-test "a line learns two minutes a kilometre and one to get going" {
+-    var line: Line = .{};
+-    for (0..500) |_| step(&line, &rides, 0.05);
+-    try std.testing.expectApproxEqAbs(2, line.w, 0.01);
+-    try std.testing.expectApproxEqAbs(1, line.b, 0.01);
+-}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,31 +1,56 @@
+-//! neuro: a neural network from nothing. Step 2: a line that finds its own weight and bias.
++//! neuro: a neural network from nothing. Step 3: arrays, and the parts of NumPy a network needs.
++//!
++//!     neuro          power in three stages by four riders, worked on as NumPy would
++//!     neuro bench    two ways to multiply matrices, timed
+ 
+ const std = @import("std");
+-const learn = @import("learn.zig");
++const matrix = @import("matrix.zig");
++const Matrix = matrix.Matrix;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const rate = if (args.len > 1) try std.fmt.parseFloat(f32, args[1]) else 0.05;
++    const arena = init.arena.allocator();
++    const args = try init.minimal.args.toSlice(arena);
++    if (args.len > 1 and std.mem.eql(u8, args[1], "bench")) return bench(init.io, arena, out);
+ 
+-    var line: learn.Line = .{};
+-    const formula = learn.slopes(line, &learn.rides);
+-    const measured = learn.measuredSlopes(line, &learn.rides);
+-    try out.print("slopes at the start: w {d:.3}, b {d:.3}\n", .{ formula.w, formula.b });
+-    try out.print("measured:            w {d:.3}, b {d:.3}\n\n", .{ measured.w, measured.b });
+-    for (0..201) |i| {
+-        if (i < 4 or i % 50 == 0) {
+-            try out.print("step {d:>3}: loss {d:.4}, w {d:.3}, b {d:.3}\n", .{ i, learn.loss(line, &learn.rides), line.w, line.b });
+-        }
+-        learn.step(&line, &learn.rides, rate);
++    // Watts: a row for each rider, a column for each stage.
++    const watts: Matrix = try .from(arena, 4, 3, &.{ 280, 310, 250, 300, 350, 265, 210, 240, 190, 260, 280, 255 });
++    const stage_mean = try matrix.mean(arena, watts, .down);
++    try out.print("watts\n{f}\nmean of each stage\n{f}\n", .{ watts, stage_mean });
++    try out.print("mean of each rider\n{f}\n", .{try matrix.mean(arena, watts, .across)});
++    try out.print("above or below the stage's mean\n{f}\n", .{try matrix.zip(arena, watts, stage_mean, matrix.sub)});
++
++    // Points: how much each stage counts towards the climber's and the sprinter's prize.
++    const counts: Matrix = try .from(arena, 3, 2, &.{ 0.2, 0.5, 0.7, 0.1, 0.1, 0.4 });
++    const points = try matrix.mul(arena, watts, counts);
++    try out.print("points: watts x counts\n{f}\n", .{points});
++    try out.print("best climber: rider {d}\n", .{matrix.argMax((try points.transpose(arena)).row(0))});
++}
++
++fn bench(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    const n = 512;
++    var prng: std.Random.DefaultPrng = .init(1);
++    const a: Matrix = try .init(arena, n, n);
++    const b: Matrix = try .init(arena, n, n);
++    for (a.data, b.data) |*x, *y| {
++        x.* = prng.random().float(f32);
++        y.* = prng.random().float(f32);
++    }
++    inline for (.{ .{ "by definition", matrix.mulByDefinition }, .{ "along rows", matrix.mul } }) |way| {
++        const start = std.Io.Clock.awake.now(io);
++        const answer = try way[1](arena, a, b);
++        const took = start.durationTo(std.Io.Clock.awake.now(io));
++        try out.print("{s:<14} {d:>4} ms   (corner {d:.2})\n", .{ way[0], @as(u64, @intCast(took.toMilliseconds())), answer.at(0, 0) });
+     }
+ }
+ 
+ test {
+-    _ = learn;
++    _ = matrix;
+ }
+diff --git src/matrix.zig src/matrix.zig
+new file mode 100644
+--- /dev/null
++++ src/matrix.zig
+@@ -0,0 +1,188 @@
++//! A matrix, with the operations NumPy is used for most: element by element, along an axis, and multiplied.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++
++pub const Error = error{ShapeMismatch};
++
++pub const Matrix = struct {
++    rows: usize,
++    cols: usize,
++    data: []f32, // row after row, in one slice
++
++    /// A matrix of zeros. Its memory lives as long as the arena's.
++    pub fn init(arena: Allocator, rows: usize, cols: usize) !Matrix {
++        const data = try arena.alloc(f32, rows * cols);
++        @memset(data, 0);
++        return .{ .rows = rows, .cols = cols, .data = data };
++    }
++
++    /// Row `r`, as a slice of the matrix itself: writing to it changes the matrix.
++    pub fn row(m: Matrix, r: usize) []f32 {
++        return m.data[r * m.cols ..][0..m.cols];
++    }
++
++    pub fn at(m: Matrix, r: usize, c: usize) f32 {
++        return m.row(r)[c];
++    }
++
++    /// A matrix with these numbers, row after row.
++    pub fn from(arena: Allocator, rows: usize, cols: usize, values: []const f32) !Matrix {
++        if (values.len != rows * cols) return error.ShapeMismatch;
++        return .{ .rows = rows, .cols = cols, .data = try arena.dupe(f32, values) };
++    }
++
++    /// Rows become columns.
++    pub fn transpose(m: Matrix, arena: Allocator) !Matrix {
++        const t: Matrix = try .init(arena, m.cols, m.rows);
++        for (0..m.rows) |r| for (m.row(r), 0..) |v, c| {
++            t.row(c)[r] = v;
++        };
++        return t;
++    }
++
++    /// How `{f}` prints a matrix.
++    pub fn format(m: Matrix, w: *std.Io.Writer) !void {
++        for (0..m.rows) |r| {
++            for (m.row(r)) |v| try w.print("{d:>8.2}", .{v});
++            try w.writeAll("\n");
++        }
++    }
++};
++
++/// `op` on each pair of numbers, as `a + b` in NumPy. A side with one row or one column is repeated to fit the other
++/// (broadcasting).
++pub fn zip(arena: Allocator, a: Matrix, b: Matrix, comptime op: fn (f32, f32) f32) !Matrix {
++    const out: Matrix = try .init(arena, try fit(a.rows, b.rows), try fit(a.cols, b.cols));
++    for (0..out.rows) |r| for (out.row(r), 0..) |*v, c| {
++        const x = a.at(if (a.rows == 1) 0 else r, if (a.cols == 1) 0 else c);
++        const y = b.at(if (b.rows == 1) 0 else r, if (b.cols == 1) 0 else c);
++        v.* = op(x, y);
++    };
++    return out;
++}
++
++/// The size two sizes give together: the same, or whichever isn't 1.
++fn fit(a: usize, b: usize) Error!usize {
++    if (a == b or b == 1) return a;
++    return if (a == 1) b else error.ShapeMismatch;
++}
++
++pub fn add(x: f32, y: f32) f32 {
++    return x + y;
++}
++pub fn sub(x: f32, y: f32) f32 {
++    return x - y;
++}
++pub fn div(x: f32, y: f32) f32 {
++    return x / y;
++}
++
++pub const Axis = enum { down, across };
++
++/// The mean of each column (`down`, NumPy's axis=0) or of each row (`across`, axis=1).
++pub fn mean(arena: Allocator, m: Matrix, axis: Axis) !Matrix {
++    const out: Matrix = switch (axis) {
++        .down => try .init(arena, 1, m.cols),
++        .across => try .init(arena, m.rows, 1),
++    };
++    const n: f32 = @floatFromInt(if (axis == .down) m.rows else m.cols);
++    for (0..m.rows) |r| for (m.row(r), 0..) |v, c| {
++        out.data[if (axis == .down) c else r] += v / n;
++    };
++    return out;
++}
++
++/// Where the largest number is.
++pub fn argMax(values: []const f32) usize {
++    var best: usize = 0;
++    for (values, 0..) |v, i| {
++        if (v > values[best]) best = i;
++    }
++    return best;
++}
++
++/// `a` × `b`: each number of the answer is the dot product of a row of `a` and a column of `b`.
++pub fn mul(arena: Allocator, a: Matrix, b: Matrix) !Matrix {
++    if (a.cols != b.rows) return error.ShapeMismatch;
++    const out: Matrix = try .init(arena, a.rows, b.cols);
++    for (0..a.rows) |r| {
++        for (a.row(r), 0..) |x, k| {
++            for (out.row(r), b.row(k)) |*sum, y| sum.* += x * y; // along rows only: memory in order
++        }
++    }
++    return out;
++}
++
++/// The same, written the way the definition reads: one dot product at a time, down `b`'s columns.
++pub fn mulByDefinition(arena: Allocator, a: Matrix, b: Matrix) !Matrix {
++    if (a.cols != b.rows) return error.ShapeMismatch;
++    const out: Matrix = try .init(arena, a.rows, b.cols);
++    for (0..a.rows) |r| for (0..b.cols) |c| {
++        var sum: f32 = 0;
++        for (0..a.cols) |k| sum += a.at(r, k) * b.at(k, c); // jumps a whole row of b each time
++        out.row(r)[c] = sum;
++    };
++    return out;
++}
++
++test "a row is a view into the matrix" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const m: Matrix = try .init(arena.allocator(), 2, 3);
++    m.row(1)[2] = 7;
++    try std.testing.expectEqualSlices(f32, &.{ 0, 0, 0, 0, 0, 7 }, m.data);
++}
++
++test "broadcasting repeats one row or one column" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const m: Matrix = try .from(a, 2, 3, &.{ 1, 2, 3, 4, 5, 6 });
++    const row: Matrix = try .from(a, 1, 3, &.{ 10, 20, 30 });
++    const col: Matrix = try .from(a, 2, 1, &.{ 100, 200 });
++    try std.testing.expectEqualSlices(f32, &.{ 11, 22, 33, 14, 25, 36 }, (try zip(a, m, row, add)).data);
++    try std.testing.expectEqualSlices(f32, &.{ 101, 102, 103, 204, 205, 206 }, (try zip(a, m, col, add)).data);
++    const two: Matrix = try .from(a, 1, 2, &.{ 1, 2 });
++    try std.testing.expectError(error.ShapeMismatch, zip(a, m, two, add));
++}
++
++test "both ways of multiplying agree, and shapes are checked" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const x: Matrix = try .from(a, 1, 2, &.{ 1, 2 });
++    const w: Matrix = try .from(a, 2, 3, &.{ 0.5, 1, 0, -1, 0, 2 });
++    try std.testing.expectEqualSlices(f32, &.{ -1.5, 1, 4 }, (try mul(a, x, w)).data);
++    try std.testing.expectEqualSlices(f32, &.{ -1.5, 1, 4 }, (try mulByDefinition(a, x, w)).data);
++    try std.testing.expectError(error.ShapeMismatch, mul(a, w, x));
++}
++
++test "means, transpose and argMax" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const m: Matrix = try .from(a, 2, 3, &.{ 1, 2, 3, 5, 6, 7 });
++    try std.testing.expectEqualSlices(f32, &.{ 3, 4, 5 }, (try mean(a, m, .down)).data);
++    try std.testing.expectEqualSlices(f32, &.{ 2, 6 }, (try mean(a, m, .across)).data);
++    try std.testing.expectEqualSlices(f32, &.{ 1, 5, 2, 6, 3, 7 }, (try m.transpose(a)).data);
++    try std.testing.expectEqual(2, argMax(m.row(1)));
++}
