@@ -1,0 +1,114 @@
+{{-- Where four attention heads look, word by word (the Many heads page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { look } from '~/heads.ts'
+  import { words } from '~/memory.ts'
+  const sentences = [
+    [0, 1, 8, 16, 1, 5, 11],
+    [0, 1, 4, 8, 20, 12, 22, 2],
+    [0, 1, 8, 20, 12, 22, 2],
+    [0, 2, 10, 21, 15],
+  ]
+  let which = state(0)
+  const sentence = () => sentences[which]!
+  const name = (word: number) => (word === 0 ? '(start)' : words[word]!)
+  let now = state(6)
+  // Two squares wide, and a row for each word.
+  const lines = (x: number) =>
+    [0, 5, 10].map((at) => `M${x + at} 4v32`).join('') +
+    [0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => `M${x} ${4 + 4 * row}h10`).join('')
+  const at = () => Math.min(now, sentence().length - 1)
+  const seen = derived(() => look(sentence().slice(0, at() + 1)).shares)
+  const best = (shares: number[]) => shares.indexOf(Math.max(...shares))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (now < sentence().length - 1) now++
+    else {
+      now = 0
+      which = (which + 1) % sentences.length
+    }
+    timer = setTimeout(tick, now === sentence().length - 1 ? 2200 : 900)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      now = sentence().length - 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 37"
+    role="img"
+    aria-label="The words below each other, and for each of four heads a column of bars"
+  >
+    @for (shares of seen; track $index; let h = $index) {
+      <path class="grid" [d]="lines(14 + 12.5 * h)" />
+      <text font-size="2.3" text-anchor="middle" [x]="19 + 12.5 * h" y="3">head {{ h + 1 }}</text>
+      @for (share of shares; track $index; let i = $index) {
+        <rect
+          [class]="i === best(shares) ? 'rider' : 'dot'"
+          [x]="14 + 12.5 * h"
+          [y]="4.6 + 4 * i"
+          [width]="10 * share"
+          height="2.8"
+        />
+      }
+    }
+    @for (word of sentence(); track $index; let i = $index) {
+      <text
+        font-size="2.5"
+        x="1"
+        [y]="6.9 + 4 * i"
+        [opacity]="i <= at() ? 1 : 0.25"
+        [font-weight]="i === at() ? 700 : 400"
+      >
+        {{ name(word) }}
+      </text>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Sentence
+      <input type="range" min="0" max="3" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which + 1 }}</output></label
+    >
+    <label
+      >Word
+      <input
+        type="range"
+        min="0"
+        [max]="sentence().length - 1"
+        step="1"
+        [value]="at()"
+        (input)="now = Number($event.target.value)"
+      />
+      <output>{{ at() + 1 }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    “{{ name(sentence()[at()]!) }}” looks at: {{ seen.map((shares) => name(sentence()[best(shares)]!)).join(', ') }}
+  </p>
+  <figcaption>
+    The bold word looks back. A bar over the whole width is 100%, half of it is a square, and the largest share is
+    orange. Compare the last word of sentences 2 and 3, which differ only by "fast". Which heads notice?
+  </figcaption>
+</figure>
