@@ -302,13 +302,14 @@ export const maths: Project[] = [
     slug: 'drawing',
     code: 'gfx',
     title: 'Drawing',
-    summary: 'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, filled triangles, a road in perspective, and files that other programs can open.',
+    summary: 'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, filled triangles, a road in perspective, things in front of each other, and light and shade, up to a road over hills at sunset.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can draw straight lines on pixels with whole numbers, and save a picture that other programs can open',
       "I can fill triangles, run their corners' colours into each other, and join them without gaps",
       'I can turn places in space into pixels, and draw a road that runs to the horizon',
       'I can draw things in any order, and still have the nearest one in front at every pixel',
+      'I can light a scene: how bright each surface is, from the way it faces, and flat triangles that look round',
     ],
   },
 ]

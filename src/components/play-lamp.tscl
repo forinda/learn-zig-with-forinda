@@ -1,0 +1,92 @@
+{{-- Rays of the sun on a slope: the flatter they come in, the wider they're spread (the Light and shade page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { partFor } from '~/light.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let sun = state(50)
+  let slope = state(0)
+  let running = state(false)
+  const radians = (degrees: number) => (degrees * Math.PI) / 180
+  const straight = () => Math.max(0, Math.cos(radians(90 - sun + slope)))
+  /** A place on the slope, `along` it from the middle. */
+  const place = (along: number) => [along * Math.cos(radians(slope)), -along * Math.sin(radians(slope))] as const
+  /** Three rays, always one square apart. Each comes from the sun and ends on the slope. */
+  const rays = () => {
+    if (straight() < 0.02) return ''
+    const [x, y] = [Math.cos(radians(sun)), -Math.sin(radians(sun))]
+    return [-1, 0, 1]
+      .map((k) => {
+        const [px, py] = place(k / straight())
+        return `M${px} ${py}L${px + x * 9} ${py + y * 9}`
+      })
+      .join('')
+  }
+  const patch = () => {
+    if (straight() < 0.02) return ''
+    const end = Math.min(1 / straight(), 6)
+    return `M${place(-end).join(' ')}L${place(end).join(' ')}`
+  }
+  const grey = () => {
+    const part = Math.round(partFor(straight()) * 255)
+    return `rgb(${part} ${part} ${part})`
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    sun = (sun + 1) % 181
+    timer = setTimeout(tick, sun === 0 ? 700 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sun = (sun + 30) % 181
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -6 12 8"
+    role="img"
+    aria-label="Three parallel rays from the sun fall on a slope. The lower the sun, the further apart they land, and the darker the ground is"
+  >
+    <path class="grid" [d]="grid(-6, -6, 12, 8)" />
+    <path class="ring" [d]="rays()" />
+    <path class="path" style="stroke: #888" [d]="'M' + place(-7).join(' ') + 'L' + place(7).join(' ')" />
+    <path class="path" style="stroke-width: 6" [d]="patch()" />
+    <path class="goal" [d]="'M0 0L' + -2 * Math.sin(radians(slope)) + ' ' + -2 * Math.cos(radians(slope))" />
+    <rect x="-5.7" y="0.6" width="2" height="1.1" stroke="#888" stroke-width="0.04" [fill]="grey()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Sun
+      <input type="range" min="0" max="180" [value]="sun" (input)="sun = Number($event.target.value)" />
+      <output>{{ sun }}°</output></label
+    >
+    <label
+      >Slope
+      <input type="range" min="-40" max="40" [value]="slope" (input)="slope = Number($event.target.value)" />
+      <output>{{ slope }}°</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">light on the ground: {{ straight().toFixed(2) }}</p>
+  <figcaption>
+    The outer rays are always two squares apart. The thick line is the ground that they share, and the box at the bottom
+    shows how bright it is. The blue line in the middle points straight out of it. Where's the sun when it's brightest?
+  </figcaption>
+</figure>

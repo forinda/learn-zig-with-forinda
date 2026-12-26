@@ -1,0 +1,470 @@
+diff --git src/depth.zig src/depth.zig
+--- src/depth.zig
++++ src/depth.zig
+@@ -46,20 +46,34 @@ pub const DepthPicture = struct {
+         spot.* = color;
+     }
+ 
+-    /// A triangle in space. If one of its corners is behind you, it's left out.
++    pub const Corner = struct { at: Arrow3, color: Color };
++
++    /// A triangle in space, all in one colour.
+     pub fn triangle(deep: DepthPicture, camera: Camera, places: [3]Arrow3, color: Color) void {
+-        var corners: [3]Pixel = undefined;
++        var corners: [3]Corner = undefined;
++        for (&corners, places) |*corner, place| corner.* = .{ .at = place, .color = color };
++        deep.blended(camera, corners);
++    }
++
++    /// A triangle in space, whose corners' colours run into each other. If a corner is behind you, it's left out.
++    pub fn blended(deep: DepthPicture, camera: Camera, corners: [3]Corner) void {
++        var pixels_at: [3]Pixel = undefined;
+         var near: [3]f32 = undefined;
+-        for (places, &corners, &near) |place, *corner, *n| {
+-            corner.* = camera.see(place) orelse return;
+-            n.* = 1 / (place[2] - camera.at[2]);
++        for (corners, &pixels_at, &near) |corner, *p, *n| {
++            p.* = camera.see(corner.at) orelse return;
++            n.* = 1 / (corner.at[2] - camera.at[2]);
+         }
+-        var pixels = fill.Pixels.of(deep.picture, corners) orelse return;
++        var pixels = fill.Pixels.of(deep.picture, pixels_at) orelse return;
+         while (pixels.next()) |spot| {
+             const s = spot.shares;
+-            deep.set(spot.at, near[0] * s[0] + near[1] * s[1] + near[2] * s[2], color);
++            const nearness = near[0] * s[0] + near[1] * s[1] + near[2] * s[2];
++            // A near corner counts for more than its share on the screen.
++            const shares = [3]f32{ s[0] * near[0] / nearness, s[1] * near[1] / nearness, s[2] * near[2] / nearness };
++            deep.set(spot.at, nearness, fill.mixed(.{ corners[0].color, corners[1].color, corners[2].color }, shares));
+         }
+     }
+ };
+ 
+diff --git src/fill.zig src/fill.zig
+--- src/fill.zig
++++ src/fill.zig
+@@ -91,7 +91,7 @@ fn part(area: i64, whole: i64) f32 {
+ }
+ 
+ /// The three colours, each with its share. The shares together are 1.
+-fn mixed(colors: [3]Color, shares: [3]f32) Color {
++pub fn mixed(colors: [3]Color, shares: [3]f32) Color {
+     var r: f32 = 0;
+     var g: f32 = 0;
+     var b: f32 = 0;
+diff --git src/hills.zig src/hills.zig
+new file mode 100644
+--- /dev/null
++++ src/hills.zig
+@@ -0,0 +1,213 @@
++//! A road over hills, with pines beside it, in the light of the sun.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const ball = @import("ball.zig");
++const blend = @import("blend.zig");
++const Camera = @import("camera.zig").Camera;
++const Color = @import("color.zig").Color;
++const DepthPicture = @import("depth.zig").DepthPicture;
++const ease = @import("ease.zig");
++const lamp_ = @import("lamp.zig");
++const light = @import("light.zig");
++const Arrow3 = ball.Arrow3;
++const Lamp = lamp_.Lamp;
++
++const grass: Color = .{ .r = 95, .g = 150, .b = 70 };
++const stone: Color = .{ .r = 105, .g = 105, .b = 112 };
++const paint: Color = .{ .r = 245, .g = 245, .b = 235 };
++const needles: Color = .{ .r = 50, .g = 110, .b = 70 };
++
++/// The colours of one moment: high up in the sky, at the horizon, of the sun, and of the light from around.
++const Moment = struct { height: f32, sky: Color, horizon: Color, sun: Color, around: Color };
++
++const moments = [_]Moment{
++    .{ .height = -0.25, .sky = hex("0b1026"), .horizon = hex("1c2647"), .sun = hex("000000"), .around = hex("283250") },
++    .{ .height = 0, .sky = hex("2c3f70"), .horizon = hex("e88a5a"), .sun = hex("b0562c"), .around = hex("52567a") },
++    .{ .height = 0.45, .sky = hex("4f8cdc"), .horizon = hex("cdd9e8"), .sun = hex("fff2dc"), .around = hex("76859c") },
++};
++
++fn hex(comptime text: []const u8) Color {
++    return comptime Color.parse("#" ++ text) catch unreachable;
++}
++
++/// The colours when the sun is that high: a mix of the two moments around it.
++fn momentAt(height: f32) Moment {
++    if (height <= moments[0].height) return moments[0];
++    for (moments[0 .. moments.len - 1], moments[1..]) |a, b| {
++        if (height > b.height) continue;
++        const t = (height - a.height) / (b.height - a.height);
++        return .{
++            .height = height,
++            .sky = light.mix(a.sky, b.sky, t),
++            .horizon = light.mix(a.horizon, b.horizon, t),
++            .sun = light.mix(a.sun, b.sun, t),
++            .around = light.mix(a.around, b.around, t),
++        };
++    }
++    return moments[moments.len - 1];
++}
++
++/// The way to the sun. At 0 degrees it rises on the right, at 90 it's highest, and at 180 it sets on the left.
++fn sunAt(degrees: f32) Arrow3 {
++    const a = angle.radians(degrees);
++    return lamp_.unit(.{ @cos(a) * 0.5, @sin(a), 0.8 });
++}
++
++/// The middle of the road, that far along it.
++fn middle(z: f32) f32 {
++    return 7 * @sin(z * 0.017);
++}
++
++/// How high the ground is. The road goes up and down, and away from it there are hills.
++fn ground(x: f32, z: f32) f32 {
++    const road = 2.4 * @sin(z * 0.035);
++    const away = ease.Curve.at(.smooth, std.math.clamp((@abs(x - middle(z)) - 6) / 40, 0, 1));
++    return road + away * (7 + 6 * @sin(x * 0.06 + z * 0.03) + 4 * @sin(z * 0.051));
++}
++
++/// Straight out of the ground: how much it rises to the right and ahead tells you which way it leans.
++fn groundOut(x: f32, z: f32) Arrow3 {
++    const e = 0.5;
++    const right = (ground(x + e, z) - ground(x - e, z)) / (2 * e);
++    const ahead = (ground(x, z + e) - ground(x, z - e)) / (2 * e);
++    return lamp_.unit(.{ -right, 1, -ahead });
++}
++
++/// Everything about one picture that stays the same while it's drawn.
++const Scene = struct {
++    deep: DepthPicture,
++    camera: Camera,
++    lamp: Lamp,
++    horizon: Color,
++
++    /// The light on it, and then the fog in front of it.
++    fn corner(scene: Scene, at: Arrow3, out: Arrow3, color: Color) DepthPicture.Corner {
++        const lit = scene.lamp.on(color, out);
++        const away = @max(0, at[2] - scene.camera.at[2]);
++        return .{ .at = at, .color = blend.over(scene.horizon, blend.fog(away, 70), lit) };
++    }
++};
++
++const strip = 3; // metres
++const strips = 70;
++/// Where the ground is cut, to the side of the middle of the road.
++const cuts = [_]f32{ -130, -90, -62, -44, -30, -20, -12, -4, -0.12, 0.12, 4, 12, 20, 30, 44, 62, 90, 130 };
++
++/// What a driver sees after `driven` metres, with the sun at `degrees`.
++pub fn draw(deep: DepthPicture, driven: f32, degrees: f32) void {
++    const way = sunAt(degrees);
++    const now = momentAt(way[1]);
++    const eye: Arrow3 = .{ middle(driven) + 1.5, ground(middle(driven), driven) + 1.7, driven };
++    const scene: Scene = .{
++        .deep = deep,
++        .camera = .of(deep.picture.width, deep.picture.height, eye, 55),
++        .lamp = .{ .way = way, .color = now.sun, .around = now.around },
++        .horizon = now.horizon,
++    };
++    paintSky(scene, now);
++
++    const first: usize = @intFromFloat(@floor(driven / strip));
++    for (first..first + strips) |number| {
++        const near: f32 = @floatFromInt(number * strip);
++        for (cuts[0 .. cuts.len - 1], cuts[1..], 0..) |left, right, i| {
++            const color = switch (i) {
++                8 => if (number % 3 == 0) paint else stone,
++                7, 9 => stone,
++                else => grass,
++            };
++            var c: [4]DepthPicture.Corner = undefined;
++            for (&c, [4][2]f32{ .{ left, 0 }, .{ left, strip }, .{ right, strip }, .{ right, 0 } }) |*corner, p| {
++                // The first strip starts behind you. Cut it off where you begin to see.
++                const z = @max(near + p[1], driven + Camera.near + 0.01);
++                const x = middle(z) + p[0];
++                corner.* = scene.corner(.{ x, ground(x, z), z }, groundOut(x, z), color);
++            }
++            deep.blended(scene.camera, .{ c[0], c[1], c[2] });
++            deep.blended(scene.camera, .{ c[0], c[2], c[3] });
++        }
++        // Two pines for each strip, at places that look like chance but are always the same.
++        for ([_]f32{ -1, 1 }, 0..) |hand, i| {
++            const chance = @mod(@sin(@as(f32, @floatFromInt((number % 997) * 2 + i)) * 12.9898) * 437.585, 1);
++            const x = middle(near) + hand * (8 + chance * 50);
++            pine(scene, .{ x, ground(x, near), near }, 4 + 4 * @mod(chance * 7, 1));
++        }
++    }
++}
++
++/// A pointed hat with 8 sides. The arrows out of it are those of a round one, so it looks round.
++fn pine(scene: Scene, foot: Arrow3, height: f32) void {
++    const wide = height * 0.28;
++    const top = foot + Arrow3{ 0, height, 0 };
++    for (0..8) |i| {
++        var corners: [3]DepthPicture.Corner = undefined;
++        // The two at the bottom, and the top in between.
++        for (&corners, [_]f32{ 0, 1, 0.5 }, 0..) |*corner, more, k| {
++            const a = angle.radians(45 * (@as(f32, @floatFromInt(i)) + more));
++            const out = lamp_.unit(.{ @cos(a), wide / height, @sin(a) });
++            const at = if (k == 2) top else foot + Arrow3{ wide * @cos(a), 0, wide * @sin(a) };
++            corner.* = scene.corner(at, out, needles);
++        }
++        scene.deep.blended(scene.camera, corners);
++    }
++}
++
++fn paintSky(scene: Scene, now: Moment) void {
++    const picture = scene.deep.picture;
++    scene.deep.forget();
++    const sun = scene.camera.see(scene.camera.at + scene.lamp.way * @as(Arrow3, @splat(1000)));
++    const wide = @as(f32, @floatFromInt(picture.height)) * 0.05;
++    for (picture.colors, 0..) |*color, i| {
++        const row: f32 = @floatFromInt(i / picture.width);
++        const column: f32 = @floatFromInt(i % picture.width);
++        const down = @min(1, row / @as(f32, @floatFromInt(scene.camera.middle.y)));
++        color.* = light.mix(now.sky, now.horizon, down * down);
++        if (sun) |p| {
++            const away = std.math.hypot(column - @as(f32, @floatFromInt(p.x)), row - @as(f32, @floatFromInt(p.y)));
++            if (away <= wide) color.* = light.mix(hex("ffd9a0"), hex("fffbe8"), std.math.clamp(now.height * 3, 0, 1));
++        }
++    }
++}
++
++test "the arrow out of the ground is square to it" {
++    for ([_][2]f32{ .{ 3, 10 }, .{ 40, 70 }, .{ -25, 200 } }) |p| {
++        const out = groundOut(p[0], p[1]);
++        const e = 0.1;
++        const right: Arrow3 = .{ 2 * e, ground(p[0] + e, p[1]) - ground(p[0] - e, p[1]), 0 };
++        const ahead: Arrow3 = .{ 0, ground(p[0], p[1] + e) - ground(p[0], p[1] - e), 2 * e };
++        try std.testing.expectApproxEqAbs(0, ball.dot3(out, right), 0.001);
++        try std.testing.expectApproxEqAbs(0, ball.dot3(out, ahead), 0.001);
++        try std.testing.expectApproxEqAbs(1, ball.dot3(out, out), 0.001);
++    }
++}
++
++test "there's ground at your feet, wherever you are" {
++    const gpa = std.testing.allocator;
++    const deep: DepthPicture = try .init(gpa, 48, 27);
++    defer deep.deinit(gpa);
++    for (0..60) |i| {
++        draw(deep, @as(f32, @floatFromInt(i)) * 3.7, 90);
++        for (deep.nearness[48 * 26 ..]) |nearness| try std.testing.expect(nearness > 0);
++    }
++}
++
++test "at noon it's brighter than at sunset, and at night it's darkest" {
++    const gpa = std.testing.allocator;
++    const deep: DepthPicture = try .init(gpa, 48, 27);
++    defer deep.deinit(gpa);
++    var sums: [3]usize = .{ 0, 0, 0 };
++    for (&sums, [_]f32{ 270, 178, 90 }) |*sum, degrees| {
++        draw(deep, 50, degrees);
++        for (deep.picture.colors[48 * 14 ..]) |color| sum.* += @as(usize, color.r) + color.g + color.b;
++    }
++    try std.testing.expect(sums[0] < sums[1]);
++    try std.testing.expect(sums[1] < sums[2]);
++}
+diff --git src/lamp.zig src/lamp.zig
+new file mode 100644
+--- /dev/null
++++ src/lamp.zig
+@@ -0,0 +1,59 @@
++//! How bright a surface is: which way it faces, and where the light comes from.
++
++const std = @import("std");
++const ball = @import("ball.zig");
++const Arrow3 = ball.Arrow3;
++const Color = @import("color.zig").Color;
++const light = @import("light.zig");
++
++pub const Lamp = struct {
++    /// The way **to** the light, 1 long.
++    way: Arrow3,
++    color: Color,
++    /// The light that comes from everywhere, from the sky and the ground. It's in the shade too.
++    around: Color,
++
++    /// What you see of a surface. `out` is the arrow that points straight out of it, 1 long.
++    pub fn on(lamp: Lamp, surface: Color, out: Arrow3) Color {
++        const straight = @max(0, ball.dot3(out, lamp.way));
++        return .{
++            .r = part(surface.r, lamp.color.r, lamp.around.r, straight),
++            .g = part(surface.g, lamp.color.g, lamp.around.g, straight),
++            .b = part(surface.b, lamp.color.b, lamp.around.b, straight),
++        };
++    }
++
++    fn part(surface: u8, sun: u8, around: u8, straight: f32) u8 {
++        const arrives = light.amount(around) + straight * light.amount(sun);
++        return light.numberFor(@min(1, light.amount(surface) * arrives));
++    }
++};
++
++pub fn unit(a: Arrow3) Arrow3 {
++    return a / @as(Arrow3, @splat(@sqrt(ball.dot3(a, a))));
++}
++
++const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const above: Lamp = .{ .way = .{ 0, 1, 0 }, .color = white, .around = black };
++
++test "straight on it's all of the light, at 60 degrees half of it, and from behind nothing" {
++    try std.testing.expectEqual(255, above.on(white, .{ 0, 1, 0 }).r);
++    try std.testing.expectEqual(light.numberFor(0.5), above.on(white, .{ @sqrt(0.75), 0.5, 0 }).r);
++    try std.testing.expectEqual(black, above.on(white, .{ 1, 0, 0 }));
++    try std.testing.expectEqual(black, above.on(white, .{ 0, -1, 0 }));
++}
++
++test "in the shade there's still the light from around" {
++    const lamp: Lamp = .{ .way = .{ 0, 1, 0 }, .color = white, .around = .{ .r = 60, .g = 70, .b = 90 } };
++    try std.testing.expectEqual(lamp.around, lamp.on(white, .{ 0, -1, 0 }));
++}
++
++test "a red thing in blue light is black" {
++    const lamp: Lamp = .{ .way = .{ 0, 1, 0 }, .color = .{ .r = 0, .g = 0, .b = 255 }, .around = black };
++    try std.testing.expectEqual(black, lamp.on(.{ .r = 255, .g = 0, .b = 0 }, .{ 0, 1, 0 }));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,14 +1,19 @@
+-//! gfx: the mathematics of drawing and motion. Step 30: what's in front.
+-//! `zig build run` draws three planks in every order, `zig build run -- save planks.ppm` saves a large picture of them,
+-//! `zig build run -- depth depth.ppm` one of how near everything is, and `zig build run -- move` turns them until you
+-//! press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 31: light and shade, the last step of Drawing.
++//! `zig build run` prints how bright a leaning wall is and draws a road over hills, `zig build run -- save hills.ppm`
++//! saves a large picture of it, `zig build run -- move` drives along it, and `zig build run -- day` lets the sun go
++//! round. Both stop when you press Ctrl+C.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+ const Color = @import("color.zig").Color;
+ const DepthPicture = @import("depth.zig").DepthPicture;
++const hills = @import("hills.zig");
++const Lamp = @import("lamp.zig").Lamp;
+ const light = @import("light.zig");
+-const planks = @import("planks.zig");
++
++const width = 48;
++const height = 27;
++const afternoon = 145;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -17,55 +22,33 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len == 3 and std.mem.eql(u8, args[1], "save")) return save(init, args[2], false);
+-    if (args.len == 3 and std.mem.eql(u8, args[1], "depth")) return save(init, args[2], true);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out);
++    if (args.len == 3 and std.mem.eql(u8, args[1], "save")) return save(init, args[2]);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out, 0.6, 0);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "day")) return move(init, out, 0, 2);
+ 
+-    const right: DepthPicture = try .init(init.gpa, 200, 200);
+-    defer right.deinit(init.gpa);
+-    planks.all(right, 0);
+-
+-    const painted: DepthPicture = try .init(init.gpa, 200, 200);
+-    defer painted.deinit(init.gpa);
+-    const names = [_][]const u8{ "red", "green", "blue" };
+-    try out.writeAll("order               wrong pixels\n                    painted  with depth\n");
+-    for ([_][3]usize{ .{ 0, 1, 2 }, .{ 0, 2, 1 }, .{ 1, 0, 2 }, .{ 1, 2, 0 }, .{ 2, 0, 1 }, .{ 2, 1, 0 } }) |order| {
+-        try out.print("{s:<6}{s:<6}{s:<6}", .{ names[order[0]], names[order[1]], names[order[2]] });
+-        for ([_]bool{ true, false }, [_]usize{ 9, 12 }) |forgets, width| {
+-            painted.clear(planks.back);
+-            for (order) |number| {
+-                planks.draw(painted, number, 0);
+-                if (forgets) painted.forget();
+-            }
+-            var wrong: usize = 0;
+-            for (painted.picture.colors, right.picture.colors) |a, b| wrong += @intFromBool(!std.meta.eql(a, b));
+-            try out.print("{d:>[1]}", .{ wrong, width });
+-        }
+-        try out.writeAll("\n");
++    const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++    const lamp: Lamp = .{ .way = .{ 0, 1, 0 }, .color = white, .around = .{ .r = 0, .g = 0, .b = 0 } };
++    try out.writeAll("lamp above, white wall\nleans  light  colour\n");
++    for ([_]f32{ 0, 30, 60, 80, 90, 120 }) |degrees| {
++        const a = angle.radians(degrees);
++        const color = lamp.on(white, .{ @sin(a), @cos(a), 0 });
++        try out.print("{d:>4}°  {d:>5.2}  {f}\n", .{ degrees, light.amount(color.r), color });
+     }
+     try out.writeAll("\n");
+ 
+-    const small: DepthPicture = try .init(init.gpa, 36, 36);
+-    defer small.deinit(init.gpa);
+-    planks.all(small, 0);
+-    try small.picture.show(out);
++    const deep: DepthPicture = try .init(init.gpa, width, height);
++    defer deep.deinit(init.gpa);
++    hills.draw(deep, 0, afternoon);
++    try deep.picture.show(out);
+ }
+ 
+-fn save(init: std.process.Init, path: []const u8, only_depth: bool) !void {
+-    const deep: DepthPicture = try .init(init.gpa, 800, 800);
++fn save(init: std.process.Init, path: []const u8) !void {
++    const deep: DepthPicture = try .init(init.gpa, 960, 540);
+     defer deep.deinit(init.gpa);
+-    planks.all(deep, 0);
+-    if (only_depth) {
+-        // The nearest is white, and where there's nothing it's black.
+-        const least, const most = .{ 1.0 / 12.5, 1.0 / 9.2 };
+-        for (deep.picture.colors, deep.nearness) |*color, nearness| {
+-            const grey = light.numberFor(std.math.clamp((nearness - least) / (most - least), 0, 1));
+-            color.* = .{ .r = grey, .g = grey, .b = grey };
+-        }
+-    }
++    hills.draw(deep, 40, 172);
+     const file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
+     defer file.close(init.io);
+     var buffer: [4096]u8 = undefined;
+@@ -76,17 +59,20 @@ fn save(init: std.process.Init, path: []const u8, only_depth: bool) !void {
+ 
+-/// Turns the planks, 3 degrees for each frame, until you press Ctrl+C.
+-fn move(init: std.process.Init, out: *std.Io.Writer) !void {
+-    const deep: DepthPicture = try .init(init.gpa, 36, 36);
++/// Drives, or lets the sun go round, until you press Ctrl+C: so many metres and degrees for each frame.
++fn move(init: std.process.Init, out: *std.Io.Writer, metres: f32, degrees: f32) !void {
++    const deep: DepthPicture = try .init(init.gpa, width, height);
+     defer deep.deinit(init.gpa);
+-    var degrees: f32 = 0;
+-    while (true) : (degrees = @mod(degrees + 3, 360)) {
+-        planks.all(deep, angle.radians(degrees));
++    var driven: f32 = 0;
++    var sun: f32 = afternoon;
++    while (true) {
++        hills.draw(deep, driven, sun);
+         try deep.picture.show(out);
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(50), .awake);
+-        try out.print("\x1b[{d}A", .{deep.picture.height});
++        try init.io.sleep(.fromMilliseconds(40), .awake);
++        try out.print("\x1b[{d}A", .{height});
++        driven += metres;
++        sun = @mod(sun + degrees, 360);
+     }
+ }
+@@ -107,9 +93,11 @@ test {
+     _ = @import("ease.zig");
+     _ = @import("geometry.zig");
+     _ = @import("fill.zig");
++    _ = hills;
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+-    _ = @import("light.zig");
++    _ = @import("lamp.zig");
++    _ = light;
+     _ = @import("line.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+@@ -117,7 +105,7 @@ test {
+     _ = @import("part.zig");
+     _ = @import("picture.zig");
+     _ = @import("place.zig");
+-    _ = planks;
++    _ = @import("planks.zig");
+     _ = @import("quaternion.zig");
+     _ = @import("road.zig");
+     _ = @import("road3d.zig");
