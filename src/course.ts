@@ -375,6 +375,7 @@ export const ai: Project[] = [
       'I can work out how steep a function is with the rules, the chain rule included, and check it by measuring',
       'I can say what a matrix does to a space, join several into one, and tell when something gets lost',
       'I can work out a gradient, say which way it points, and walk downhill along it',
+      'I can tell from how a curve bends how large a step downhill may be',
     ],
   },
 ]

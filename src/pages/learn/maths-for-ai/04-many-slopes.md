@@ -105,10 +105,8 @@ You're looking for a line $wx + b$ through them. So the two numbers that go in a
 
 Tests first: at 0, 0 the loss is 21 and the gradient -17, -8, as on the page there. After 500 steps with rate 0.1, it has found 2 and 1. From which rate on does it fly away?
 
+If you'd like more: awalker in the fog feels only the slope under their feet. A ball that rolls also has its speed. Give the walk a memory: `speed = 0.9 * speed - rate * slope`, and then the step is the speed. It's called **momentum**. Compare both in the long valley, each with the best rate you can find. How many steps does each need until it's lower than 0.001? And does the ball always stop in the hollow it reaches first?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-A walker in the fog feels only the slope under their feet. A ball that rolls also has its speed. Give the walk a memory: `speed = 0.9 * speed - rate * slope`, and then the step is the speed. It's called **momentum**. Compare both in the long valley, each with the best rate you can find. How many steps does each need until it's lower than 0.001? And does the ball always stop in the hollow it reaches first?
