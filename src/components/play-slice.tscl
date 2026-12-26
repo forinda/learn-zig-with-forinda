@@ -1,0 +1,86 @@
+{{-- A height that depends on two numbers, cut open twice: along x and along y, each with its slope (the Many slopes page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { lands } from '~/land.ts'
+  const bowl = lands[0]!
+  let x = state(1)
+  let y = state(0.5)
+  let time = 0
+  const cut = (at: (n: number) => number) =>
+    Array.from({ length: 121 }, (_, i) => (-3 + i / 20).toFixed(2) + ',' + (-at(-3 + i / 20)).toFixed(3)).join(' ')
+  const height = () => bowl.at(x, y)
+  const touch = (n: number, slope: number) =>
+    'M' + (n - 1) + ' ' + -(height() - slope) + 'L' + (n + 1) + ' ' + -(height() + slope)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // First x moves, once there and back, and then y.
+    time = (time + 0.05) % (4 * Math.PI)
+    if (time < 2 * Math.PI) x = Math.round(150 * Math.sin(time)) / 100
+    else y = Math.round(150 * Math.sin(time)) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      x = 1.5
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-3 -7 13 8"
+    role="img"
+    aria-label="Two graphs side by side: the height along x on the left, and along y on the right, each with a line that touches it"
+  >
+    <path class="grid" [d]="grid(-3, -7, 13, 8)" />
+    <path class="ring" d="M-3 0H3M0 -7V1M4 0H10M7 -7V1" />
+    <polyline class="goal" [points]="cut((n) => bowl.at(n, y))" />
+    <path class="path" [d]="touch(x, bowl.slopes(x, y)[0])" />
+    <circle class="rider" r="0.16" [cx]="x" [cy]="-height()" />
+    <g transform="translate(7 0)">
+      <polyline class="goal" [points]="cut((n) => bowl.at(x, n))" />
+      <path class="path" [d]="touch(y, bowl.slopes(x, y)[1])" />
+      <circle class="rider" r="0.16" [cx]="y" [cy]="-height()" />
+    </g>
+  </svg>
+  <div class="play-controls">
+    <label
+      >x
+      <input type="range" min="-1.5" max="1.5" step="0.01" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <label
+      >y
+      <input type="range" min="-1.5" max="1.5" step="0.01" [value]="y" (input)="y = Number($event.target.value)" />
+      <output>{{ y.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    height {{ height().toFixed(2) }}, slope along x: {{ bowl.slopes(x, y)[0].toFixed(2) }}, along y:
+    {{ bowl.slopes(x, y)[1].toFixed(2) }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. On the left, y holds still, and on the right, x does. Move only x, and watch the
+    curve on the right: why does it move as well?
+  </figcaption>
+</figure>

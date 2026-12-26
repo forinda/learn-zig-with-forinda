@@ -102,10 +102,8 @@ Write a function `fold` that turns everything below 0 into 0, for each number of
 
 Tests first: `fold` leaves a point alone if both numbers are above 0. Folding twice is the same as folding once. And show with three points that no matrix can do what `fold` does: halfway between two points doesn't stay halfway.
 
+If you'd like more: `back` works only for two by two. Write one for any square matrix. Put the identity beside your matrix, and do the same to both until your matrix has become the identity: multiply a row by a number, take a multiple of one row away from another, or swap two rows. What has become of the other one is the way back. Test it with 100 matrices by chance, 5 × 5 each. And how do you notice that there's no way back, if rounding makes sure that nothing is ever exactly 0?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-`back` works only for two by two. Write one for any square matrix. Put the identity beside your matrix, and do the same to both until your matrix has become the identity: multiply a row by a number, take a multiple of one row away from another, or swap two rows. What has become of the other one is the way back. Test it with 100 matrices by chance, 5 × 5 each. And how do you notice that there's no way back, if rounding makes sure that nothing is ever exactly 0?

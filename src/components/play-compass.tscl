@@ -1,0 +1,89 @@
+{{-- A place on a map and an arrow that turns: how steep is it in that direction (the Many slopes page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { lands, map } from '~/land.ts'
+  const bowl = lands[0]!
+  const lines = map(bowl, 6, 4)
+  const P = { x: 2, y: 1 }
+  const [east, north] = bowl.slopes(P.x, P.y)
+  const rad = (n: number) => (n * Math.PI) / 180
+  const steep = (n: number) => east * Math.cos(rad(n)) + north * Math.sin(rad(n))
+  // The slope for every direction, as a graph below the map: 12 wide, from 0 to 360 degrees.
+  const wave = Array.from(
+    { length: 121 },
+    (_, i) => (i / 10 - 6).toFixed(2) + ',' + (6.5 - steep(3 * i) / 5).toFixed(3),
+  ).join(' ')
+  const length = Math.hypot(east, north)
+  let degrees = state(0)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    degrees = (degrees + 2) % 360
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      degrees = 50
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -4 12 12.5"
+    role="img"
+    aria-label="A map with rings of equal height, a blue arrow straight uphill, an orange arrow that turns, and below it a wave with the slope for each direction"
+  >
+    <path class="grid" [d]="grid(-6, -4, 12, 12.5)" />
+    <path class="ring" [d]="lines" />
+    <path class="goal" [d]="'M' + P.x + ' ' + -P.y + 'l' + (2 * east) / length + ' ' + (-2 * north) / length" />
+    <path
+      class="path"
+      [d]="'M' + P.x + ' ' + -P.y + 'l' + 2 * Math.cos(rad(degrees)) + ' ' + -2 * Math.sin(rad(degrees))"
+    />
+    <circle class="rider" r="0.16" [cx]="P.x" [cy]="-P.y" />
+    <path class="ring" d="M-6 6.5H6" />
+    <polyline class="goal" [points]="wave" />
+    <circle class="rider" r="0.16" [cx]="degrees / 30 - 6" [cy]="6.5 - steep(degrees) / 5" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Direction
+      <input
+        type="range"
+        min="0"
+        max="360"
+        step="1"
+        [value]="degrees"
+        (input)="degrees = Number($event.target.value)"
+      />
+      <output>{{ degrees + '°' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    towards {{ degrees }}°, the slope is {{ steep(degrees).toFixed(2) }}< 0 ? 'down' : 'up' }}
+  </p>
+  <figcaption>
+    A square on the map is 1 wide and 1 high, and each ring is one height. The blue arrow is the gradient's direction.
+    The wave below shows the slope for each direction, from 0° to 360°. What do you notice about the ring when the slope
+    is 0?
+  </figcaption>
+</figure>
