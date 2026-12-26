@@ -353,6 +353,7 @@ export const maths: Project[] = [
       "I can draw a photo and a turning shape with letters, bright where there's light",
       'I can draw thin lines and photos in a terminal, with eight dots in each character',
       'I can use colours in every terminal, and my program is just as clear without them',
+      'I can show how far a long job is and how long it still takes, in a terminal and in a log',
     ],
   },
 ]
