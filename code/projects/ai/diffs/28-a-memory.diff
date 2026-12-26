@@ -1,0 +1,774 @@
+diff --git src/corpus.zig src/corpus.zig
+new file mode 100644
+--- /dev/null
++++ src/corpus.zig
+@@ -0,0 +1,144 @@
++//! The words the network learns from: a small grammar that writes sentences and knows each word's part of speech.
++
++const std = @import("std");
++
++pub const Tag = enum { edge, determiner, adjective, noun, verb, auxiliary, preposition };
++pub const tag_count = std.enums.values(Tag).len;
++
++/// A word's number is its place here. Word 0 stands for the edge of a sentence, before its first word and after its last.
++pub const vocabulary = [_][]const u8{
++    ".",
++    "the", "every", "that", // determiners
++    "fast", "tired", "steep", "young", // adjectives
++    "rider", "team", "road", "bunch", // nouns
++    "climb", "sprint", "race", "ride", // nouns, and verbs
++    "sees", "likes", "wins", // verbs
++    "recover", // a verb, after an auxiliary
++    "can", "will", // auxiliaries
++    "near", "with", // prepositions
++};
++pub const edge = 0;
++
++/// The number of a word, or null for a word the network has never met.
++pub fn find(word: []const u8) ?u8 {
++    for (vocabulary, 0..) |known, i| if (std.mem.eql(u8, known, word)) return @intCast(i);
++    return null;
++}
++
++/// A place in a sentence: the words that fit (numbers `from` up to, not including, `to`) and what they are there.
++const Slot = struct { from: u8, to: u8, tag: Tag };
++
++const det: Slot = .{ .from = 1, .to = 4, .tag = .determiner };
++const adj: Slot = .{ .from = 4, .to = 8, .tag = .adjective };
++const noun: Slot = .{ .from = 8, .to = 16, .tag = .noun };
++const verb: Slot = .{ .from = 16, .to = 19, .tag = .verb };
++const base: Slot = .{ .from = 12, .to = 16, .tag = .verb }; // climb, sprint, race, ride again: verbs here
++const aux: Slot = .{ .from = 20, .to = 22, .tag = .auxiliary };
++const prep: Slot = .{ .from = 22, .to = 24, .tag = .preposition };
++const rest: Slot = .{ .from = 19, .to = 20, .tag = .verb };
++
++const patterns = [_][]const Slot{
++    &.{ det, noun, verb, det, noun },
++    &.{ det, adj, noun, verb, det, noun },
++    &.{ det, noun, verb, det, adj, noun },
++    &.{ det, noun, aux, rest },
++    &.{ det, adj, noun, aux, base, prep, det, noun },
++    &.{ det, noun, aux, base, prep, det, adj, noun },
++};
++pub const longest = 8;
++
++pub const Sentence = struct {
++    words: [longest]u8 = @splat(edge),
++    tags: [longest]Tag = @splat(.edge),
++    len: usize = 0,
++
++    pub fn random(r: std.Random) Sentence {
++        const pattern = patterns[r.uintLessThan(usize, patterns.len)];
++        var s: Sentence = .{ .len = pattern.len };
++        for (pattern, s.words[0..pattern.len], s.tags[0..pattern.len]) |slot, *word, *tag| {
++            word.* = r.intRangeLessThan(u8, slot.from, slot.to);
++            tag.* = slot.tag;
++        }
++        return s;
++    }
++
++    /// The word at `i`, counted from the first; the edge before the start and after the end.
++    pub fn at(s: Sentence, i: isize) u8 {
++        return if (i < 0 or i >= s.len) edge else s.words[@intCast(i)];
++    }
++
++    /// One sentence in five is kept away from training, to test on. The same sentence always gives the same answer.
++    pub fn heldOut(s: Sentence) bool {
++        return std.hash.Crc32.hash(s.words[0..s.len]) % 5 == 0;
++    }
++};
++
++/// A random sentence that is (or isn't) held out.
++pub fn draw(r: std.Random, held_out: bool) Sentence {
++    while (true) {
++        const s: Sentence = .random(r);
++        if (s.heldOut() == held_out) return s;
++    }
++}
++
++/// The mean loss of a writer that knows the grammar itself. No writer can do better in the long run: it is how much
++/// is left to chance (the entropy).
++pub fn floor() f64 {
++    var surprise: f64 = 0; // of a whole sentence: which pattern, then which word at each place
++    var words: f64 = 0;
++    for (patterns) |pattern| {
++        surprise += @log(@as(f64, patterns.len));
++        for (pattern) |slot| surprise += @log(@as(f64, @floatFromInt(slot.to - slot.from)));
++        words += @floatFromInt(pattern.len + 1); // and the edge that ends it
++    }
++    return surprise / words;
++}
++
++/// Whether the grammar could have written these words.
++pub fn allows(words: []const u8) bool {
++    for (patterns) |pattern| {
++        if (pattern.len != words.len) continue;
++        for (pattern, words) |slot, word| {
++            if (word < slot.from or word >= slot.to) break;
++        } else return true;
++    }
++    return false;
++}
++
++/// Whether a word is a noun in one sentence and a verb in another.
++pub fn ambiguous(word: u8) bool {
++    return word >= base.from and word < base.to;
++}
++
++test "the grammar allows what it writes, and nothing else" {
++    var prng: std.Random.DefaultPrng = .init(1);
++    for (0..1000) |_| {
++        const s: Sentence = .random(prng.random());
++        try std.testing.expect(allows(s.words[0..s.len]));
++    }
++    const the = find("the").?;
++    const rider = find("rider").?;
++    try std.testing.expect(!allows(&.{ the, the, rider }));
++    try std.testing.expectEqual(null, find("bicycle"));
++}
++
++test "about one sentence in five is held out" {
++    var prng: std.Random.DefaultPrng = .init(1);
++    var held: usize = 0;
++    for (0..10_000) |_| held += @intFromBool(Sentence.random(prng.random()).heldOut());
++    try std.testing.expect(held > 1700 and held < 2300);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,13 @@
+-//! ai: artificial intelligence from the ground up. Step 27: text cut into pieces.
+-//! `zig build run` prints numbers. `zig build run -- join`, `type` and `sizes` move until you press Ctrl+C.
+-//! `zig build run -- split "some text"` shows the pieces of your own text, and `file my.txt` learns from a file.
++//! ai: artificial intelligence from the ground up. Step 28: a network with a memory, that reads word by word.
++//! `zig build run` prints numbers. `zig build run -- read`, `back`, `learn` and `write` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const tokens = @import("tokens.zig");
+-const Tokenizer = tokens.Tokenizer;
+-
+-const story = @embedFile("story.txt");
++const corpus = @import("corpus.zig");
++const memories = @import("memory.zig");
++const training = @import("training.zig");
++const Reader = memories.Reader;
++const Recurrent = memories.Recurrent;
++const Study = memories.Study;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [4096]u8 = undefined;
+@@ -16,26 +17,19 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, join, type, sizes, split, file };
++    const Mode = enum { all, read, back, learn, write };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("join, type, sizes, split \"some text\", or file my.txt\n");
+-    if ((mode == .split or mode == .file) and args.len < 3) return out.writeAll("which one?  split \"some text\", or file my.txt\n");
++        return out.writeAll("read, back, learn or write\n");
++    var seed: u64 = undefined;
++    init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
++    var prng: std.Random.DefaultPrng = .init(seed);
++    const random = prng.random();
+     switch (mode) {
+-        .all => try all(arena, out),
+-        .join => try join(init.io, out),
+-        .type => try typed(init.io, arena, out),
+-        .sizes => try sizes(init.io, arena, out),
+-        .split => {
+-            const tokenizer: Tokenizer = try .learn(arena, story, 512);
+-            const some = try tokenizer.encode(arena, args[2]);
+-            try show(out, tokenizer, some);
+-            try out.print("\n{d} bytes, {d} tokens\n", .{ args[2].len, some.len });
+-        },
+-        .file => {
+-            const text = std.Io.Dir.cwd().readFileAlloc(init.io, args[2], arena, .limited(5_000_000)) catch |err|
+-                return out.print("{s}: {t}\n", .{ args[2], err });
+-            try table(arena, out, text);
+-        },
++        .all => _ = try trained(init.io, arena, out, true),
++        .read => try read(init.io, random, out, try trained(init.io, arena, out, false)),
++        .back => try back(init.io, random, out, try trained(init.io, arena, out, false)),
++        .learn => try learn(init.io, random, out),
++        .write => try write(init.io, random, out, try trained(init.io, arena, out, false)),
+     }
+ }
+ 
+@@ -44,140 +38,167 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+     try io.sleep(.fromMilliseconds(milliseconds), .awake);
+ }
+ 
+-/// The pieces, one after the other, on two backgrounds in turns. A line break is shown as ⏎.
+-fn show(out: *std.Io.Writer, tokenizer: Tokenizer, some: []const u16) !void {
+-    for (some, 0..) |token, i| {
+-        var buffer: [256]u8 = undefined;
+-        var piece: std.Io.Writer = .fixed(&buffer);
+-        tokenizer.decode(&piece, &.{token}) catch {}; // longer than 256 bytes: the start is enough
+-        try out.writeAll(if (i % 2 == 0) "\x1b[48;5;24;97m" else "\x1b[48;5;130;97m");
+-        const bytes = piece.buffered();
+-        // A part of a letter can't be shown on its own.
+-        if (!std.unicode.utf8ValidateSlice(bytes)) {
+-            for (bytes) |byte| try out.print("<{x}>", .{byte});
+-        } else for (bytes) |byte| {
+-            if (byte == '\n') try out.writeAll("⏎") else try out.writeByte(byte);
++/// The network from the file, or a new one that learns now and is kept. With `show`, it always learns, and says how it goes.
++fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, show: bool) !Recurrent {
++    var prng: std.Random.DefaultPrng = .init(28);
++    const random = prng.random();
++    const batches = 1000;
++    var study: Study = try .init(arena, random, 8, batches);
++    if (!show) {
++        if (training.load(io, arena, "words.net", study.net.params)) return study.net else |err| if (err != error.FileNotFound) return err;
++        try out.writeAll("it learns first, just this once\n");
++        try out.flush();
++    }
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    var reader: Reader = try .init(arena, study.net);
++    var weights: usize = 0;
++    for (study.net.params) |param| weights += param.values.len;
++    if (show) try out.print("{d} weights, a memory of {d} numbers\nbatches   what it learned   others   right sentences\n", .{ weights, reader.memory.len });
++    while (study.done < batches) {
++        _ = try study.batch(&scratch, random);
++        if (show and study.done % 200 == 0) {
++            const known = memories.judge(&reader, random, false, 2000);
++            const others = memories.judge(&reader, random, true, 2000);
++            try out.print("{d:>7} {d:>17.3} {d:>8.3} {d:>9} of 1000\n", .{ study.done, known, others, memories.allowed(&reader, random) });
++            try out.flush();
+         }
+     }
+-    try out.writeAll("\x1b[0m");
++    try training.save(io, arena, "words.net", study.net.params);
++    if (show) {
++        try out.print("the best possible: {d:.3}\n\n", .{corpus.floor()});
++        for (0..5) |_| {
++            var buffer: [corpus.longest + 1]u8 = undefined;
++            try sentence(out, memories.write(&reader, random, &buffer));
++            try out.writeAll("\n");
++        }
++    }
++    return study.net;
+ }
+ 
+-/// More pieces make the text shorter. But each new one helps less than the one before.
+-fn table(arena: std.mem.Allocator, out: *std.Io.Writer, text: []const u8) !void {
+-    try out.print("{d} bytes\n   pieces   tokens   bytes per token\n", .{text.len});
+-    for ([_]usize{ 256, 300, 400, 512, 1024, 2048 }) |size| {
+-        const tokenizer: Tokenizer = try .learn(arena, text, size);
+-        const some = try tokenizer.encode(arena, text);
+-        try out.print("{d:>9} {d:>8} {d:>17.2}\n", .{ 256 + tokenizer.pairs.len, some.len, @as(f64, @floatFromInt(text.len)) / @as(f64, @floatFromInt(@max(1, some.len))) });
+-        try out.flush();
+-        if (256 + tokenizer.pairs.len < size) break; // no pair is left
+-    }
++fn sentence(out: *std.Io.Writer, words: []const u8) !void {
++    for (words, 0..) |word, i| try out.print("{s}{s}", .{ if (i == 0) "" else " ", corpus.vocabulary[word] });
++    try out.writeAll(".");
+ }
+ 
+-fn all(arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+-    const tokenizer: Tokenizer = try .learn(arena, story, 512);
+-    try out.writeAll("the first ten pairs:");
+-    for (256..266) |number| {
+-        try out.writeAll(" \"");
+-        try tokenizer.decode(out, &.{@intCast(number)});
+-        try out.writeAll("\"");
+-    }
+-    try out.writeAll("\nthe longest pieces:\n");
+-    var long: usize = 0;
+-    for (256..256 + tokenizer.pairs.len) |number| {
+-        var buffer: [256]u8 = undefined;
+-        var piece: std.Io.Writer = .fixed(&buffer);
+-        try tokenizer.decode(&piece, &.{@intCast(number)});
+-        if (piece.end < 12) continue;
+-        try out.print("  {d} \"{f}\"\n", .{ number, std.zig.fmtString(piece.buffered()) });
+-        long += 1;
+-        if (long == 8) break;
+-    }
+-    for ([_][]const u8{ "Tina rode up the hill.", "The bicycle is steeper than strawberry.", "Zoë 🚲" }) |text| {
+-        const some = try tokenizer.encode(arena, text);
+-        try show(out, tokenizer, some);
+-        try out.print("  {d} bytes, {d} tokens\n ", .{ text.len, some.len });
+-        for (some) |token| try out.print(" {d}", .{token});
+-        try out.writeAll("\n");
++/// A bar that starts in the middle, for -1 to 1.
++fn bar(out: *std.Io.Writer, value: f64) !void {
++    const to: usize = @round(10 + 10 * std.math.clamp(value, -1, 1));
++    for (0..21) |i| try out.writeAll(if (i == 10) "│" else if ((i > 10 and i <= to) or (i < 10 and i >= to)) "█" else " ");
++}
++
++/// Word by word: the memory, and what it expects next.
++fn read(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Recurrent) !void {
++    var buffers: [2][64]f64 = undefined;
++    var reader: Reader = .{ .net = net, .memory = buffers[0][0..8], .next = buffers[1][0..8] };
++    while (true) {
++        const words = corpus.draw(random, true);
++        @memset(reader.memory, 0);
++        for (0..words.len + 1) |i| {
++            var chances: [corpus.vocabulary.len]f64 = undefined;
++            reader.read(words.at(@as(isize, @intCast(i)) - 1), &chances);
++            try out.writeAll("\x1b[2J\x1b[Hit has read: ");
++            for (words.words[0..i]) |word| try out.print("{s} ", .{corpus.vocabulary[word]});
++            try out.writeAll("\n\nits memory                 what could come next\n");
++            for (reader.memory) |value| {
++                const best = std.mem.findMax(f64, &chances);
++                try bar(out, value);
++                try out.print("      {s:<8} {d:>3.0}% ", .{ if (best == corpus.edge) "(end)" else corpus.vocabulary[best], 100 * chances[best] });
++                for (0..@trunc(20 * chances[best])) |_| try out.writeAll("▒");
++                try out.writeAll("\n");
++                chances[best] = 0;
++            }
++            try pause(io, out, 1300);
++        }
++        try pause(io, out, 1000);
+     }
+-    try out.writeAll("\nthe story: ");
+-    try table(arena, out, story);
+ }
+ 
+-/// The start of the story, and one pair after the other grows together.
+-fn join(io: std.Io, out: *std.Io.Writer) !void {
++/// It reads a sentence. Then the slope goes back, word by word, and gets a bar at each one.
++fn back(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Recurrent) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     while (true) {
+-        for (0..200) |count| {
+-            const tokenizer: Tokenizer = try .learn(arena.allocator(), story, 256 + count);
+-            const some = try tokenizer.encode(arena.allocator(), story);
+-            const start = try tokenizer.encode(arena.allocator(), story[0..437]);
+-            try out.print("\x1b[2J\x1b[H{d} pieces, and the whole story is {d} tokens", .{ 256 + count, some.len });
+-            if (count > 0) {
+-                try out.writeAll(". The newest: \"");
+-                var buffer: [256]u8 = undefined;
+-                var piece: std.Io.Writer = .fixed(&buffer);
+-                try tokenizer.decode(&piece, &.{@intCast(255 + count)});
+-                try out.print("{f}\"", .{std.zig.fmtString(piece.buffered())});
++        const words = corpus.draw(random, true);
++        const slopes = try memories.influence(arena.allocator(), net, words.words[0 .. words.len - 1], words.words[words.len - 1]);
++        const most = slopes[std.mem.findMax(f64, slopes)];
++        for (0..2 * slopes.len + 1) |turn| {
++            try out.writeAll("\x1b[2J\x1b[H");
++            for (slopes, 0..) |slope, i| {
++                const forwards = turn < slopes.len;
++                try out.print("{s:<9}", .{if (i <= turn) corpus.vocabulary[words.words[i]] else ""});
++                if (!forwards and i + turn + 1 >= 2 * slopes.len) {
++                    for (0..@max(1, @as(usize, @round(30 * slope / most)))) |_| try out.writeAll("█");
++                    try out.print(" {d:.4}", .{slope});
++                } else if (forwards and i == turn) try out.writeAll("↓");
++                try out.writeAll("\n");
+             }
+-            try out.writeAll("\n\n");
+-            try show(out, tokenizer, start);
+-            try out.writeAll("\n");
+-            try pause(io, out, if (count < 12) 900 else 250);
+-            _ = arena.reset(.retain_capacity);
++            if (turn >= slopes.len) try out.print("\nnext came \"{s}\", and the slope goes back\n", .{corpus.vocabulary[words.words[words.len - 1]]});
++            try pause(io, out, 450);
+         }
+-        try pause(io, out, 3000);
++        try pause(io, out, 2000);
++        _ = arena.reset(.retain_capacity);
+     }
+ }
+ 
+-/// A sentence types itself. With a new letter, there may be fewer tokens than before.
+-fn typed(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+-    const tokenizer: Tokenizer = try .learn(arena, story, 512);
+-    const sentences = [_][]const u8{ "The old rider looked at the big stone.", "The bicycle is steeper than strawberry.", "Zoë rides 🚲 up the hill, 1000 times!" };
+-    while (true) for (sentences) |sentence| {
+-        var letters = (try std.unicode.Utf8View.init(sentence)).iterator();
+-        while (letters.nextCodepointSlice()) |_| {
+-            const some = try tokenizer.encode(arena, sentence[0..letters.i]);
+-            try out.print("\x1b[2J\x1b[H{d} bytes, {d} tokens\n\n", .{ letters.i, some.len });
+-            try show(out, tokenizer, some);
+-            try out.writeAll("\n\n");
+-            for (some) |token| try out.print("{d} ", .{token});
+-            try out.writeAll("\n");
+-            try pause(io, out, 220);
++/// A new network learns, and writes a sentence every few batches. Those that the grammar doesn't allow are red.
++fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    while (true) {
++        var study: Study = try .init(arena.allocator(), random, 8, 1000);
++        var reader: Reader = try .init(arena.allocator(), study.net);
++        try out.writeAll("\x1b[2J\x1b[Hbatches   loss\n");
++        for (0..50) |turn| {
++            // Often at the beginning, when the most happens.
++            for (0..if (turn < 20) 5 else 30) |_| _ = try study.batch(&scratch, random);
++            var buffer: [corpus.longest + 1]u8 = undefined;
++            const words = memories.write(&reader, random, &buffer);
++            try out.print("{d:>7} {d:>6.2}   {s}", .{ study.done, memories.judge(&reader, random, true, 200), if (corpus.allows(words)) "\x1b[32m" else "\x1b[31m" });
++            try sentence(out, words);
++            try out.writeAll("\x1b[0m\n");
++            try pause(io, out, 200);
+         }
+-        try pause(io, out, 2500);
+-    };
++        try pause(io, out, 3000);
++        _ = arena.reset(.retain_capacity);
++    }
+ }
+ 
+-/// The number of tokens in the story, as bars, while the number of pieces grows.
+-fn sizes(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+-    const tokenizer: Tokenizer = try .learn(arena, story, 1024);
++/// It writes and writes, one word at a time.
++fn write(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Recurrent) !void {
++    var buffers: [2][64]f64 = undefined;
++    var reader: Reader = .{ .net = net, .memory = buffers[0][0..8], .next = buffers[1][0..8] };
++    var right: usize = 0;
++    var all: usize = 0;
+     while (true) {
+-        try out.writeAll("\x1b[2J\x1b[Hpieces   tokens in the story\n");
+-        var count: usize = 0;
+-        while (count <= tokenizer.pairs.len) : (count += 32) {
+-            const some = try (Tokenizer{ .pairs = tokenizer.pairs[0..count] }).encode(arena, story);
+-            try out.print("{d:>6} {d:>6} ", .{ 256 + count, some.len });
+-            for (0..some.len / 50) |_| try out.writeAll("█");
+-            try out.writeAll("\n");
+-            try pause(io, out, 250);
++        var buffer: [corpus.longest + 1]u8 = undefined;
++        const words = memories.write(&reader, random, &buffer);
++        for (words, 0..) |word, i| {
++            try out.print("{s}{s}", .{ if (i == 0) "" else " ", corpus.vocabulary[word] });
++            try pause(io, out, 90);
+         }
+-        try pause(io, out, 3000);
++        all += 1;
++        right += @intFromBool(corpus.allows(words));
++        try out.print(".{s}   \x1b[2m{d} of {d}\x1b[0m\n", .{ if (corpus.allows(words)) "" else "  \x1b[31mno sentence\x1b[0m", right, all });
++        try pause(io, out, 250);
+     }
+ }
+ 
+ test {
++    _ = corpus;
++    _ = memories;
+     _ = @import("agama.zig");
+     _ = @import("bayes.zig");
+     _ = @import("confidence.zig");
+diff --git src/memory.zig src/memory.zig
+new file mode 100644
+--- /dev/null
++++ src/memory.zig
+@@ -0,0 +1,330 @@
++//! A network with a memory: it reads one word after another, and after each one it guesses the next.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const corpus = @import("corpus.zig");
++const graphs = @import("graph.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++const Optimizer = @import("optimizer.zig").Optimizer;
++
++pub const Recurrent = struct {
++    /// What a word does to the memory, what the old memory does to the new one, a bias, and from the memory to the scores.
++    params: []Grid,
++
++    pub fn init(arena: Allocator, random: std.Random, words: usize, size: usize) !Recurrent {
++        const params = try arena.alloc(Grid, 5);
++        for (params, [_][2]usize{ .{ words, size }, .{ size, size }, .{ 1, size }, .{ size, words }, .{ 1, words } }) |*param, shape| {
++            param.* = try .init(arena, shape[0], shape[1]);
++            const spread = 1 / @sqrt(@as(f64, @floatFromInt(size)));
++            if (shape[0] > 1) for (param.values) |*w| {
++                w.* = spread * random.floatNorm(f64);
++            };
++        }
++        return .{ .params = params };
++    }
++
++    /// The same five grids are used for every word, so they go into the graph only once.
++    pub fn leaves(net: Recurrent, graph: *Graph) ![5]Id {
++        var ids: [5]Id = undefined;
++        for (&ids, net.params) |*id, param| id.* = try graph.leaf(param);
++        return ids;
++    }
++
++    /// An empty memory, a row for each text.
++    pub fn empty(net: Recurrent, graph: *Graph, texts: usize) !Id {
++        return graph.leaf(try .init(graph.arena, texts, net.params[1].rows));
++    }
++
++    /// Reads one word of each text: new memory = tanh(word W + old memory U + b).
++    pub fn read(net: Recurrent, graph: *Graph, own: [5]Id, memory: Id, words: []const u8) !Id {
++        const inputs: Grid = try .fixed(graph.arena, words.len, net.params[0].rows);
++        @memset(inputs.values, 0);
++        for (words, 0..) |word, text| inputs.values[text * inputs.cols + word] = 1;
++        const new = try graph.dot(try graph.leaf(inputs), own[0]);
++        const old = try graph.dot(memory, own[1]);
++        return graph.tanh(try graph.add(try graph.add(new, old), own[2]));
++    }
++
++    /// A score for each word that could come next.
++    pub fn scores(_: Recurrent, graph: *Graph, own: [5]Id, memory: Id) !Id {
++        return graph.add(try graph.dot(memory, own[3]), own[4]);
++    }
++
++    /// The average loss over all words but the first: each is guessed from those before it. `texts` has a row for each text.
++    pub fn cost(net: Recurrent, graph: *Graph, texts: []const []const u8) !Id {
++        const own = try net.leaves(graph);
++        var memory = try net.empty(graph, texts.len);
++        var sum = try graph.number(0);
++        const steps = texts[0].len - 1;
++        for (0..steps) |t| {
++            const words = try graph.arena.alloc(u8, texts.len);
++            const next = try graph.arena.alloc(usize, texts.len);
++            for (texts, words, next) |text, *word, *answer| {
++                word.* = text[t];
++                answer.* = text[t + 1];
++            }
++            memory = try net.read(graph, own, memory, words);
++            sum = try graph.add(sum, try graph.cost(try net.scores(graph, own, memory), next));
++        }
++        return graph.times(sum, try graph.number(1 / @as(f64, @floatFromInt(steps))));
++    }
++};
++
++/// Sentences one after another, with an edge before each: the dot. It stops when the text is full, even within a sentence.
++pub fn stream(random: std.Random, held_out: bool, text: []u8) void {
++    var at: usize = 0;
++    while (at < text.len) {
++        text[at] = corpus.edge;
++        const sentence = corpus.draw(random, held_out);
++        const some = @min(sentence.len, text.len - at - 1);
++        @memcpy(text[at + 1 ..][0..some], sentence.words[0..some]);
++        at += some + 1;
++    }
++}
++
++/// Reads and writes one word at a time, without any slopes. The memory is all it keeps of the words before.
++pub const Reader = struct {
++    net: Recurrent,
++    memory: []f64,
++    next: []f64,
++
++    pub fn init(arena: Allocator, net: Recurrent) !Reader {
++        const size = net.params[1].rows;
++        const both = try arena.alloc(f64, 2 * size);
++        @memset(both, 0);
++        return .{ .net = net, .memory = both[0..size], .next = both[size..] };
++    }
++
++    /// The probability of each word to come after this one.
++    pub fn read(reader: *Reader, word: u8, chances: []f64) void {
++        const p = reader.net.params;
++        const size = reader.memory.len;
++        for (reader.next, 0..) |*new, k| {
++            var sum = p[0].values[word * size + k] + p[2].values[k];
++            for (reader.memory, 0..) |old, j| sum += old * p[1].values[j * size + k];
++            new.* = std.math.tanh(sum);
++        }
++        std.mem.swap([]f64, &reader.memory, &reader.next);
++        var all: f64 = 0;
++        for (chances, 0..) |*chance, w| {
++            var sum = p[4].values[w];
++            for (reader.memory, 0..) |v, k| sum += v * p[3].values[k * chances.len + w];
++            chance.* = @exp(sum);
++            all += chance.*;
++        }
++        for (chances) |*chance| chance.* /= all;
++    }
++};
++
++/// Picks a place as often as its chance says.
++pub fn pick(chances: []const f64, at: f64) u8 {
++    var left = at;
++    for (chances, 0..) |chance, i| {
++        left -= chance;
++        if (left < 0) return @intCast(i);
++    }
++    return @intCast(chances.len - 1); // rounding can leave a crumb
++}
++
++/// One new sentence. It ends with a dot, or when it's longer than any that the grammar has.
++pub fn write(reader: *Reader, random: std.Random, buffer: *[corpus.longest + 1]u8) []const u8 {
++    @memset(reader.memory, 0);
++    var chances: [corpus.vocabulary.len]f64 = undefined;
++    var word: u8 = corpus.edge;
++    for (buffer, 0..) |*out, len| {
++        reader.read(word, &chances);
++        word = pick(&chances, random.float(f64));
++        if (word == corpus.edge) return buffer[0..len];
++        out.* = word;
++    }
++    return buffer;
++}
++
++/// Learns from many short streams at once, and takes smaller and smaller steps.
++pub const Study = struct {
++    net: Recurrent,
++    optimizer: Optimizer,
++    texts: [16][]u8,
++    batches: usize,
++    done: usize = 0,
++
++    /// Each text has 32 words, so the network never looks back further than 31.
++    pub fn init(arena: Allocator, random: std.Random, size: usize, batches: usize) !Study {
++        const net: Recurrent = try .init(arena, random, corpus.vocabulary.len, size);
++        var texts: [16][]u8 = undefined;
++        for (&texts) |*text| text.* = try arena.alloc(u8, 32);
++        return .{ .net = net, .optimizer = try .init(arena, .adam, 0.02, net.params), .texts = texts, .batches = batches };
++    }
++
++    pub fn batch(study: *Study, scratch: *std.heap.ArenaAllocator, random: std.Random) !f64 {
++        defer _ = scratch.reset(.retain_capacity);
++        for (study.texts) |text| stream(random, false, text);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const loss = try study.net.cost(&graph, &study.texts);
++        graph.backward(loss);
++        study.optimizer.rate = 0.02 * (1 - @as(f64, @floatFromInt(study.done)) / @as(f64, @floatFromInt(study.batches)));
++        study.optimizer.step(study.net.params);
++        study.done += 1;
++        return graph.at(loss).values[0];
++    }
++};
++
++/// The average loss for each next word, in `many` sentences.
++pub fn judge(reader: *Reader, random: std.Random, held_out: bool, many: usize) f64 {
++    var chances: [corpus.vocabulary.len]f64 = undefined;
++    var sum: f64 = 0;
++    var words: f64 = 0;
++    for (0..many) |_| {
++        const sentence = corpus.draw(random, held_out);
++        @memset(reader.memory, 0);
++        var word: u8 = corpus.edge;
++        for (0..sentence.len + 1) |i| {
++            reader.read(word, &chances);
++            word = sentence.at(@intCast(i));
++            sum -= @log(chances[word]);
++            words += 1;
++        }
++    }
++    return sum / words;
++}
++
++/// How many of a thousand new sentences the grammar allows.
++pub fn allowed(reader: *Reader, random: std.Random) usize {
++    var buffer: [corpus.longest + 1]u8 = undefined;
++    var count: usize = 0;
++    for (0..1000) |_| count += @intFromBool(corpus.allows(write(reader, random, &buffer)));
++    return count;
++}
++
++/// It reads `words`, and guesses `answer`. How large is the slope at the memory after each of the words? That's how much a change
++/// back then would still matter now.
++pub fn influence(arena: Allocator, net: Recurrent, words: []const u8, answer: u8) ![]f64 {
++    var graph: Graph = .{ .arena = arena };
++    const own = try net.leaves(&graph);
++    var memory = try net.empty(&graph, 1);
++    const memories = try arena.alloc(Id, words.len);
++    for (words, memories) |word, *id| {
++        memory = try net.read(&graph, own, memory, &.{word});
++        id.* = memory;
++    }
++    graph.backward(try graph.cost(try net.scores(&graph, own, memory), &.{answer}));
++    const out = try arena.alloc(f64, words.len);
++    for (out, memories) |*size, id| {
++        size.* = 0;
++        for (graph.at(id).slopes) |slope| size.* += slope * slope;
++        size.* = @sqrt(size.*);
++    }
++    for (net.params) |param| @memset(param.slopes, 0); // nobody learns from this
++    return out;
++}
++
++test "slopes through time agree with the measured ones" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(28);
++    const net: Recurrent = try .init(arena.allocator(), prng.random(), 4, 3);
++    const texts = [_][]const u8{ &.{ 0, 1, 2, 3, 1, 0 }, &.{ 0, 3, 3, 2, 0, 1 } };
++    var graph: Graph = .{ .arena = arena.allocator() };
++    graph.backward(try net.cost(&graph, &texts));
++    for (net.params) |param| for (param.values, param.slopes) |*w, slope| {
++        const was = w.*;
++        var sides: [2]f64 = undefined;
++        for (&sides, [_]f64{ 1e-5, -1e-5 }) |*side, move| {
++            w.* = was + move;
++            var again: Graph = .{ .arena = arena.allocator() };
++            side.* = again.at(try net.cost(&again, &texts)).values[0];
++        }
++        w.* = was;
++        try std.testing.expectApproxEqAbs((sides[0] - sides[1]) / 2e-5, slope, 1e-8);
++    };
++}
++
++test "the reader gives the same chances as the graph" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(28);
++    const net: Recurrent = try .init(arena.allocator(), prng.random(), 4, 3);
++    var reader: Reader = try .init(arena.allocator(), net);
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const own = try net.leaves(&graph);
++    var memory = try net.empty(&graph, 1);
++    for ([_]u8{ 0, 2, 2, 1, 3 }) |word| {
++        var chances: [4]f64 = undefined;
++        reader.read(word, &chances);
++        memory = try net.read(&graph, own, memory, &.{word});
++        const scores = graph.at(try net.scores(&graph, own, memory)).values;
++        for (chances, 0..) |chance, w| try std.testing.expectApproxEqAbs(graphs.share(scores, w), chance, 1e-12);
++    }
++}
++
++test "the first word still matters five words later" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(28);
++    const net: Recurrent = try .init(arena.allocator(), prng.random(), 4, 3);
++    var last: [2][4]f64 = undefined;
++    for (&last, [_]u8{ 1, 2 }) |*chances, first| {
++        var reader: Reader = try .init(arena.allocator(), net);
++        for ([_]u8{ first, 0, 0, 0, 0, 0 }) |word| reader.read(word, chances);
++    }
++    try std.testing.expect(@abs(last[0][0] - last[1][0]) > 1e-6);
++}
++
++test "it learns, and writes better sentences than at the start" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(28);
++    var study: Study = try .init(arena.allocator(), prng.random(), 8, 100);
++    var reader: Reader = try .init(arena.allocator(), study.net);
++    const before = judge(&reader, prng.random(), true, 100);
++    for (0..100) |_| _ = try study.batch(&scratch, prng.random());
++    try std.testing.expect(judge(&reader, prng.random(), true, 100) < before - 1);
++}
++
++test "the influence of the last word is the slope at the scores, sent back once" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(28);
++    const net: Recurrent = try .init(arena.allocator(), prng.random(), 4, 3);
++    const sizes = try influence(arena.allocator(), net, &.{ 0, 1, 2 }, 3);
++    try std.testing.expectEqual(3, sizes.len);
++    // By hand: at the scores the slope is p, and p - 1 for the right answer.
++    var reader: Reader = try .init(arena.allocator(), net);
++    var p: [4]f64 = undefined;
++    for ([_]u8{ 0, 1, 2 }) |word| reader.read(word, &p);
++    p[3] -= 1;
++    var sum: f64 = 0;
++    for (0..3) |k| {
++        var slope: f64 = 0;
++        for (p, 0..) |v, w| slope += v * net.params[3].values[k * 4 + w];
++        sum += slope * slope;
++    }
++    try std.testing.expectApproxEqAbs(@sqrt(sum), sizes[2], 1e-12);
++}
++
++test "a stream is whole sentences, with an edge before each" {
++    var prng: std.Random.DefaultPrng = .init(28);
++    var text: [200]u8 = undefined;
++    stream(prng.random(), false, &text);
++    try std.testing.expectEqual(corpus.edge, text[0]);
++    var sentences = std.mem.splitScalar(u8, text[1..], corpus.edge);
++    while (sentences.next()) |one| if (sentences.peek() != null) try std.testing.expect(corpus.allows(one));
++}
