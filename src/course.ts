@@ -274,11 +274,12 @@ export const maths: Project[] = [
     slug: 'motion',
     code: 'gfx',
     title: 'Motion',
-    summary: 'Things that move by themselves: falling, jumping and orbiting, the same at every frame rate.',
+    summary: 'Things that move by themselves: falling, jumping, orbiting, and going from A to B so that it feels right.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can make things fall and jump the way I want, the same at every frame rate',
       'I can step something through time without it gaining speed from nothing, and test that over a long run',
+      'I can move anything from A to B so that it feels right, along a straight or a bent path',
     ],
   },
 ]
