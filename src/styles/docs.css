@@ -245,6 +245,25 @@ pre code {
 .code-group > .code-block::before {
   border-top-left-radius: 0;
 }
+/* The tabs' scrollbar right below them, and not below the code (src/components/tab-scroll.tscl). */
+.code-group.has-tab-bar {
+  scrollbar-width: none;
+}
+.tab-bar {
+  position: sticky;
+  left: 0;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  width: 100cqi;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tab-bar > div {
+  height: 1px;
+}
+.code-group.has-tab-bar > .code-block {
+  grid-row: 3;
+}
 .code-block pre {
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
