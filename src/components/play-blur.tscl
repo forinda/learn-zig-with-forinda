@@ -1,0 +1,56 @@
+{{-- A photo, blurred with a bell of any width, and what the blur took away added again (the Blur and sharpen page). Styled
+     in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, bell, blur, coinPhoto, planes, together } from '~/photo.ts'
+  const old = planes(coinPhoto())
+  let radius = state(2)
+  let more = state(0)
+  const result = () => {
+    const soft = old.map((plane) => blur(plane, radius))
+    if (more === 0) return address(together(soft))
+    // The photo, and what the blur took away once more.
+    return address(
+      together(
+        old.map((plane, k) => ({
+          ...plane,
+          values: plane.values.map((was, i) => was + more * (was - soft[k]!.values[i]!)),
+        })),
+      ),
+    )
+  }
+  const side = () => 2 * radius + 1
+  // The weights as bars, one for each pixel. The tallest is always as high.
+  const bars = () => {
+    const weights = bell(radius)
+    const most = Math.max(...weights)
+    return weights.map((w, i) => `M${20 - radius + i - 0.5} 37v${-((w / most) * 6).toFixed(3)}h1V37z`).join('')
+  }
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 37" role="img" aria-label="A photo of coins, and below it the weights as bars">
+    <foreignObject width="40" height="30"><img class="pixels" alt="" [src]="result()" /></foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.12" [d]="grid(0, 0, 40, 30)" />
+    <path class="grid" [d]="grid(0, 31, 40, 6)" />
+    <path fill="#2f6fe0" [d]="bars()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Radius
+      <input type="range" min="0" max="8" [value]="radius" (input)="radius = Number($event.target.value)" />
+      <output>{{ radius }}</output></label
+    >
+    <label
+      >Sharpen
+      <input type="range" min="0" max="4" step="0.5" [value]="more" (input)="more = Number($event.target.value)" />
+      <output>{{ more.toFixed(1) }}</output></label
+    >
+  </div>
+  <p class="play-numbers">one pass {{ side() * side() }}, two passes {{ 2 * side() }}</p>
+  <figcaption>
+    A square is a pixel, and the bars are the weights of a row. The numbers are how many pixels have to be added up for
+    each new one. With Sharpen at 0 you see the blurred photo.
+  </figcaption>
+</figure>

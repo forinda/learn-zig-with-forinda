@@ -157,6 +157,52 @@ export const average = (old: Photo, width: number, height: number) =>
     return [numberFor(sum[0]! / all), numberFor(sum[1]! / all), numberFor(sum[2]! / all)]
   })
 
+/** A piece of a photo. */
+export const crop = (old: Photo, left: number, top: number, width: number, height: number) =>
+  make(width, height, (x, y) => at(old, left + x, top + y))
+
+/** One number for each pixel, which may also be a fraction or less than 0 (as in gfx's filter.zig). */
+export type Plane = { width: number; height: number; values: number[] }
+
+/** Each new value is a sum of the old one and its neighbours, each with a weight. Past the edge, the edge counts. */
+export function filter(old: Plane, width: number, height: number, weights: readonly number[]): Plane {
+  const { width: w, height: h, values } = old
+  const [left, top] = [(width - 1) / 2, (height - 1) / 2]
+  return {
+    width: w,
+    height: h,
+    values: values.map((_, i) => {
+      const [x, y] = [i % w, Math.floor(i / w)]
+      let sum = 0
+      for (let k = 0; k < weights.length; k++) {
+        const p = Math.min(Math.max(x + (k % width) - left, 0), w - 1)
+        const q = Math.min(Math.max(y + Math.floor(k / width) - top, 0), h - 1)
+        sum += weights[k]! * values[q * w + p]!
+      }
+      return sum
+    }),
+  }
+}
+/** Weights in a row that fall off like a bell, and together they're 1. */
+export function bell(radius: number) {
+  const wide = Math.max(radius / 2.5, 0.01)
+  const row = Array.from({ length: 2 * radius + 1 }, (_, i) => Math.exp(-(((i - radius) / wide) ** 2) / 2))
+  const sum = row.reduce((a, b) => a + b, 0)
+  return row.map((weight) => weight / sum)
+}
+export function blur(old: Plane, radius: number) {
+  const weights = bell(radius)
+  return filter(filter(old, weights.length, 1, weights), 1, weights.length, weights)
+}
+/** The light of red, green and blue, each in a plane of its own, and back. */
+export const planes = ({ width, height, data }: Photo) =>
+  [0, 1, 2].map((k): Plane => ({ width, height, values: data.filter((_, i) => i % 3 === k).map(amount) }))
+export const together = (three: Plane[]) =>
+  make(three[0]!.width, three[0]!.height, (x, y): Rgb => {
+    const [r, g, b] = three.map(({ width, values }) => numberFor(values[y * width + x]!))
+    return [r!, g!, b!]
+  })
+
 /** The photo as an address for an `<img class="pixels">`: a BMP file, which needs nothing but a few numbers in front of the pixels. */
 export function address({ width, height, data }: Photo) {
   const row = Math.ceil((3 * width) / 4) * 4
