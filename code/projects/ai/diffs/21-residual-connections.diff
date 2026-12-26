@@ -1,0 +1,447 @@
+diff --git src/deep.zig src/deep.zig
+new file mode 100644
+--- /dev/null
++++ src/deep.zig
+@@ -0,0 +1,105 @@
++//! Networks with very many layers, and a road past each of them.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const graphs = @import("graph.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++
++pub const Deep = struct {
++    /// Weights and biases in turns: one layer in, then all the middle ones, which are equally wide, and one out.
++    params: []Grid,
++    /// With the road, each middle layer only adds something to what comes in.
++    road: bool,
++
++    pub fn init(arena: Allocator, random: std.Random, inputs: usize, wide: usize, layers: usize, outputs: usize, road: bool) !Deep {
++        const params = try arena.alloc(Grid, 2 * (layers + 2));
++        for (0..layers + 2) |layer| {
++            const from = if (layer == 0) inputs else wide;
++            const to = if (layer == layers + 1) outputs else wide;
++            params[2 * layer] = try .init(arena, from, to);
++            params[2 * layer + 1] = try .init(arena, 1, to);
++            for (params[2 * layer].values) |*w| w.* = random.floatNorm(f64) / @sqrt(@as(f64, @floatFromInt(from)));
++        }
++        return .{ .params = params, .road = road };
++    }
++
++    /// The scores. `seen` gets the place of the result of each middle layer, as far as there's room.
++    pub fn forward(deep: Deep, graph: *Graph, inputs: Grid, seen: []Id) !Id {
++        const last = deep.params.len / 2 - 1;
++        var x = try graph.tanh(try deep.through(graph, try graph.leaf(inputs), 0));
++        for (1..last) |i| {
++            const more = try graph.tanh(try deep.through(graph, x, i));
++            x = if (deep.road) try graph.add(x, more) else more;
++            if (i <= seen.len) seen[i - 1] = x;
++        }
++        return deep.through(graph, x, last);
++    }
++
++    fn through(deep: Deep, graph: *Graph, x: Id, i: usize) !Id {
++        return graph.add(try graph.dot(x, try graph.leaf(deep.params[2 * i])), try graph.leaf(deep.params[2 * i + 1]));
++    }
++};
++
++/// How large the slopes of a grid are: the root of their average square.
++pub fn size(grid: Grid) f64 {
++    var sum: f64 = 0;
++    for (grid.slopes) |s| sum += s * s;
++    return @sqrt(sum / @as(f64, @floatFromInt(grid.slopes.len)));
++}
++
++/// Two arms that wind around each other.
++pub fn spirals(random: std.Random, inputs: Grid, answers: []usize) void {
++    for (answers, 0..) |*answer, i| {
++        answer.* = i % 2;
++        const along = random.float(f64);
++        const turn = 1.5 * std.math.tau * @sqrt(along) + std.math.pi * @as(f64, @floatFromInt(i % 2));
++        const far = 0.2 + 1.8 * @sqrt(along);
++        inputs.values[2 * i] = far * @cos(turn) + 0.04 * random.floatNorm(f64);
++        inputs.values[2 * i + 1] = far * @sin(turn) + 0.04 * random.floatNorm(f64);
++    }
++}
++
++test "layers whose weights are all 0 change nothing, if there's a road" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const deep: Deep = try .init(arena.allocator(), prng.random(), 2, 8, 30, 2, true);
++    for (deep.params[2 .. deep.params.len - 2]) |param| @memset(param.values, 0);
++    // The same network without all the layers in between.
++    const short: Deep = .{ .params = try std.mem.concat(arena.allocator(), Grid, &.{ deep.params[0..2], deep.params[deep.params.len - 2 ..] }), .road = true };
++    const inputs: Grid = try .init(arena.allocator(), 4, 2);
++    for (inputs.values) |*x| x.* = prng.random().floatNorm(f64);
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const a = graph.at(try deep.forward(&graph, inputs, &.{}));
++    const b = graph.at(try short.forward(&graph, inputs, &.{}));
++    try std.testing.expectEqualSlices(f64, b.values, a.values);
++}
++
++test "with the road, the slope still arrives at the first of 20 layers" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const inputs: Grid = try .init(arena.allocator(), 50, 2);
++    var answers: [50]usize = undefined;
++    var shares: [2]f64 = undefined;
++    for (&shares, [_]bool{ false, true }) |*share, road| {
++        var prng: std.Random.DefaultPrng = .init(2);
++        spirals(prng.random(), inputs, &answers);
++        const deep: Deep = try .init(arena.allocator(), prng.random(), 2, 16, 20, 2, road);
++        var graph: Graph = .{ .arena = arena.allocator() };
++        var seen: [20]Id = undefined;
++        graph.backward(try graph.cost(try deep.forward(&graph, inputs, &seen), &answers));
++        share.* = size(graph.at(seen[0])) / size(graph.at(seen[19]));
++    }
++    try std.testing.expect(shares[0] < 0.2);
++    try std.testing.expect(shares[1] > 1);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,14 +1,13 @@
+-//! ai: artificial intelligence from the ground up. Step 20: neurons that are switched off, and layers in range.
+-//! `zig build run` prints numbers. `zig build run -- drop`, `layers` and `level` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 21: a road past each layer.
++//! `zig build run` prints numbers. `zig build run -- fade`, `stack` and `spiral` move until you press Ctrl+C.
+ 
+ const std = @import("std");
++const deeps = @import("deep.zig");
+ const graphs = @import("graph.zig");
+-const networks = @import("network.zig");
+-const split = @import("split.zig");
++const Deep = deeps.Deep;
+ const Graph = graphs.Graph;
+ const Grid = graphs.Grid;
+ const Optimizer = @import("optimizer.zig").Optimizer;
+-const Steady = @import("steady.zig").Steady;
+ const Plot = @import("plot.zig").Plot;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -18,9 +17,9 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, drop, layers, level };
++    const Mode = enum { all, fade, stack, spiral };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("drop, layers or level\n");
++        return out.writeAll("fade, stack or spiral\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+@@ -28,193 +27,177 @@ pub fn main(init: std.process.Init) !void {
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .drop => try drop(init.io, random, out),
+-        .layers => try layers(init.io, random, out),
+-        .level => try level(init.io, out),
++        .fade => try fade(init.io, random, out),
++        .stack => try stack(init.io, random, out),
++        .spiral => try spiral(init.io, random, out),
+     }
+ }
+ 
+-const Table = struct { inputs: Grid, answers: []usize };
+-
+-/// Two half moons, as in Train, validate, test.
+-fn moons(arena: std.mem.Allocator, random: std.Random, count: usize) !Table {
+-    const rows = try arena.alloc(split.Row, count);
+-    split.moons(random, rows);
+-    const table: Table = .{ .inputs = try .init(arena, count, 2), .answers = try arena.alloc(usize, count) };
+-    for (rows, table.answers, 0..) |row, *answer, i| {
+-        answer.* = @intFromBool(row.yes);
+-        table.inputs.values[2 * i ..][0..2].* = row.x;
+-    }
+-    return table;
+-}
+-
+ /// One step with Adam, and the loss from before.
+-fn learn(scratch: *std.heap.ArenaAllocator, steady: Steady, optimizer: *Optimizer, table: Table, random: std.Random) !f64 {
++fn learn(scratch: *std.heap.ArenaAllocator, net: Deep, optimizer: *Optimizer, inputs: Grid, answers: []const usize) !f64 {
+     defer _ = scratch.reset(.retain_capacity);
+     var graph: Graph = .{ .arena = scratch.allocator() };
+-    const loss = try graph.cost(try steady.forward(&graph, table.inputs, random, &.{}), table.answers);
++    const loss = try graph.cost(try net.forward(&graph, inputs, &.{}), answers);
+     graph.backward(loss);
+-    optimizer.step(steady.params);
++    optimizer.step(net.params);
+     return graph.at(loss).values[0];
+ }
+ 
+-const Result = struct { loss: f64, right: f64 };
+-
+-/// With all neurons there.
+-fn judge(scratch: *std.heap.ArenaAllocator, steady: Steady, table: Table) !Result {
+-    defer _ = scratch.reset(.retain_capacity);
+-    var graph: Graph = .{ .arena = scratch.allocator() };
+-    const scores = try steady.forward(&graph, table.inputs, null, &.{});
+-    var right: f64 = 0;
+-    for (table.answers, 0..) |answer, r| {
+-        const row = graph.at(scores).values[2 * r ..][0..2];
+-        if (@intFromBool(row[1] > row[0]) == answer) right += 1 / @as(f64, @floatFromInt(table.answers.len));
+-    }
+-    return .{ .loss = graph.at(try graph.cost(scores, table.answers)).values[0], .right = right };
+-}
+-
+ fn all(out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    var prng: std.Random.DefaultPrng = .init(20);
++    var prng: std.Random.DefaultPrng = .init(21);
+     const random = prng.random();
++    const inputs: Grid = try .init(arena.allocator(), 100, 2);
++    var answers: [100]usize = undefined;
++    deeps.spirals(random, inputs, &answers);
+ 
+-    const few = try moons(arena.allocator(), random, 60);
+-    const others = try moons(arena.allocator(), random, 1000);
+-    try out.writeAll("60 rows, 2 layers of 32 neurons, 500 steps\n  off   loss on what it learned   loss on others   right on others\n");
+-    for ([_]f64{ 0, 0.2, 0.5, 0.8 }) |off| {
+-        var steady: Steady = try .init(arena.allocator(), random, &.{ 2, 32, 32, 2 }, false, 1);
+-        steady.off = off;
+-        var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.02, steady.params);
+-        for (0..500) |_| _ = try learn(&scratch, steady, &optimizer, few, random);
+-        const known = try judge(&scratch, steady, few);
+-        const fresh = try judge(&scratch, steady, others);
+-        try out.print("{d:>4.0}% {d:>25.3} {d:>16.3} {d:>16.1}%\n", .{ 100 * off, known.loss, fresh.loss, 100 * fresh.right });
+-    }
+-
+-    try out.writeAll("\nstandard deviation in each of 10 layers\n");
+-    for ([_]bool{ false, true }) |steadied| for ([_]f64{ 0.5, 1, 3 }) |scale| {
+-        const steady: Steady = try .init(arena.allocator(), random, &(.{2} ++ @as([10]usize, @splat(32)) ++ .{2}), steadied, scale);
++    try out.writeAll("how large the slopes are, before the first step\nlayers     at the last   in the middle   at the first\n");
++    for ([_]usize{ 5, 20, 50 }) |layers| for ([_]bool{ false, true }) |road| {
+         defer _ = scratch.reset(.retain_capacity);
++        const net: Deep = try .init(scratch.allocator(), random, 2, 16, layers, 2, road);
+         var graph: Graph = .{ .arena = scratch.allocator() };
+-        var seen: [10]graphs.Id = undefined;
+-        _ = try steady.forward(&graph, others.inputs, null, &seen);
+-        try out.print("{s} x {d:<3}", .{ if (steadied) "level" else "plain", scale });
+-        for (seen) |id| {
+-            var square: f64 = 0;
+-            for (graph.at(id).values) |v| square += v * v / @as(f64, @floatFromInt(graph.at(id).values.len));
+-            try out.print("{d:>6.3}", .{@sqrt(square)});
+-        }
+-        try out.writeAll("\n");
++        const seen = try scratch.allocator().alloc(graphs.Id, layers);
++        graph.backward(try graph.cost(try net.forward(&graph, inputs, seen), &answers));
++        try out.print("{d:>3} {s}{e:>10.1} {e:>15.1} {e:>14.1}\n", .{
++            layers,
++            if (road) "road " else "plain",
++            deeps.size(graph.at(seen[layers - 1])),
++            deeps.size(graph.at(seen[layers / 2])),
++            deeps.size(graph.at(seen[0])),
++        });
+     };
+-
+-    try out.writeAll("\nloss after 200 steps, 10 layers of 16 neurons\nweights x     plain     level\n");
+-    for ([_]f64{ 0.1, 0.3, 1, 3, 10 }) |scale| {
+-        try out.print("{d:>9}", .{scale});
+-        for ([_]bool{ false, true }) |steadied| {
+-            var same: std.Random.DefaultPrng = .init(6);
+-            const steady: Steady = try .init(arena.allocator(), same.random(), &(.{2} ++ @as([10]usize, @splat(16)) ++ .{2}), steadied, scale);
+-            var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.003, steady.params);
+-            const some = try moons(arena.allocator(), same.random(), 100);
++
++    try out.writeAll("\nloss after 300 steps\nlayers    plain     road\n");
++    for ([_]usize{ 1, 5, 10, 20, 40 }) |layers| {
++        try out.print("{d:>6}", .{layers});
++        for ([_]bool{ false, true }) |road| {
++            var same: std.Random.DefaultPrng = .init(5);
++            const net: Deep = try .init(arena.allocator(), same.random(), 2, 16, layers, 2, road);
++            var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.003, net.params);
+             var loss: f64 = 0;
+-            for (0..200) |_| loss = try learn(&scratch, steady, &optimizer, some, random);
+-            try out.print("{d:>10.3}", .{loss});
++            for (0..300) |_| loss = try learn(&scratch, net, &optimizer, inputs, &answers);
++            try out.print("{d:>9.3}", .{loss});
+         }
+         try out.writeAll("\n");
+     }
+ }
+ 
+-/// Two layers of neurons. Each time, others are off ('.'), and the sum of the rest goes on at about the same height.
+-fn drop(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    var values: [2][16]f64 = undefined;
+-    for (&values) |*layer| for (layer) |*v| {
+-        v.* = random.float(f64);
+-    };
+-    while (true) for ([_]f64{ 0.2, 0.5, 0.8 }) |off| for (0..30) |turn| {
+-        var plot: Plot = .{};
+-        var sums: [2]f64 = @splat(0);
+-        var whole: f64 = 0;
+-        for (values, 0..) |layer, l| for (layer, 0..) |v, i| {
+-            const there = random.float(f64) >= off;
+-            plot.cells[2 + 5 * l][1 + 3 * i] = if (there) 'O' else '.';
+-            if (there) sums[l] += v / (1 - off);
+-            whole += v / 2;
+-        };
+-        for (sums, 0..) |sum, l| {
+-            for (plot.cells[4 + 5 * l][0..@min(49, @as(usize, @intFromFloat(2 * sum)))]) |*cell| cell.* = '=';
+-        }
+-        plot.cells[13][@intFromFloat(2 * whole)] = '^';
+-        _ = std.fmt.bufPrint(plot.cells[14][0..], "the average of both sums, with all neurons there", .{}) catch unreachable;
+-        var name: [80]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "learning, step {d}: {d:.0}% are off", .{ turn + 1, 100 * off }) catch unreachable);
+-        try pause(io, out, 250);
+-    };
++/// How long the bar for a slope is, by its logarithm: 7 characters less are ten times smaller.
++fn wide(slope: f64) usize {
++    return @intFromFloat(std.math.clamp(42 + 7 * std.math.log10(@max(slope, 1e-9)), 0, 48));
+ }
+ 
+-/// How the numbers of a layer are spread, from the first layer to the last. First plain, then levelled.
+-fn layers(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// The slopes on their way back through 16 layers, the last one at the top. First plain, then with the road.
++fn fade(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    while (true) for ([_]f64{ 0.5, 3 }) |scale| for ([_]bool{ false, true }) |steadied| {
++    while (true) for ([_]bool{ false, true }) |road| {
+         defer _ = arena.reset(.retain_capacity);
+-        const steady: Steady = try .init(arena.allocator(), random, &(.{2} ++ @as([12]usize, @splat(24)) ++ .{2}), steadied, scale);
+-        const some = try moons(arena.allocator(), random, 60);
++        const inputs: Grid = try .init(arena.allocator(), 60, 2);
++        var answers: [60]usize = undefined;
++        deeps.spirals(random, inputs, &answers);
++        const net: Deep = try .init(arena.allocator(), random, 2, 8, 48, 2, road);
+         var graph: Graph = .{ .arena = arena.allocator() };
+-        var seen: [12]graphs.Id = undefined;
+-        _ = try steady.forward(&graph, some.inputs, null, &seen);
+-        for (seen, 1..) |id, number| {
+-            var heaps: [49]f64 = @splat(0);
+-            for (graph.at(id).values) |v| heaps[@intFromFloat(24.5 + 24 * v)] += 1;
+-            var plot: Plot = .init(.{ .left = -1, .right = 1, .low = 0, .high = 1 });
+-            const most = std.mem.max(f64, &heaps);
+-            for (heaps, 0..) |heap, c| for (0..@intFromFloat(@round(16 * @sqrt(heap / most)))) |up| {
+-                plot.cells[15 - up][c] = '#';
+-            };
++        var seen: [48]graphs.Id = undefined;
++        graph.backward(try graph.cost(try net.forward(&graph, inputs, &seen), &answers));
++        var plot: Plot = .{};
++        for (0..16) |line| {
++            const layer = 47 - 3 * line;
++            const slope = deeps.size(graph.at(seen[layer]));
++            for (plot.cells[line][0..wide(slope)]) |*cell| cell.* = '#';
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "weights x {d}, {s}: layer {d} of 12, from -1 to 1", .{ scale, if (steadied) "levelled" else "plain", number }) catch unreachable);
+-            try pause(io, out, 350);
++            try show(out, plot, std.fmt.bufPrint(&name, "{s}, back at layer {d} of 48: {e:.1}", .{ if (road) "with the road" else "plain", layer + 1, slope }) catch unreachable);
++            try pause(io, out, 200);
+         }
+-        try pause(io, out, 1000);
++        try pause(io, out, 1800);
+     };
+ }
++
++/// What comes out of more and more layers, for inputs from the left to the right. '*' is plain, 'o' has the road.
++fn stack(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) {
++        var plain: [49]f64 = undefined;
++        for (&plain, 0..) |*x, i| x.* = (@as(f64, @floatFromInt(i)) - 24) / 6;
++        var road = plain;
++        for (0..30) |layer| {
++            var plot: Plot = .init(.{});
++            for (plain, road, 0..) |a, b, i| {
++                plot.dot((@as(f64, @floatFromInt(i)) - 24) / 6, b, 'o');
++                plot.dot((@as(f64, @floatFromInt(i)) - 24) / 6, a, '*');
++            }
++            var name: [80]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "{d} layers: plain from {d:.3} to {d:.3}", .{ layer, std.mem.min(f64, &plain), std.mem.max(f64, &plain) }) catch unreachable);
++            const w = random.floatNorm(f64);
++            const b = 0.5 * random.floatNorm(f64);
++            for (&plain, &road) |*x, *y| {
++                x.* = std.math.tanh(w * x.* + b);
++                y.* += 0.2 * std.math.tanh(w * y.* + b);
++            }
++            try pause(io, out, 300);
++        }
++        try pause(io, out, 1200);
++    }
++}
+ 
+-/// A row of numbers gets moved and stretched. Then every number is levelled, and nothing of that is left.
+-fn level(io: std.Io, out: *std.Io.Writer) !void {
+-    const row = [_]f64{ -0.6, -0.2, 0.1, 0.3, 0.9, -0.5 };
+-    var time: f64 = 0;
+-    while (true) : (time += 0.06) {
+-        const move = 1.6 * @sin(time);
+-        const stretch = 1.4 + @sin(1.7 * time);
+-        var graphs_arena: [4096]u8 = undefined;
+-        var fixed: std.heap.FixedBufferAllocator = .init(&graphs_arena);
+-        var graph: Graph = .{ .arena = fixed.allocator() };
+-        const grid: Grid = try .init(fixed.allocator(), 1, row.len);
+-        for (grid.values, row) |*v, x| v.* = move + stretch * x;
+-        const levelled = graph.at(try graph.level(try graph.leaf(grid)));
+-        var plot: Plot = .init(.{});
+-        for (grid.values, levelled.values, "abcdef") |before, after, letter| {
+-            plot.dot(before, 2, letter);
+-            plot.dot(after, -2, letter);
++/// Two networks with 20 layers learn the same two spirals: plain on the left, with the road on the right.
++fn spiral(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    while (true) {
++        defer _ = arena.reset(.retain_capacity);
++        const inputs: Grid = try .init(arena.allocator(), 60, 2);
++        var answers: [60]usize = undefined;
++        deeps.spirals(random, inputs, &answers);
++        const places: Grid = try .init(arena.allocator(), 17 * 24, 2);
++        for (0..places.rows) |i| {
++            places.values[2 * i] = (@as(f64, @floatFromInt(i % 24)) - 11.5) / 5;
++            places.values[2 * i + 1] = (8 - @as(f64, @floatFromInt(i / 24))) / 3.6;
++        }
++        var nets: [2]Deep = undefined;
++        var walkers: [2]Optimizer = undefined;
++        for (&nets, &walkers, [_]bool{ false, true }) |*net, *walker, road| {
++            net.* = try .init(arena.allocator(), random, 2, 12, 20, 2, road);
++            walker.* = try .init(arena.allocator(), .adam, 0.004, net.params);
++        }
++        for (0..60) |turn| {
++            var plot: Plot = .{};
++            var losses: [2]f64 = undefined;
++            for (nets, &walkers, &losses, 0..) |net, *walker, *loss, side| {
++                for (0..5) |_| loss.* = try learn(&scratch, net, walker, inputs, &answers);
++                defer _ = scratch.reset(.retain_capacity);
++                var graph: Graph = .{ .arena = scratch.allocator() };
++                const scores = graph.at(try net.forward(&graph, places, &.{})).values;
++                for (0..places.rows) |i| plot.cells[i / 24][25 * side + i % 24] = if (scores[2 * i + 1] > scores[2 * i]) '.' else ' ';
++                for (answers, 0..) |answer, i| {
++                    const x = @round(5 * inputs.values[2 * i] + 11.5);
++                    const y = @round(8 - 3.6 * inputs.values[2 * i + 1]);
++                    if (x < 0 or x > 23 or y < 0 or y > 16) continue;
++                    plot.cells[@intFromFloat(y)][25 * side + @as(usize, @intFromFloat(x))] = if (answer == 1) 'O' else 'i';
++                }
++            }
++            for (&plot.cells) |*cells| cells[24] = '|';
++            var name: [80]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "step {d}: loss {d:.3} plain, {d:.3} with the road", .{ 5 * turn + 5, losses[0], losses[1] }) catch unreachable);
++            try pause(io, out, 40);
+         }
+-        var name: [80]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "above: moved by {d:>5.2}, stretched by {d:.2}. Below: levelled", .{ move, stretch }) catch unreachable);
+-        try pause(io, out, 70);
++        try pause(io, out, 2000);
+     }
+ }
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -232,6 +215,7 @@ test {
+     _ = @import("bayes.zig");
+     _ = @import("confidence.zig");
+     _ = @import("curve.zig");
++    _ = @import("deep.zig");
+     _ = @import("derivative.zig");
+     _ = @import("eigen.zig");
+     _ = @import("functions.zig");

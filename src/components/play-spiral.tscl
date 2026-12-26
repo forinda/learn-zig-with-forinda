@@ -1,0 +1,139 @@
+{{-- A deep network that learns two spirals, with or without the road (the Residual connections page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { Graph, make, share, weights, type Grid } from '~/graph.ts'
+  const draw = chance(22)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+  const answers = Array.from({ length: 60 }, (_, i) => i % 2)
+  const points = answers.map((answer) => {
+    const along = Math.sqrt(draw())
+    const turn = 3 * Math.PI * along + Math.PI * answer
+    return [(0.2 + 1.8 * along) * Math.cos(turn), (0.2 + 1.8 * along) * Math.sin(turn)] as const
+  })
+  const inputs = make(60, 2, (i) => points[i >> 1]![i % 2]!)
+  const SIZE = 22
+  const places = make(SIZE * SIZE, 2, (i) =>
+    i % 2 ? 2.2 - (Math.floor((i >> 1) / SIZE) + 0.5) / 5 : (((i >> 1) % SIZE) + 0.5) / 5 - 2.2,
+  )
+  let layers = state(16)
+  let road = state(true)
+  let steps = state(0)
+  let loss = state(0)
+  let map = state('')
+  let params: Grid[] = []
+  let means: Float64Array[] = []
+  let squares: Float64Array[] = []
+  function forward(graph: Graph, x: Grid) {
+    for (let i = 0; i < params.length; i += 2) {
+      const sums = graph.add(graph.dot(x, params[i]!), params[i + 1]!)
+      if (i + 2 === params.length) return sums
+      const more = graph.tanh(sums)
+      x = road && i > 0 ? graph.add(x, more) : more
+    }
+    return x
+  }
+  function look() {
+    const scores = forward(new Graph(), places).values
+    let out = ''
+    for (let i = 0; i < SIZE * SIZE; i++) {
+      if (share(scores.subarray(2 * i, 2 * i + 2), 1) > 0.5)
+        out +=
+          'M' + ((i % SIZE) / 5 - 2.2).toFixed(1) + ' ' + (Math.floor(i / SIZE) / 5 - 2.2).toFixed(1) + 'h0.2v0.2h-0.2z'
+    }
+    map = out
+    loss = new Graph().cost(forward(new Graph(), inputs), answers).values[0]!
+  }
+  function learn(times: number) {
+    for (let k = 1; k <= times; k++) {
+      const graph = new Graph()
+      graph.backward(graph.cost(forward(graph, inputs), answers))
+      const turn = steps + k
+      params.forEach(({ values, slopes }, p) => {
+        values.forEach((_, i) => {
+          const m = (means[p]![i] = 0.9 * means[p]![i]! + 0.1 * slopes[i]!)
+          const v = (squares[p]![i] = 0.999 * squares[p]![i]! + 0.001 * slopes[i]! ** 2)
+          values[i]! -= (0.005 * (m / (1 - 0.9 ** turn))) / (Math.sqrt(v / (1 - 0.999 ** turn)) + 1e-8)
+        })
+        slopes.fill(0)
+      })
+    }
+    steps += times
+    look()
+  }
+  function again() {
+    params = weights([2, ...Array.from({ length: layers + 1 }, () => 10), 2], normal)
+    means = params.map(({ values }) => new Float64Array(values.length))
+    squares = params.map(({ values }) => new Float64Array(values.length))
+    steps = 0
+    look()
+  }
+  again()
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (steps >= 300) {
+      road = !road
+      again()
+    } else learn(3)
+    timer = setTimeout(tick, steps >= 300 ? 2000 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      learn(150)
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-2.2 -2.2 4.4 4.4"
+    role="img"
+    aria-label="Two spirals, one blue and one orange, and the area where the network says orange"
+  >
+    <path class="fill" style="stroke: none" [d]="map" />
+    <path class="grid" [d]="grid(-2.2, -2.2, 4.4, 4.4, 0.4)" />
+    @for (point of points; track $index; let i = $index) {
+      <circle [class]="answers[i] ? 'rider' : 'dot'" r="0.05" [cx]="point[0]" [cy]="-point[1]" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="road" (click)="road = !road; again()">With the road</button>
+    <button type="button" (click)="again()">New weights</button>
+    <label
+      >Layers
+      <input
+        type="range"
+        min="1"
+        max="24"
+        step="1"
+        [value]="layers"
+        (input)="layers = Number($event.target.value); again()"
+      />
+      <output>{{ layers }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ road ? 'with the road' : 'plain' }}: {{ steps }} steps, loss {{ loss.toFixed(3) }}</p>
+  <figcaption>
+    A square is 0.4 wide and high. In the pale area, the network says orange. Run learns with the road, then without it,
+    and so on. How many layers can the plain network have and still find the spirals?
+  </figcaption>
+</figure>

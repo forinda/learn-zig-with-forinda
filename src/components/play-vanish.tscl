@@ -1,0 +1,121 @@
+{{-- How large the slope still is in each layer, on its way back (the Residual connections page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { Graph, make } from '~/graph.ts'
+  const [MOST, WIDE, ROWS] = [40, 8, 20]
+  const draw = chance(21)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+  const noise = Array.from({ length: MOST }, () =>
+    Array.from({ length: WIDE * WIDE }, () => normal() / Math.sqrt(WIDE)),
+  )
+  const start = Array.from({ length: WIDE * ROWS }, normal)
+  let layers = state(20)
+  let scale = state(0.9)
+  let road = state(false)
+  let shown = state(MOST)
+  const sizes = () => {
+    const graph = new Graph()
+    let x = make(ROWS, WIDE, (i) => start[i]!)
+    const seen = Array.from({ length: layers }, (_, layer) => {
+      const more = graph.tanh(
+        graph.dot(
+          x,
+          make(WIDE, WIDE, (i) => scale * noise[layer]![i]!),
+        ),
+      )
+      return (x = road ? graph.add(x, more) : more)
+    })
+    // The loss pulls at the first neuron of the last layer, for each row.
+    graph.backward(
+      graph.cost(
+        graph.dot(
+          x,
+          make(WIDE, 2, (i) => (i === 1 ? 1 : 0)),
+        ),
+        start.slice(0, ROWS).map((v) => (v > 0 ? 1 : 0)),
+      ),
+    )
+    const all = seen.map(({ slopes }) => Math.sqrt(slopes.reduce((sum, s) => sum + s * s, 0) / slopes.length))
+    return all.map((size) => size / all.at(-1)!)
+  }
+  // Each square is ten times: from a millionth to a thousand.
+  const high = (size: number) => Math.max(0, Math.min(9, Math.log10(size) + 6))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (shown >= layers) {
+      if (shown < MOST) {
+        shown = MOST
+        timer = setTimeout(tick, 1500)
+        return
+      }
+      road = !road
+      shown = 1
+    } else shown++
+    timer = setTimeout(tick, 90)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = MOST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -9.3 20 9.8"
+    role="img"
+    aria-label="A bar for each layer, from the last one on the right to the first on the left"
+  >
+    <path class="grid" [d]="grid(0, -9, 20, 9)" />
+    <path class="ring" d="M0 -6H20" />
+    @for (size of sizes(); track $index; let i = $index) {
+      @if (layers - i <= shown) {
+        <rect
+          [class]="road ? 'rider' : 'dot'"
+          [x]="(20 * i) / layers + 0.1"
+          [y]="-high(size)"
+          [width]="20 / layers - 0.15"
+          [height]="high(size)"
+        />
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="road" (click)="road = !road">With the road</button>
+    <label
+      >Layers
+      <input type="range" min="2" max="40" step="1" [value]="layers" (input)="layers = Number($event.target.value)" />
+      <output>{{ layers }}</output></label
+    >
+    <label
+      >Weights
+      <input type="range" min="0.3" max="2" step="0.05" [value]="scale" (input)="scale = Number($event.target.value)" />
+      <output>{{ '× ' + scale.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">the first layer gets {{ sizes()[0]!.toPrecision(2) }} times the slope of the last one</p>
+  <figcaption>
+    The last layer is on the right, and the slopes come from there. A square is ten times the one below, and the line in
+    the upper part is 1. Can you find weights where the plain network neither loses the slope nor blows it up?
+  </figcaption>
+</figure>

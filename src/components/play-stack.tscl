@@ -1,0 +1,76 @@
+{{-- What comes out of more and more layers, with and without a road past them (the Residual connections page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const MOST = 40
+  const draw = chance(3)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+  const all = Array.from({ length: MOST }, () => ({ w: normal(), b: 0.5 * normal() }))
+  let layers = state(6)
+  let part = state(0.2)
+  const plain = (x: number) => all.slice(0, layers).reduce((y, { w, b }) => Math.tanh(w * y + b), x)
+  const road = (x: number) => all.slice(0, layers).reduce((y, { w, b }) => y + part * Math.tanh(w * y + b), x)
+  const line = (of: (x: number) => number) =>
+    Array.from({ length: 81 }, (_, i) => i / 10 - 4)
+      .map((x) => x.toFixed(1) + ',' + (-Math.max(-5, Math.min(5, of(x)))).toFixed(3))
+      .join(' ')
+  const apart = (of: (x: number) => number) => Math.abs(of(2) - of(-2))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    layers = layers >= MOST ? 0 : layers + 1
+    timer = setTimeout(tick, layers >= MOST ? 2000 : 180)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      layers = MOST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-4 -4 8 8" role="img" aria-label="Two curves: one gets flat, the other keeps going up">
+    <path class="grid" [d]="grid(-4, -4, 8, 8)" />
+    <path class="ring" d="M-4 0H4M0 -4V4" />
+    <polyline class="goal" [points]="line(plain)" />
+    <polyline class="path" [points]="line(road)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Layers
+      <input type="range" min="0" max="40" step="1" [value]="layers" (input)="layers = Number($event.target.value)" />
+      <output>{{ layers }}</output></label
+    >
+    <label
+      >Each adds
+      <input type="range" min="0" max="1" step="0.05" [value]="part" (input)="part = Number($event.target.value)" />
+      <output>{{ part.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    the inputs -2 and 2 end up {{ apart(plain).toFixed(3) }} apart when plain, {{ apart(road).toFixed(3) }} with the
+    road
+  </p>
+  <figcaption>
+    A square is 1 wide and high. The input goes to the right, and what comes out goes up. Blue is plain, orange has the
+    road, and both have the same weights. After how many layers can the plain network no longer tell its inputs apart?
+  </figcaption>
+</figure>
