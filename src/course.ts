@@ -463,7 +463,8 @@ export const ai: Project[] = [
     slug: 'attention',
     code: 'ai',
     title: 'Attention',
-    summary: 'How every word looks back at the words that matter to it, with several heads at once, how it knows where each word stands, blocks that build on each other, and a tiny GPT that writes.',
+    summary:
+      'How every word looks back at the words that matter to it, with several heads at once, how it knows where each word stands, blocks that build on each other, and a tiny GPT that writes.',
     buildsOn: ['basics', 'structure', 'memory'],
     competencies: [
       'I can build an attention head, explain its questions, labels and values, and keep every word from looking ahead',
@@ -472,6 +473,14 @@ export const ai: Project[] = [
       'I can build a transformer block, stack it, and show by measuring what each of its parts is good for',
       'I can build a small GPT from nothing but numbers, and prove with checks that it does what it should',
     ],
+  },
+  {
+    slug: 'stories',
+    code: 'ai',
+    title: 'Stories',
+    summary: 'Two million short stories, made plain and turned into numbers a network can read.',
+    buildsOn: ['basics', 'structure', 'memory'],
+    competencies: ['I can take a large text apart, make it plain, and turn it into pieces fast enough to use'],
   },
 ]
 
