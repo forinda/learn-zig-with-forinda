@@ -102,10 +102,8 @@ Then give the test a twist. Now there are **two** colours in each text, at rando
 
 Tests first: a later word changes nothing for the earlier ones. All shares of a row add up to 1. And if you swap two words before the last one, what does the last one find? Look closely at the result of that test. It tells you why the network can't do this exercise yet, and what's missing.
 
+If you'd like more: attention needs many scores, but not all of them at the same time. When a network writes, it adds one word after another. The questions of the old words have already been answered. Write a head that keeps the labels and values of all words it has seen, and calculates only one new row for each new word. Check that it finds exactly the same as `look`, and count the multiplications of both for a text of 100 words.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Attention needs many scores, but not all of them at the same time. When a network writes, it adds one word after another. The questions of the old words have already been answered. Write a head that keeps the labels and values of all words it has seen, and calculates only one new row for each new word. Check that it finds exactly the same as `look`, and count the multiplications of both for a text of 100 words.
