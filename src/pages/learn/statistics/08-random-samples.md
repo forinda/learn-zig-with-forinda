@@ -103,10 +103,8 @@ Then use it on a neuron. It has 100 inputs, each from the bell curve, and 100 we
 
 Tests first: the standard deviation is about 10, and with all the weights multiplied by 0.1, it's about 1. So how large should the weights of a neuron with $n$ inputs be at the start? Now put ten layers with 100 neurons one after another, and compare the weights times 0.08, 0.1 and 0.12. What does a network do whose signal gets lost on the way, or grows and grows?
 
+If you'd like more: draw from a **heavy tail**: `1 / (1 - uniform(random))`. Most numbers are small, but now and then there's a huge one. Watch the average so far, as in `settle`, for a million draws. Does it settle down? What about the square root of the same number? Say what's different, and find out which of the two has an expected value.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Draw from a **heavy tail**: `1 / (1 - uniform(random))`. Most numbers are small, but now and then there's a huge one. Watch the average so far, as in `settle`, for a million draws. Does it settle down? What about the square root of the same number? Say what's different, and find out which of the two has an expected value.

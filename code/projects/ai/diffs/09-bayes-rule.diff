@@ -1,0 +1,452 @@
+diff --git src/bayes.zig src/bayes.zig
+new file mode 100644
+--- /dev/null
++++ src/bayes.zig
+@@ -0,0 +1,128 @@
++//! What evidence does to a belief: Bayes' rule, and a filter for mails that counts words.
++
++const std = @import("std");
++const Mail = @import("mail.zig").Mail;
++
++/// How likely it is after the evidence. `hit` is how often the evidence turns up if it's true, and `false_alarm` how often if it
++/// isn't.
++pub fn after(before: f64, hit: f64, false_alarm: f64) f64 {
++    const right = before * hit;
++    const wrong = (1 - before) * false_alarm;
++    return right / (right + wrong);
++}
++
++/// Counts words in mails, and then says how likely a new mail is spam.
++pub const Filter = struct {
++    const Entry = struct { word: []const u8, seen: [2]f64 = .{ 0, 0 } };
++
++    entries: [512]Entry = undefined,
++    known: usize = 0,
++    words: [2]f64 = .{ 0, 0 }, // how many in all, in real mails and in spam
++    mails: [2]f64 = .{ 0, 0 },
++
++    /// The mail's words have to stay where they are: the filter only points at them.
++    pub fn learn(filter: *Filter, mail: Mail) void {
++        const side: usize = @intFromBool(mail.spam);
++        filter.mails[side] += 1;
++        var words = std.mem.tokenizeScalar(u8, mail.text, ' ');
++        while (words.next()) |word| {
++            const entry = filter.find(word) orelse new: {
++                filter.entries[filter.known] = .{ .word = word };
++                filter.known += 1;
++                break :new &filter.entries[filter.known - 1];
++            };
++            entry.seen[side] += 1;
++            filter.words[side] += 1;
++        }
++    }
++
++    fn find(filter: *Filter, word: []const u8) ?*Entry {
++        for (filter.entries[0..filter.known]) |*entry| if (std.mem.eql(u8, entry.word, word)) return entry;
++        return null;
++    }
++
++    /// How much a word speaks for spam: above 0 for it, below 0 against it. A word never seen says nothing.
++    pub fn weight(filter: *Filter, word: []const u8) f64 {
++        const entry = filter.find(word) orelse return 0;
++        return @log(filter.share(entry, 1) / filter.share(entry, 0));
++    }
++
++    /// How large a word's share is among all words of one side. Each word counts once more than it was seen, so that no
++    /// share is 0.
++    fn share(filter: *Filter, entry: *const Entry, side: usize) f64 {
++        return (entry.seen[side] + 1) / (filter.words[side] + @as(f64, @floatFromInt(filter.known)));
++    }
++
++    /// How likely a mail is spam: what you believed before, and then each word's weight.
++    pub fn chance(filter: *Filter, text: []const u8) f64 {
++        var sum = @log(filter.mails[1] / filter.mails[0]);
++        var words = std.mem.tokenizeScalar(u8, text, ' ');
++        while (words.next()) |word| sum += filter.weight(word);
++        return fromLogOdds(sum);
++    }
++};
++
++/// From the logarithm of "how many times as likely as not" back to a probability.
++pub fn fromLogOdds(sum: f64) f64 {
++    return 1 / (1 + @exp(-sum));
++}
++
++const mails = @import("mail.zig").mails;
++
++test "9 of 10 doped riders are caught, and yet most alarms are false" {
++    try std.testing.expectApproxEqAbs(0.0090 / 0.0585, after(0.01, 0.9, 0.05), 1e-12);
++    // Evidence that turns up equally often in both cases says nothing.
++    try std.testing.expectApproxEqAbs(0.3, after(0.3, 0.7, 0.7), 1e-12);
++}
++
++test "the rule agrees with counting riders" {
++    var prng: std.Random.DefaultPrng = .init(1);
++    const random = prng.random();
++    var alarms: f64 = 0;
++    var doped: f64 = 0;
++    for (0..1_000_000) |_| {
++        const dopes = random.float(f64) < 0.01;
++        if (random.float(f64) >= @as(f64, if (dopes) 0.9 else 0.05)) continue;
++        alarms += 1;
++        if (dopes) doped += 1;
++    }
++    try std.testing.expectApproxEqAbs(after(0.01, 0.9, 0.05), doped / alarms, 0.01);
++}
++
++test "adding logarithms is the rule, used again and again" {
++    var belief: f64 = 0.01;
++    var sum: f64 = @log(0.01 / 0.99);
++    for (0..5) |_| {
++        belief = after(belief, 0.9, 0.05);
++        sum += @log(0.9 / 0.05);
++        try std.testing.expectApproxEqAbs(belief, fromLogOdds(sum), 1e-12);
++    }
++}
++
++test "a word seen only in spam, and one seen only in real mails" {
++    var filter: Filter = .{};
++    filter.learn(.{ .text = "free money", .spam = true });
++    filter.learn(.{ .text = "ride tonight", .spam = false });
++    try std.testing.expectApproxEqAbs(0.5, filter.chance("money tonight"), 1e-12);
++    try std.testing.expect(filter.chance("free money") > 0.5);
++    try std.testing.expectApproxEqAbs(0.5, filter.chance("words nobody knows"), 1e-12);
++}
++
++test "on mails it has never seen, it beats always saying 'real'" {
++    var filter: Filter = .{};
++    for (mails, 0..) |mail, i| if (i % 3 != 2) filter.learn(mail);
++    var right: usize = 0;
++    var always_real: usize = 0;
++    for (mails, 0..) |mail, i| if (i % 3 == 2) {
++        if ((filter.chance(mail.text) > 0.5) == mail.spam) right += 1;
++        if (!mail.spam) always_real += 1;
++    };
++    try std.testing.expectEqual(12, always_real);
++    try std.testing.expect(right > 16);
++}
+diff --git src/mail.zig src/mail.zig
+new file mode 100644
+--- /dev/null
++++ src/mail.zig
+@@ -0,0 +1,68 @@
++//! 60 short mails to a cycling club, made up for this step: 36 real ones, and 24 that nobody asked for.
++
++pub const Mail = struct { text: []const u8, spam: bool };
++
++pub const mails = [_]Mail{
++    .{ .text = "the ride on sunday starts at nine at the bridge", .spam = false },
++    .{ .text = "can you bring a spare tube on saturday", .spam = false },
++    .{ .text = "training is moved to thursday because of the rain", .spam = false },
++    .{ .text = "thanks for the lift to the race", .spam = false },
++    .{ .text = "who has a pump that fits my old bike", .spam = false },
++    .{ .text = "the coach wants the times from last week", .spam = false },
++    .{ .text = "we meet at the shop and ride to the lake", .spam = false },
++    .{ .text = "your new wheel is ready at the shop", .spam = false },
++    .{ .text = "please pay the club fee before the end of march", .spam = false },
++    .{ .text = "here are the photos from the race on sunday", .spam = false },
++    .{ .text = "i am ill and can not ride this week", .spam = false },
++    .{ .text = "the road over the hill is closed on saturday", .spam = false },
++    .{ .text = "anna won the sprint and tom was third", .spam = false },
++    .{ .text = "do you have time for a short ride tonight", .spam = false },
++    .{ .text = "the bus to the race leaves at six", .spam = false },
++    .{ .text = "my chain broke can you help me fix it", .spam = false },
++    .{ .text = "next week we train on the track", .spam = false },
++    .{ .text = "the winner gets a free coffee at the shop", .spam = false },
++    .{ .text = "please send me your times for the list", .spam = false },
++    .{ .text = "we need two more riders for the team", .spam = false },
++    .{ .text = "lunch after the ride is at the lake", .spam = false },
++    .{ .text = "the new shirts are here come and get yours", .spam = false },
++    .{ .text = "is the track open on monday", .spam = false },
++    .{ .text = "i found your helmet on the bus", .spam = false },
++    .{ .text = "the race is moved to june because of the snow", .spam = false },
++    .{ .text = "good luck for the climb tomorrow", .spam = false },
++    .{ .text = "can we meet at eight to fix the wheel", .spam = false },
++    .{ .text = "the coach is ill so there is no training tonight", .spam = false },
++    .{ .text = "tom has a spare helmet for your sister", .spam = false },
++    .{ .text = "the map for the long ride is on the table", .spam = false },
++    .{ .text = "please bring your own water on sunday", .spam = false },
++    .{ .text = "the team photo is on friday before training", .spam = false },
++    .{ .text = "how was the climb in the rain", .spam = false },
++    .{ .text = "the shop is closed next week", .spam = false },
++    .{ .text = "we ride slowly so new riders can come", .spam = false },
++    .{ .text = "your bike is ready and the bill is small", .spam = false },
++    .{ .text = "you have won a free bike click here now", .spam = true },
++    .{ .text = "click here to get your prize today", .spam = true },
++    .{ .text = "win money fast with this secret trick", .spam = true },
++    .{ .text = "your account is closed click to open it now", .spam = true },
++    .{ .text = "free money for you no work needed", .spam = true },
++    .{ .text = "get cheap watches now only today", .spam = true },
++    .{ .text = "you are our lucky winner claim your prize", .spam = true },
++    .{ .text = "lose weight fast with this free trick", .spam = true },
++    .{ .text = "last chance to claim your money now", .spam = true },
++    .{ .text = "cheap tickets click here before they are gone", .spam = true },
++    .{ .text = "make money at home with no work", .spam = true },
++    .{ .text = "this secret trick makes you rich fast", .spam = true },
++    .{ .text = "your prize is ready click here to claim", .spam = true },
++    .{ .text = "free phone for the first hundred click now", .spam = true },
++    .{ .text = "only today cheap phones for you", .spam = true },
++    .{ .text = "you have won money claim it before friday", .spam = true },
++    .{ .text = "click here and win a trip to the sea", .spam = true },
++    .{ .text = "rich people use this secret get it free", .spam = true },
++    .{ .text = "your bank needs you to click here now", .spam = true },
++    .{ .text = "best price for cheap pills order today", .spam = true },
++    .{ .text = "claim your free trip now last chance", .spam = true },
++    .{ .text = "order now and get two for one today", .spam = true },
++    .{ .text = "win a new phone click and pay nothing", .spam = true },
++    .{ .text = "get rich at home click here for the secret", .spam = true },
++};
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,9 +1,9 @@
+-//! ai: artificial intelligence from the ground up. Step 8: numbers by chance, and why averages settle down.
+-//! `zig build run` prints numbers. `zig build run -- dice`, `settle` and `bells` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 9: what evidence does to a belief.
++//! `zig build run` prints numbers. `zig build run -- riders`, `again` and `mail` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const integral = @import("integral.zig");
+-const sample = @import("sample.zig");
++const bayes = @import("bayes.zig");
++const mails = @import("mail.zig").mails;
+ const Plot = @import("plot.zig").Plot;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -13,141 +13,128 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, dice, settle, bells };
++    const Mode = enum { all, riders, again, mail };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("dice, settle or bells\n");
++        return out.writeAll("riders, again or mail\n");
+ 
+-    // The numbers in the page come from a fixed seed. The animations get a new one each time.
+-    var seed: u64 = 8;
+-    if (mode != .all) {
+-        init.io.random(std.mem.asBytes(&seed));
+-        try out.writeAll("\x1b[2J");
+-    }
++    if (mode != .all) try out.writeAll("\x1b[2J");
++    var seed: u64 = undefined;
++    init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+     var prng: std.Random.DefaultPrng = .init(seed);
+     const random = prng.random();
+     switch (mode) {
+-        .all => try all(random, out),
+-        .dice => try dice(init.io, random, out),
+-        .settle => try settle(init.io, random, out),
+-        .bells => try bells(init.io, random, out),
++        .all => try all(out),
++        .riders => try riders(init.io, random, out),
++        .again => try again(init.io, random, out),
++        .mail => try mail(init.io, out),
+     }
+ }
+ 
+-fn all(random: std.Random, out: *std.Io.Writer) !void {
+-    try out.writeAll("throws       1      2      3      4      5      6\n");
+-    for ([_]usize{ 10, 100, 1000, 1_000_000 }) |throws| {
+-        var faces: [6]f64 = @splat(0);
+-        for (0..throws) |_| faces[@as(usize, @intFromFloat(sample.die(random))) - 1] += 1;
+-        try out.print("{d:>7}", .{throws});
+-        for (faces) |count| try out.print("{d:>6.1}%", .{100 * count / @as(f64, @floatFromInt(throws))});
+-        try out.writeAll("\n");
++fn all(out: *std.Io.Writer) !void {
++    try out.writeAll("doped before    after an alarm    after a second one\n");
++    for ([_]f64{ 0.001, 0.01, 0.1, 0.5 }) |before| {
++        const once = bayes.after(before, 0.9, 0.05);
++        try out.print("{d:>11.1}% {d:>16.1}% {d:>20.1}%\n", .{ 100 * before, 100 * once, 100 * bayes.after(once, 0.9, 0.05) });
+     }
+ 
+-    var list: [20_000]f64 = undefined;
+-    sample.averages(&list, random, sample.die, 1);
+-    const one = sample.describe(&list).deviation;
+-    try out.print("\n20,000 averages,       standard    {d:.3} /\ndice in each one      deviation    sqrt(dice)\n", .{one});
+-    for ([_]usize{ 1, 4, 16, 64, 256 }) |count| {
+-        sample.averages(&list, random, sample.die, count);
+-        try out.print("{d:>16} {d:>14.3} {d:>13.3}\n", .{
+-            count, sample.describe(&list).deviation, one / @sqrt(@as(f64, @floatFromInt(count))),
+-        });
+-    }
+-}
++    // Two of each three mails to learn from, and the third to test with.
++    var filter: bayes.Filter = .{};
++    for (mails, 0..) |one, i| if (i % 3 != 2) filter.learn(one);
+ 
+-/// One throw after another, faster and faster: how large is each face's share?
+-fn dice(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    while (true) {
+-        var faces: [6]f64 = @splat(0);
+-        var throws: f64 = 0;
+-        while (throws < 20_000) {
+-            const more = @max(1, @floor(throws / 15));
+-            for (0..@intFromFloat(more)) |_| faces[@as(usize, @intFromFloat(sample.die(random))) - 1] += 1;
+-            throws += more;
+-            var plot: Plot = .init(.{ .left = 0.4, .right = 6.6, .low = 0, .high = 0.5 });
+-            for (faces, 1..) |count, face| bar(&plot, @as(f64, @floatFromInt(face)) - 0.35, @as(f64, @floatFromInt(face)) + 0.35, count / throws);
+-            plot.straight(0, 1.0 / 6.0, 0, '-');
+-            var name: [64]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} throws, and the line at a sixth", .{throws}) catch unreachable);
+-            try pause(io, out, 70);
+-        }
+-        try pause(io, out, 1500);
++    try out.writeAll("\nword       weight\n");
++    for ([_][]const u8{ "click", "money", "free", "your", "the", "ride", "race" }) |word| try out.print("{s:<8} {d:>8.2}\n", .{ word, filter.weight(word) });
++
++    try out.writeAll("\nspam?   mails it has never seen\n");
++    var right: usize = 0;
++    var tested: usize = 0;
++    for (mails, 0..) |one, i| {
++        if (i % 3 != 2) continue;
++        const chance = filter.chance(one.text);
++        const good = (chance > 0.5) == one.spam;
++        try out.print("{d:>5.1}%  {s}{s}\n", .{ 100 * chance, one.text, if (good) "" else "   <- wrong" });
++        tested += 1;
++        if (good) right += 1;
+     }
++    try out.print("{d} of {d} right\n", .{ right, tested });
+ }
+ 
+-/// The average of all throws so far, for three rows of throws, and two dotted lines that 95% of such rows stay between.
+-fn settle(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// 833 riders walk through the test: '.' clean, '?' a false alarm, 'D' doped and caught, 'm' doped and missed.
++fn riders(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     while (true) {
+-        var plot: Plot = .init(.{ .left = 0, .right = 480, .low = 2, .high = 5 });
+-        for (1..481) |throws| {
+-            const x: f64 = @floatFromInt(throws);
+-            const away = 2 * 1.708 / @sqrt(x);
+-            plot.dot(x, 3.5 + away, '.');
+-            plot.dot(x, 3.5 - away, '.');
+-        }
+-        var sums: [3]f64 = @splat(0);
+-        for (1..481) |throws| {
+-            const x: f64 = @floatFromInt(throws);
+-            for (&sums, "abc") |*sum, mark| {
+-                sum.* += sample.die(random);
+-                plot.dot(x, sum.* / x, mark);
+-            }
+-            if (throws % 5 != 0) continue;
++        var plot: Plot = .{};
++        var alarms: [2]f64 = .{ 0, 0 };
++        for (&plot.cells) |*cells| for (cells) |*cell| {
++            const doped = random.float(f64) < 0.01;
++            const alarm = random.float(f64) < @as(f64, if (doped) 0.9 else 0.05);
++            if (alarm) alarms[@intFromBool(doped)] += 1;
++            cell.* = if (doped) (if (alarm) 'D' else 'm') else if (alarm) '?' else '.';
++            if (!alarm) continue;
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "after {d} throws: {d:.3}, {d:.3} and {d:.3}", .{ throws, sums[0] / x, sums[1] / x, sums[2] / x }) catch unreachable);
+-            try pause(io, out, 50);
+-        }
+-        try pause(io, out, 1500);
++            try show(out, plot, std.fmt.bufPrint(&name, "{d} alarms, {d} of them doped: {d:.0}%", .{
++                alarms[0] + alarms[1], alarms[1], 100 * alarms[1] / (alarms[0] + alarms[1]),
++            }) catch unreachable);
++            try pause(io, out, 120);
++        };
++        try pause(io, out, 2500);
+     }
+ }
+ 
+-/// Averages of 1, 2, 4 and 8 dice, and the bell curve they come closer and closer to.
+-fn bells(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    while (true) for ([_]usize{ 1, 2, 4, 8 }) |count| {
+-        const n: f64 = @floatFromInt(count);
+-        const width = 1.708 / @sqrt(n);
+-        var sums: [49]f64 = @splat(0); // 8 dice show 8 to 48
+-        var made: f64 = 0;
+-        while (made < 30_000) {
+-            const more = @max(1, @floor(made / 8));
+-            for (0..@intFromFloat(more)) |_| sums[@intFromFloat(@round(n * sample.average(random, sample.die, count)))] += 1;
+-            made += more;
+-            // As a density: a bar's share, divided by its width, so that all the bars together have the area 1.
+-            var plot: Plot = .init(.{ .left = 0.5, .right = 6.5, .low = 0, .high = 0.8 });
+-            for (sums, 0..) |times, sum| {
+-                const x = @as(f64, @floatFromInt(sum)) / n;
+-                bar(&plot, x - 0.4 / n, x + 0.4 / n, times / made * n);
+-            }
+-            for (0..385) |i| {
+-                const x = 0.5 + @as(f64, @floatFromInt(i)) / 64;
+-                plot.dot(x, integral.bell((x - 3.5) / width) / width, '*');
+-            }
+-            var name: [64]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} averages, dice in each: {d}", .{ made, count }) catch unreachable);
+-            try pause(io, out, 60);
++/// One rider is tested again and again. The belief that they're doped goes up with each alarm, and down without.
++fn again(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) for ([_]bool{ true, false }) |doped| {
++        var plot: Plot = .init(.{ .left = 0, .right = 12, .low = 0, .high = 1 });
++        var belief: f64 = 0.01;
++        plot.dot(0, belief, 'O');
++        for (1..13) |i| {
++            const alarm = random.float(f64) < @as(f64, if (doped) 0.9 else 0.05);
++            const next = if (alarm) bayes.after(belief, 0.9, 0.05) else bayes.after(belief, 0.1, 0.95);
++            const x: f64 = @floatFromInt(i);
++            plot.between(.{ x - 1, belief }, .{ x, next }, '*');
++            plot.dot(x, next, if (alarm) '!' else 'o');
++            belief = next;
++            var name: [80]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "a {s} rider, test {d}: {s}, so {d:.2}%", .{
++                if (doped) "doped" else "clean", i, if (alarm) "alarm" else "nothing", 100 * belief,
++            }) catch unreachable);
++            try pause(io, out, 500);
+         }
+         try pause(io, out, 1200);
+     };
+ }
+ 
+-/// A bar from 0 up to a height.
+-fn bar(plot: *Plot, left: f64, right: f64, height: f64) void {
+-    if (height == 0) return;
+-    for (0..33) |i| {
+-        const x = left + (right - left) * @as(f64, @floatFromInt(i)) / 32;
+-        plot.between(.{ x, 0 }, .{ x, @min(height, plot.window.high) }, '#');
+-    }
++/// Reads the mails that were kept for the test, word by word. Each word pushes to the left, real, or to the right, spam.
++fn mail(io: std.Io, out: *std.Io.Writer) !void {
++    var filter: bayes.Filter = .{};
++    for (mails, 0..) |one, i| if (i % 3 != 2) filter.learn(one);
++    while (true) for (0..20) |k| {
++        const one = mails[(k * 7 % 20) * 3 + 2]; // real ones and spam mixed
++        var plot: Plot = .init(.{ .left = -8, .right = 8, .low = -16, .high = 0.5 });
++        var sum = @log(filter.mails[1] / filter.mails[0]);
++        var words = std.mem.tokenizeScalar(u8, one.text, ' ');
++        var line: f64 = -1;
++        while (words.next()) |word| : (line -= 1) {
++            const next = sum + filter.weight(word);
++            plot.between(.{ sum, line }, .{ next, line }, '=');
++            plot.dot(next, line, if (next > sum) '>' else '<');
++            plot.text(-8, line, word);
++            sum = next;
++            var name: [80]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "{d:.1}% spam", .{100 * bayes.fromLogOdds(sum)}) catch unreachable);
++            try pause(io, out, 350);
++        }
++        try pause(io, out, 1500);
++    };
+ }
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -161,14 +148,15 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+ test {
+-    _ = integral;
+-    _ = sample;
++    _ = bayes;
+     _ = @import("agama.zig");
+     _ = @import("derivative.zig");
+     _ = @import("eigen.zig");
+     _ = @import("functions.zig");
+     _ = @import("gradient.zig");
++    _ = @import("integral.zig");
+     _ = @import("matrix.zig");
+     _ = @import("plot.zig");
++    _ = @import("sample.zig");
+     _ = @import("taylor.zig");
+ }
