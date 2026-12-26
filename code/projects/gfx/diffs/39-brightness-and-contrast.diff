@@ -1,0 +1,332 @@
+diff --git src/levels.zig src/levels.zig
+new file mode 100644
+--- /dev/null
++++ src/levels.zig
+@@ -0,0 +1,154 @@
++//! Dark and bright: how the numbers of a grey picture are spread, and how to spread them better.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const photo = @import("photo.zig");
++const Picture = @import("picture.zig").Picture;
++
++/// The picture as grey numbers, one for each pixel.
++pub fn numbers(gpa: std.mem.Allocator, picture: Picture) ![]u8 {
++    const all = try gpa.alloc(u8, picture.colors.len);
++    for (all, picture.colors) |*n, color| n.* = photo.gray(color).r;
++    return all;
++}
++
++/// How often there's each number from 0 to 255: a **histogram**.
++pub const Counts = [256]u32;
++
++pub fn count(all: []const u8) Counts {
++    var counts: Counts = @splat(0);
++    for (all) |n| counts[n] += 1;
++    return counts;
++}
++
++/// For each of the 256 numbers, the one that takes its place.
++pub const Change = [256]u8;
++
++pub fn apply(change: Change, picture: Picture) void {
++    for (picture.colors) |*c| c.* = .{ .r = change[c.r], .g = change[c.g], .b = change[c.b] };
++}
++
++/// The darkest number becomes 0, the brightest 255, and the rest goes along. The outermost pixels, one in 200 at each
++/// end, don't count. So a single speck can't spoil it.
++pub fn stretch(counts: Counts) Change {
++    const few = total(counts) / 200;
++    var low: usize = 0;
++    var below: u32 = counts[0];
++    while (low < 255 and below <= few) {
++        low += 1;
++        below += counts[low];
++    }
++    var high: usize = 255;
++    var above: u32 = counts[255];
++    while (high > 0 and above <= few) {
++        high -= 1;
++        above += counts[high];
++    }
++    var change: Change = undefined;
++    for (&change, 0..) |*to, n| {
++        // Only one number in the whole picture: there's nothing to stretch.
++        to.* = if (high <= low) @intCast(n) else @intCast((std.math.clamp(n, low, high) - low) * 255 / (high - low));
++    }
++    return change;
++}
++
++/// Each number becomes the share of pixels that are darker or as dark. Afterwards, all numbers are used about equally.
++pub fn evenOut(counts: Counts) Change {
++    const all = total(counts);
++    var change: Change = undefined;
++    var sofar: u64 = 0;
++    for (&change, counts) |*to, some| {
++        sofar += some;
++        to.* = if (all == 0) 0 else @intCast(sofar * 255 / all);
++    }
++    return change;
++}
++
++fn total(counts: Counts) u32 {
++    var sum: u32 = 0;
++    for (counts) |some| sum += some;
++    return sum;
++}
++
++/// The best place to cut the picture into dark and bright: everything above it is bright. It's where the two heaps are
++/// furthest apart, and a heap counts for more the larger it is.
++pub fn split(counts: Counts) u8 {
++    var sum: f64 = 0;
++    for (counts, 0..) |some, n| sum += @floatFromInt(some * n);
++    const all: f64 = @floatFromInt(total(counts));
++
++    var best: f64 = -1;
++    var at: u8 = 0;
++    var dark: f64 = 0; // how many pixels are in the dark heap
++    var dark_sum: f64 = 0; // and what their numbers add up to
++    for (counts, 0..) |some, n| {
++        dark += @floatFromInt(some);
++        dark_sum += @floatFromInt(some * n);
++        const bright = all - dark;
++        if (dark == 0 or bright == 0) continue;
++        const apart = (sum - dark_sum) / bright - dark_sum / dark;
++        const good = dark * bright * apart * apart;
++        if (good > best) {
++            best = good;
++            at = @intCast(n);
++        }
++    }
++    return at;
++}
++
++/// White above `at`, and black for the rest.
++pub fn blackAndWhite(at: u8) Change {
++    var change: Change = undefined;
++    for (&change, 0..) |*to, n| to.* = if (n > at) 255 else 0;
++    return change;
++}
++
++test "the counts add up to the number of pixels" {
++    const counts = count(&.{ 3, 3, 200, 0, 255, 3 });
++    try std.testing.expectEqual(3, counts[3]);
++    try std.testing.expectEqual(6, total(counts));
++}
++
++test "stretched, a dull picture goes from black to white" {
++    const change = stretch(count(&.{ 100, 110, 120, 150 }));
++    try std.testing.expectEqual(0, change[100]);
++    try std.testing.expectEqual(51, change[110]);
++    try std.testing.expectEqual(255, change[150]);
++    // Outside of that, nothing goes over.
++    try std.testing.expectEqual(0, change[7]);
++    try std.testing.expectEqual(255, change[200]);
++    // One colour stays as it is.
++    try std.testing.expectEqual(90, stretch(count(&.{ 90, 90, 90 }))[90]);
++}
++
++test "one white speck in 1000 pixels doesn't matter" {
++    var all: [1000]u8 = undefined;
++    for (&all, 0..) |*n, i| n.* = if (i % 2 == 0) 40 else 80;
++    all[500] = 255;
++    const change = stretch(count(&all));
++    try std.testing.expectEqual(0, change[40]);
++    try std.testing.expectEqual(255, change[80]);
++}
++
++test "evened out, brighter stays brighter, and the brightest is white" {
++    const change = evenOut(count(&.{ 10, 11, 11, 12, 13, 13, 13, 13 }));
++    try std.testing.expectEqual(31, change[10]);
++    try std.testing.expectEqual(255, change[13]);
++    for (change[0..255], change[1..]) |a, b| try std.testing.expect(a <= b);
++}
++
++test "two heaps are cut between them" {
++    const at = split(count(&.{ 20, 22, 25, 21, 180, 190, 200 }));
++    try std.testing.expect(at >= 25 and at < 180);
++    const change = blackAndWhite(at);
++    try std.testing.expectEqual(0, change[25]);
++    try std.testing.expectEqual(255, change[180]);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,17 +1,16 @@
+-//! gfx: the mathematics of drawing and motion. Step 38: pictures from files.
+-//! `zig build run` takes a photo of coins and turns it round. `zig build run -- show photo.ppm` shows a photo of your own
+-//! in the terminal, and `gray`, `flip` and `turn` change it and save the result. `zig build run -- move` lets a small
+-//! window wander over the photo, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 39: brightness and contrast.
++//! `zig build run` counts the numbers in a dull photo and makes it better. `zig build run -- stretch photo.ppm` does that
++//! with a photo of your own, and there's also `even` and `split`. `zig build run -- move` moves the cut between dark and
++//! bright through all numbers, until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const coins = @import("coins.zig");
+ const Color = @import("color.zig").Color;
+ const half = @import("half.zig");
++const levels = @import("levels.zig");
+ const photo_ = @import("photo.zig");
+ const picture_ = @import("picture.zig");
+ const Picture = picture_.Picture;
+-const screen_ = @import("screen.zig");
+-const Screen = screen_.Screen;
+ 
+ const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+@@ -23,26 +22,24 @@ pub fn main(init: std.process.Init) !void {
+     const arena = init.arena.allocator();
+ 
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, show, gray, flip, turn, move };
++    const Mode = enum { all, stretch, even, split, move };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("show, gray, flip, turn or move, and then a PPM file\n");
++        return out.writeAll("stretch, even, split or move, and then a PPM file\n");
+     const photo = if (args.len > 2) load(init, args[2]) catch |e|
+         return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 1, 0.12);
+ 
++    if (mode == .all) return all(init, out, photo);
++    if (mode == .move) return move(init, out, photo);
++    const counts = levels.count(try levels.numbers(arena, photo));
+     switch (mode) {
+-        .all => try all(init, out, photo),
+-        .show => try half.show(try small(arena, photo), out),
+-        .gray => {
++        .stretch => levels.apply(levels.stretch(counts), photo),
++        .even => levels.apply(levels.evenOut(counts), photo),
++        else => {
+             photo_.makeGray(photo);
+-            try finish(init, out, photo, "gray.ppm");
++            levels.apply(levels.blackAndWhite(levels.split(counts)), photo);
+         },
+-        .flip => {
+-            photo_.flip(photo);
+-            try finish(init, out, photo, "flip.ppm");
+-        },
+-        .turn => try finish(init, out, try photo_.turn(arena, photo), "turn.ppm"),
+-        .move => try move(init, out, photo),
+     }
++    try finish(init, out, photo, try std.fmt.allocPrint(arena, "{t}.ppm", .{mode}));
+ }
+ 
+@@ -75,56 +72,70 @@ fn small(arena: std.mem.Allocator, picture: Picture) !Picture {
+ }
+ 
++/// The numbers in 32 groups of eight, as bars. `mark` is a number to point at.
++fn bars(out: *std.Io.Writer, counts: levels.Counts, mark: ?u8) !void {
++    var groups: [32]u32 = @splat(0);
++    for (counts, 0..) |some, n| groups[n / 8] += some;
++    const most = std.mem.max(u32, &groups);
++    for (0..6) |line| {
++        for (groups) |some| {
++            // How much of this line the bar fills, in eighths.
++            const high = some * 48 / @max(most, 1);
++            const fill = std.math.clamp(@as(i32, @intCast(high)) - 8 * (5 - @as(i32, @intCast(line))), 0, 8);
++            try out.writeAll(([_][]const u8{ " ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" })[@intCast(fill)]);
++        }
++        try out.writeAll("\n");
++    }
++    for (0..32) |i| try out.writeAll(if (mark != null and mark.? / 8 == i) "^" else "-");
++    try out.writeAll("\n");
++}
++
++/// As through a dirty window: all numbers lie close together.
++fn makeDull(picture: Picture) void {
++    for (picture.colors) |*c| c.* = .{ .r = 90 + c.r / 4, .g = 90 + c.g / 4, .b = 90 + c.b / 4 };
++}
++
+ fn all(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+     const arena = init.arena.allocator();
+-    try half.show(try small(arena, photo), out);
+-    const piece = (try photo_.crop(arena, photo, .{ .x = 4, .y = 4 }, 32, 20)).?;
+-    const turned = try photo_.turn(arena, piece);
+-    try out.print("the photo: {d} x {d}, a piece: {d} x {d}, turned: {d} x {d}\n\n", .{
+-        photo.width, photo.height, piece.width, piece.height, turned.width, turned.height,
+-    });
+-    try half.show(turned, out);
++    makeDull(photo);
++    const counts = levels.count(try levels.numbers(arena, photo));
++    try out.writeAll("dull\n");
++    try bars(out, counts, null);
+ 
+-    try out.writeAll("\n              number   looks\n");
+-    for ([_]struct { []const u8, Color }{
+-        .{ "red", .{ .r = 255, .g = 0, .b = 0 } },
+-        .{ "green", .{ .r = 0, .g = 255, .b = 0 } },
+-        .{ "blue", .{ .r = 0, .g = 0, .b = 255 } },
+-        .{ "yellow", .{ .r = 255, .g = 255, .b = 0 } },
+-    }) |row| {
+-        const color = row[1];
+-        const plain = (@as(u32, color.r) + color.g + color.b) / 3;
+-        try out.print("{s:<14}{d:>6}{d:>8}\n", .{ row[0], plain, photo_.gray(color).r });
+-    }
++    levels.apply(levels.stretch(counts), photo);
++    try half.show(photo, out);
++    const better = levels.count(try levels.numbers(arena, photo));
++    const cut = levels.split(better);
++    try out.print("\nstretched, and the best cut is at {d}\n", .{cut});
++    try bars(out, better, cut);
++
++    photo_.makeGray(photo);
++    levels.apply(levels.blackAndWhite(cut), photo);
++    try half.show(photo, out);
+ }
+ 
+-/// A window of 24 x 16 pixels wanders over the photo. Outside of it, the photo is grey.
++/// The cut goes up through all numbers, and down again.
+ fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+     const arena = init.arena.allocator();
+-    const color = try small(arena, photo);
+-    const gray: Picture = .{ .width = color.width, .height = color.height, .colors = try arena.dupe(Color, color.colors) };
++    const gray = try small(arena, photo);
+     photo_.makeGray(gray);
+-    const now: Picture = try .init(arena, color.width, color.height, black);
+-    const screen: Screen = try .init(arena, color.width, (color.height + 1) / 2, black);
+-
++    const counts = levels.count(try levels.numbers(arena, gray));
++    const now: Picture = try .init(arena, gray.width, gray.height, black);
+     try out.writeAll("\x1b[2J");
+-    var time: f32 = 0;
+-    while (true) : (time += 0.03) {
+-        const left = 0.5 * (1 + @sin(time)) * @as(f32, @floatFromInt(color.width - 24));
+-        const top = 0.5 * (1 + @cos(1.7 * time)) * @as(f32, @floatFromInt(color.height - 16));
+-        const x0: usize = @intFromFloat(left);
+-        const y0: usize = @intFromFloat(top);
++    var time: usize = 0;
++    while (true) : (time += 3) {
++        const at: u8 = @intCast(@min(time % 510, 510 - time % 510));
+         @memcpy(now.colors, gray.colors);
+-        for (y0..y0 + 16) |y| {
+-            @memcpy(now.colors[y * now.width + x0 ..][0..24], color.colors[y * now.width + x0 ..][0..24]);
+-        }
+-        screen.picture(0, 0, now);
+-        _ = try screen.flush(out);
++        levels.apply(levels.blackAndWhite(at), now);
++        try out.writeAll("\x1b[H");
++        try half.show(now, out);
++        try bars(out, counts, at);
++        try out.print("cut at {d}, and the best is {d}   ", .{ at, levels.split(counts) });
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(30), .awake);
++        try init.io.sleep(.fromMilliseconds(40), .awake);
+     }
+ }
+@@ -157,6 +168,7 @@ test {
+     _ = @import("hue.zig");
+     _ = @import("keys.zig");
+     _ = @import("lamp.zig");
++    _ = levels;
+     _ = @import("light.zig");
+     _ = @import("line.zig");
+     _ = @import("matrix.zig");
+@@ -172,7 +184,7 @@ test {
+     _ = @import("rider.zig");
+     _ = @import("road.zig");
+     _ = @import("road3d.zig");
+-    _ = screen_;
++    _ = @import("screen.zig");
+     _ = @import("shapes.zig");
+     _ = @import("spring.zig");
+     _ = @import("sprite.zig");
