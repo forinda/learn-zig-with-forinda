@@ -2,6 +2,7 @@
      page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   const X = -4 // where the ray starts, at height 0
   const BX = 1 // the middle of the circle
   const BY = 1
@@ -26,6 +27,7 @@
     role="img"
     aria-label="A ray from the left, a circle, the place on the ray beside the circle's middle, and the point where the ray hits"
   >
+    <path class="grid" [d]="grid(-5.6, -4.2, 10.8, 8.4)" />
     <path class="ring" [d]="'M' + X + ' 0L' + (X + 14 * dx()) + ' ' + -14 * dy()" />
     <circle class="goal" [cx]="BX" [cy]="-BY" [r]="radius" />
     <path

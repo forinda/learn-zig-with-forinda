@@ -1,6 +1,7 @@
 {{-- The same turn and the same move, in both orders (the One matrix for all page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   // The corners of an F, around its middle.
   const F = [
     [-0.75, -1],
@@ -28,6 +29,7 @@
     role="img"
     aria-label="Two F's turned by the same angle: the orange one straight to the side, the blue one further round the middle"
   >
+    <path class="grid" [d]="grid(-6, -5.6, 12, 11.2)" />
     <path class="ring" d="M-5.8 0H5.8M0 -5.4V5.4" />
     <circle class="ring" cx="0" cy="0" [r]="Math.abs(across)" />
     <polygon class="path" [points]="outline(across, 0)" />

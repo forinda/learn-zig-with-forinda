@@ -20,10 +20,15 @@
   const aboutZ = ([x, y, z]: P, d: number): P => [...turn(x, y, d), z]
   const world = (p: P) => aboutY(aboutX(aboutZ(p, roll), pitch), yaw)
   // You look from a little above and from the side.
-  const seen = (p: P) => {
-    const [x, y] = aboutX(aboutY(world(p), -35), 25)
+  const onScreen = (p: P) => {
+    const [x, y] = aboutX(aboutY(p, -35), 25)
     return x.toFixed(3) + ' ' + (-y).toFixed(3)
   }
+  const seen = (p: P) => onScreen(world(p))
+  // A level grid through the middle. It doesn't turn with the plane.
+  const floor = [-3, -2, -1, 0, 1, 2, 3]
+    .map((n) => `M${onScreen([n, 0, -3])}L${onScreen([n, 0, 3])}M${onScreen([-3, 0, n])}L${onScreen([3, 0, n])}`)
+    .join('')
   const line = (...ps: P[]) => 'M' + ps.map(seen).join('L')
   const wing = () =>
     world([1, 0, 0])
@@ -42,6 +47,7 @@
     role="img"
     aria-label="A paper plane in space, with an orange right wing and a dot on its nose"
   >
+    <path class="grid" [d]="floor" />
     <path class="goal" [d]="line([0, 0, 3], [0, 0, -2.5], [0, 1.4, -2.5], [0, 0, -1])" />
     <path class="goal" [d]="line([0, 0, 1.4], [-3, 0, -1.2], [0, 0, -1])" />
     <path class="path" [d]="line([0, 0, 1.4], [3, 0, -1.2], [0, 0, -1])" />

@@ -2,9 +2,14 @@
      page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   import { browser, onDispose } from 'clarusjs/runtime'
   const LEFT = 1.6 // where the wave starts
   const SCALE = 0.8 // how wide a radian is there
+  // Beside the circle, the grid has a line for each quarter turn.
+  const quarters =
+    [0, 1, 2, 3, 4].map((n) => `M${LEFT + ((n * Math.PI) / 2) * SCALE} -1.3v2.6`).join('') +
+    [-1, -0.5, 0, 0.5, 1].map((h) => `M${LEFT} ${h}h${2 * Math.PI * SCALE}`).join('')
   const wave = (to: number) => {
     const points: number[] = []
     for (let d = 0; d <= to; d += 5) points.push(d)
@@ -59,6 +64,8 @@
     role="img"
     aria-label="A point on a circle, with its cosine along and its sine up, and the sine drawn as a wave beside it"
   >
+    <path class="grid" [d]="grid(-1.3, -1.3, 2.6, 2.6, 0.5)" />
+    <path class="grid" [d]="quarters" />
     <path class="ring" d="M-1.2 0H6.7M0 -1.2V1.2" />
     <circle class="ring" cx="0" cy="0" r="1" />
     <polyline class="ring" [points]="whole" />

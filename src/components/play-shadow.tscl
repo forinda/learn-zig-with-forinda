@@ -1,6 +1,7 @@
 {{-- The dot product: the shadow of an arrow on a line you can turn (the Dot product page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   let across = state(3)
   let up = state(2)
   let facing = state(0)
@@ -20,6 +21,7 @@
     role="img"
     aria-label="An arrow from the middle, a line in the direction you look, and the arrow's shadow on that line"
   >
+    <path class="grid" [d]="grid(-5.4, -5.4, 10.8, 10.8)" />
     <path class="ring" [d]="'M' + -5 * dx() + ' ' + 5 * dy() + 'L' + 5 * dx() + ' ' + -5 * dy()" />
     <path class="ring" [d]="'M' + across + ' ' + -up + 'L' + dot() * dx() + ' ' + -dot() * dy()" />
     <path class="goal" [d]="'M0 0L' + across + ' ' + -up" />

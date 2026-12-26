@@ -2,6 +2,7 @@
      page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   const AX = 3
   const AY = 1
   let across = state(1)
@@ -16,6 +17,7 @@
     role="img"
     aria-label="A blue arrow that you walk along, an orange arrow to a target, and the slanted box they make together"
   >
+    <path class="grid" [d]="grid(-4.4, -3.4, 11.8, 7.8)" />
     <path class="ring" d="M-4.2 1.4L7.2 -2.4" />
     <path class="ring" [d]="'M' + AX + ' ' + -AY + 'L' + (AX + across) + ' ' + -(AY + up) + 'L' + across + ' ' + -up" />
     <path class="goal" [d]="'M0 0L' + AX + ' ' + -AY" />

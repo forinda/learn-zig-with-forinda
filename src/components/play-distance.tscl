@@ -1,6 +1,7 @@
 {{-- Pythagoras, to play with: a triangle with sides you choose, and its long side (the Distance page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   let along = state(3)
   let up = state(4)
   const away = () => Math.sqrt(along * along + up * up)
@@ -12,6 +13,7 @@
     role="img"
     aria-label="A right-angled triangle: the side along, the side up, and the straight line that joins their ends"
   >
+    <path class="grid" [d]="grid(-1, -6.6, 10, 7.4)" />
     <path class="goal" [d]="'M0 0H' + along + 'V' + -up" />
     @if (along > 0 && up > 0) {
       <path class="ring" [d]="'M' + (along - 0.3) + ' 0v-0.3h0.3'" />

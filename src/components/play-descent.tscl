@@ -2,6 +2,7 @@
      The numbers are the page's (code/projects/neuro/steps/02-learning). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   import { browser } from 'clarusjs/runtime'
 
   // The loss is a bowl around w = 2, b = 1. Its two curvatures (the eigenvalues of [[7, 3], [3, 2]]) and their
@@ -85,6 +86,7 @@
     role="img"
     aria-label="The loss as a landscape seen from above, with the path gradient descent takes to the lowest point, w = 2 and b = 1"
   >
+    <path class="grid" [d]="grid(-3, -5, 10, 8)" />
     <g transform="translate(2 -1) rotate(-25.1)">
       @for (r of rings; track r.l) {
         <ellipse class="ring" [rx]="r.rx" [ry]="r.ry" />

@@ -2,6 +2,7 @@
      Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   let shoulder = state(30)
   let elbow = state(45)
   let wrist = state(-30)
@@ -22,6 +23,7 @@
     role="img"
     aria-label="An arm in three parts, with joints at the shoulder in the middle, the elbow and the wrist"
   >
+    <path class="grid" [d]="grid(-5.8, -5.6, 11.6, 11.2)" />
     <path class="ring" d="M-5.6 0H5.6M0 -5.4V5.4" />
     <path class="goal" [d]="line([0, 0], elbowAt()) + line(elbowAt(), wristAt())" />
     <path class="path" [d]="line(wristAt(), tipAt())" />
