@@ -1,0 +1,414 @@
+diff --git src/gradient.zig src/gradient.zig
+new file mode 100644
+--- /dev/null
++++ src/gradient.zig
+@@ -0,0 +1,133 @@
++//! One slope for each number that goes in: the gradient. And walking downhill along it.
++
++const std = @import("std");
++
++/// A number that knows how much it changes with each of `count` numbers.
++pub fn Value(comptime count: usize) type {
++    return struct {
++        y: f64,
++        slopes: [count]f64,
++
++        const Self = @This();
++
++        /// One of the numbers that go in. It changes with itself, and with none of the others.
++        pub fn variable(x: f64, which: usize) Self {
++            var slopes: [count]f64 = @splat(0);
++            slopes[which] = 1;
++            return .{ .y = x, .slopes = slopes };
++        }
++
++        pub fn constant(c: f64) Self {
++            return .{ .y = c, .slopes = @splat(0) };
++        }
++
++        pub fn plus(a: Self, b: Self) Self {
++            var out: Self = .{ .y = a.y + b.y, .slopes = undefined };
++            for (&out.slopes, a.slopes, b.slopes) |*slope, da, db| slope.* = da + db;
++            return out;
++        }
++
++        /// The product rule, once for each number that goes in.
++        pub fn times(a: Self, b: Self) Self {
++            var out: Self = .{ .y = a.y * b.y, .slopes = undefined };
++            for (&out.slopes, a.slopes, b.slopes) |*slope, da, db| slope.* = da * b.y + a.y * db;
++            return out;
++        }
++    };
++}
++
++const Two = Value(2);
++pub const Point = [2]f64;
++pub const Land = *const fn (Two, Two) Two;
++
++pub fn height(land: Land, p: Point) f64 {
++    return land(.constant(p[0]), .constant(p[1])).y;
++}
++
++/// How steep it is to the east, and how steep to the north.
++pub fn gradient(land: Land, p: Point) Point {
++    return land(.variable(p[0], 0), .variable(p[1], 1)).slopes;
++}
++
++/// The same, measured: move one number at a time, and leave the other alone.
++pub fn measured(land: Land, p: Point, h: f64) Point {
++    var out: Point = undefined;
++    for (&out, 0..) |*slope, i| {
++        var more = p;
++        var less = p;
++        more[i] += h;
++        less[i] -= h;
++        slope.* = (height(land, more) - height(land, less)) / (2 * h);
++    }
++    return out;
++}
++
++/// How steep it is in a direction, in degrees from the east: the dot product of the gradient and an arrow of length 1.
++pub fn towards(slopes: Point, degrees: f64) f64 {
++    const angle = std.math.degreesToRadians(degrees);
++    return slopes[0] * @cos(angle) + slopes[1] * @sin(angle);
++}
++
++/// One step downhill: against the gradient.
++pub fn step(land: Land, p: Point, rate: f64) Point {
++    const slopes = gradient(land, p);
++    return .{ p[0] - rate * slopes[0], p[1] - rate * slopes[1] };
++}
++
++/// x² + xy + 2y²: a bowl that lies a little askew.
++pub fn bowl(x: Two, y: Two) Two {
++    return x.times(x).plus(x.times(y)).plus(y.times(y).times(.constant(2)));
++}
++
++/// x²/10 + y²: a long valley. Steep at the sides, and nearly level along the bottom.
++pub fn valley(x: Two, y: Two) Two {
++    return x.times(x).times(.constant(0.1)).plus(y.times(y));
++}
++
++/// (x² - 4)²/16 + y²: two hollows, at -2 and 2, with a pass between them.
++pub fn hollows(x: Two, y: Two) Two {
++    const far = x.times(x).plus(.constant(-4));
++    return far.times(far).times(.constant(1.0 / 16.0)).plus(y.times(y));
++}
++
++test "the slopes agree with the ones on paper, and with the measured ones" {
++    // For x² + xy + 2y² they're 2x + y and x + 4y.
++    try std.testing.expectEqual(Point{ 5, 6 }, gradient(bowl, .{ 2, 1 }));
++    for ([_]Land{ bowl, valley, hollows }) |land| {
++        for ([_]Point{ .{ 2, 1 }, .{ -3, 0.5 }, .{ 0, 0 }, .{ 0.25, -2 } }) |p| {
++            for (gradient(land, p), measured(land, p, 1e-5)) |slope, m| try std.testing.expectApproxEqAbs(m, slope, 1e-6);
++        }
++    }
++}
++
++test "no direction is steeper than the gradient's own, and across it's level" {
++    const slopes = gradient(bowl, .{ 2, 1 });
++    const own = std.math.radiansToDegrees(std.math.atan2(slopes[1], slopes[0]));
++    const steepest = std.math.hypot(slopes[0], slopes[1]);
++    try std.testing.expectApproxEqAbs(steepest, towards(slopes, own), 1e-12);
++    try std.testing.expectApproxEqAbs(0, towards(slopes, own + 90), 1e-12);
++    for (0..360) |degrees| try std.testing.expect(towards(slopes, @floatFromInt(degrees)) <= steepest);
++}
++
++test "downhill to the bottom" {
++    var p: Point = .{ 5, 1 };
++    for (0..200) |_| p = step(valley, p, 0.5);
++    for (p) |number| try std.testing.expectApproxEqAbs(0, number, 1e-6);
++}
++
++test "two hollows: where you start decides where you end, and on the pass nothing happens" {
++    for ([_]f64{ -1, 1 }) |side| {
++        var p: Point = .{ side * 0.1, 1 };
++        for (0..200) |_| p = step(hollows, p, 0.2);
++        try std.testing.expectApproxEqAbs(side * 2, p[0], 1e-6);
++    }
++    try std.testing.expectEqual(Point{ 0, 0 }, gradient(hollows, .{ 0, 0 }));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,9 @@
+-//! ai: artificial intelligence from the ground up. Step 3: matrices move whole spaces.
+-//! `zig build run` prints numbers and pictures. `zig build run -- space`, `again`, `flatten` and `cube` move until you press
+-//! Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 4: many slopes at once, and the way downhill.
++//! `zig build run` prints numbers. `zig build run -- slices`, `around` and `valley` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const agama = @import("agama.zig");
+-const matrix = @import("matrix.zig");
+-const Matrix = matrix.Matrix;
+-const Square = matrix.Square;
++const gradient = @import("gradient.zig");
++const Point = gradient.Point;
+ const Plot = @import("plot.zig").Plot;
+ 
+ /// A character is twice as high as it's wide, so this window doesn't squeeze what's in it.
+@@ -19,169 +16,143 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, space, again, flatten, cube };
++    const Mode = enum { all, slices, around, valley };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("space, again, flatten or cube\n");
++        return out.writeAll("slices, around or valley\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     switch (mode) {
+         .all => try all(out),
+-        .space => try space(init.io, out),
+-        .again => try again(init.io, out),
+-        .flatten => try flatten(init.io, out),
+-        .cube => try cube(init.io, out),
++        .slices => try slices(init.io, out),
++        .around => try around(init.io, out),
++        .valley => try valley(init.io, out),
+     }
+ }
+ 
+-const flat: Square = .{ .numbers = .{ .{ 1, 2 }, .{ 0.5, 1 } } };
+-
+ fn all(out: *std.Io.Writer) !void {
+-    var plot: Plot = .init(window);
+-    agama.draw(&plot, matrix.same, '.');
+-    agama.draw(&plot, matrix.turn(90), '#');
+-    try out.writeAll("Agama, and turned by 90 degrees\n");
+-    try plot.write(out);
+-
+-    const third = matrix.turn(30);
+-    try out.writeAll("\nturned by 30 three times     turned by 90\n");
+-    for (third.times(2, third).times(2, third).numbers, matrix.turn(90).numbers) |a, b| {
+-        try out.print("{d:>8.3} {d:>8.3}          {d:>8.3} {d:>8.3}\n", .{ tidy(a[0]), tidy(a[1]), tidy(b[0]), tidy(b[1]) });
++    try out.writeAll("x^2 + xy + 2y^2       by rules        measured\n");
++    for ([_]Point{ .{ 2, 1 }, .{ -3, 1 }, .{ 0, 0 } }) |p| {
++        const rules = gradient.gradient(gradient.bowl, p);
++        const measured = gradient.measured(gradient.bowl, p, 1e-5);
++        try out.print("at {d:>2}, {d}         {d:>6.2} {d:>6.2}   {d:>6.2} {d:>6.2}\n", .{ p[0], p[1], rules[0], rules[1], tidy(measured[0]), tidy(measured[1]) });
+     }
+-
+-    try out.writeAll("\nlonger by   10 times   50 times    100 times\n");
+-    for ([_]f64{ 0.9, 1, 1.1 }) |longer| {
+-        try out.print("{d:>9}", .{longer});
+-        const once: Square = .{ .numbers = .{ .{ longer, 0 }, .{ 0, longer } } };
+-        var m = matrix.same;
+-        for (1..101) |i| {
+-            m = once.times(2, m);
+-            if (i == 10 or i == 50 or i == 100) try out.print(" {d:>10.5}", .{m.move(.{ 1, 0 })[0]});
++
++    const slopes = gradient.gradient(gradient.bowl, .{ 2, 1 });
++    try out.writeAll("\nat 2, 1, towards   it's this steep\n");
++    for ([_]f64{ 0, 30, 50.2, 90, 140.2, 230.2 }) |degrees| {
++        const steep = gradient.towards(slopes, degrees);
++        try out.print("{d:>13} deg   {d:>8.2}\n", .{ degrees, if (@abs(steep) < 0.005) 0 else steep });
++    }
++
++    try out.writeAll("\nx^2/10 + y^2 from 5, 1    after 10 steps    after 50 steps\n");
++    for ([_]f64{ 0.1, 0.5, 0.9, 1.05 }) |rate| {
++        var p: Point = .{ 5, 1 };
++        try out.print("rate {d:>4}          ", .{rate});
++        for (1..51) |i| {
++            p = gradient.step(gradient.valley, p, rate);
++            if (i == 10 or i == 50) try out.print("  {d:>7.3} {d:>8.3}", .{ p[0], tidy(p[1]) });
+         }
+         try out.writeAll("\n");
+     }
+-
+-    try out.writeAll("\na flat matrix: every area gets ");
+-    try out.print("{d} times as large\n", .{matrix.larger(flat)});
+-    for ([_][2]f64{ .{ 2, 0 }, .{ 0, 1 }, .{ 4, -1 } }) |point| {
+-        try out.print("{d:>3}, {d:>2} goes to {d}, {d}\n", .{ point[0], point[1], flat.move(point)[0], flat.move(point)[1] });
+-    }
+-    try out.print("a way back? {s}\n", .{if (matrix.back(flat) == null) "no" else "yes"});
+-
+-    const first: Matrix(3, 2) = .{ .numbers = .{ .{ 1, 1 }, .{ 1, -1 }, .{ 0, 2 } } }; // 2 numbers in, 3 out
+-    const second: Matrix(1, 3) = .{ .numbers = .{.{ 1, 2, -1 }} }; // 3 in, 1 out: a neuron without its bias
+-    const both = second.times(2, first); // so 2 in, 1 out
+-    try out.print("\ntwo layers: {any}, then {any}\n", .{ first.move(.{ 3, 2 }), second.move(first.move(.{ 3, 2 })) });
+-    try out.print("in one:     {any}, with the weights {any}\n", .{ both.move(.{ 3, 2 }), both.numbers[0] });
+ }
+ 
+-/// Rounding leaves a tiny number where 0 belongs, and "-0.000" looks odd.
++/// Rounding leaves a tiny number where 0 belongs, and "-0.00" looks odd.
+ fn tidy(x: f64) f64 {
+-    return if (@abs(x) < 1e-9) 0 else x;
++    return if (@abs(x) < 5e-4) 0 else x;
+ }
+ 
+-/// The squares of the paper, and Agama on it, go where a few matrices take them.
+-fn space(io: std.Io, out: *std.Io.Writer) !void {
+-    const kinds = [_]struct { []const u8, Square }{
+-        .{ "a turn by 45 degrees", matrix.turn(45) },
+-        .{ "wider and lower", .{ .numbers = .{ .{ 1.5, 0 }, .{ 0, 0.5 } } } },
+-        .{ "a slant", .{ .numbers = .{ .{ 1, 1 }, .{ 0, 1 } } } },
+-        .{ "a mirror", .{ .numbers = .{ .{ -1, 0 }, .{ 0, 1 } } } },
+-        .{ "flat", flat },
++/// The land from above. Each letter is a height, from a at the bottom, and between two letters there's a line of the map.
++fn map(land: gradient.Land) Plot {
++    var plot: Plot = .{ .window = window };
++    for (0..17) |l| for (0..49) |c| {
++        const x = -6 + @as(f64, @floatFromInt(c)) / 4;
++        const y = 4 - @as(f64, @floatFromInt(l)) / 2;
++        const level = @min(@sqrt(gradient.height(land, .{ x, y })) * 1.5, 25);
++        // Every second level is left empty, so the rings show.
++        const letter: u8 = @intFromFloat(level);
++        plot.cells[l][c] = if (letter % 2 == 0) 'a' + letter / 2 else ' ';
+     };
+-    while (true) for (kinds) |kind| {
+-        const name, const goal = kind;
+-        for (0..101) |i| {
+-            // There, a moment's rest, and back.
+-            const time = @as(f64, @floatFromInt(i)) / 100;
+-            const m = matrix.part(goal, @min(1, 3 * @min(time, 1 - time)));
+-            var plot: Plot = .init(window);
+-            paper(&plot, m);
+-            agama.draw(&plot, m, '#');
+-            try show(out, plot, name);
+-            try pause(io, out, 40);
++    return plot;
++}
++
++/// First only x moves, and then only y. The other number holds still, and what's left is an ordinary graph.
++fn slices(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for (0..2) |axis| for (0..121) |i| {
++        var p: Point = .{ 1, 0.5 };
++        p[axis] = 1.5 * @sin(@as(f64, @floatFromInt(i)) * std.math.tau / 120);
++        const slopes = gradient.gradient(gradient.bowl, p);
++        var plot: Plot = .init(.{ .left = -3, .right = 3, .low = -1, .high = 7 });
++        for (0..481) |j| {
++            var q = p;
++            q[axis] = -3 + @as(f64, @floatFromInt(j)) / 80;
++            plot.dot(q[axis], gradient.height(gradient.bowl, q), '.');
+         }
++        const here = gradient.height(gradient.bowl, p);
++        plot.straight(p[axis], here, slopes[axis], '*');
++        plot.dot(p[axis], here, 'O');
++        var name: [64]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "only {s} moves: x {d:.2}, y {d:.2}, slope {d:.2}", .{
++            if (axis == 0) "x" else "y", p[0], p[1], slopes[axis],
++        }) catch unreachable);
++        try pause(io, out, 40);
+     };
+ }
+-
+-/// Every second line of the squared paper.
+-fn paper(plot: *Plot, m: Square) void {
+-    var at: f64 = -8;
+-    while (at <= 8) : (at += 2) {
+-        plot.between(m.move(.{ at, -8 }), m.move(.{ at, 8 }), '.');
+-        plot.between(m.move(.{ -8, at }), m.move(.{ 8, at }), '.');
+-    }
++
++/// An arrow of length 2 goes round a place. How steep is it in that direction?
++fn around(io: std.Io, out: *std.Io.Writer) !void {
++    const p: Point = .{ 2, 1 };
++    const slopes = gradient.gradient(gradient.bowl, p);
++    const land = map(gradient.bowl);
++    while (true) for (0..120) |i| {
++        const degrees: f64 = @floatFromInt(3 * i);
++        const angle = std.math.degreesToRadians(degrees);
++        var plot = land;
++        plot.between(p, .{ p[0] + 2 * @cos(angle), p[1] + 2 * @sin(angle) }, '*');
++        plot.dot(p[0], p[1], 'O');
++        var name: [64]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "towards {d:>3} degrees: {d:>6.2}", .{
++            degrees, gradient.towards(slopes, degrees),
++        }) catch unreachable);
++        try pause(io, out, 50);
++    };
+ }
+-
+-/// The same matrix again and again: a turn, and a little shorter, equally long or longer.
+-fn again(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for ([_]f64{ 0.95, 1, 1.05 }) |longer| {
+-        const once = matrix.turn(15).times(2, .{ .numbers = .{ .{ longer, 0 }, .{ 0, longer } } });
+-        var plot: Plot = .init(window);
+-        var point: [2]f64 = if (longer > 1) .{ 0.5, 0 } else .{ 3.5, 0 };
+-        for (0..61) |i| {
+-            plot.dot(point[0], point[1], 'o');
+-            var name: [64]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} times as long, {d} times over", .{ longer, i }) catch unreachable);
+-            point = once.move(point);
+-            try pause(io, out, 80);
++
++/// Three walks downhill: slowly, fast from side to side, and to one of two hollows.
++fn valley(io: std.Io, out: *std.Io.Writer) !void {
++    const walks = [_]struct { gradient.Land, Point, f64 }{
++        .{ gradient.valley, .{ 5, 2 }, 0.2 },
++        .{ gradient.valley, .{ 5, 2 }, 0.95 },
++        .{ gradient.hollows, .{ 0.2, 3 }, 0.1 },
++        .{ gradient.hollows, .{ -0.2, 3 }, 0.1 },
++    };
++    while (true) for (walks) |walk| {
++        const land, var p, const rate = walk;
++        var plot = map(land);
++        for (0..41) |i| {
++            const next = gradient.step(land, p, rate);
++            plot.dot(p[0], p[1], 'O');
++            var name: [80]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "rate {d}, step {d}: height {d:.3}", .{ rate, i, gradient.height(land, p) }) catch unreachable);
++            plot.between(p, next, '*');
++            p = next;
++            try pause(io, out, 150);
+         }
+         try pause(io, out, 1000);
+     };
+ }
+-
+-/// The space gets flat. A and B are two points, until they aren't.
+-fn flatten(io: std.Io, out: *std.Io.Writer) !void {
+-    var time: f64 = 0;
+-    while (true) : (time += 0.03) {
+-        const m = matrix.part(flat, (1 - @cos(time)) / 2);
+-        var plot: Plot = .init(window);
+-        paper(&plot, m);
+-        const a = m.move(.{ 2, 0 });
+-        const b = m.move(.{ 0, 1 });
+-        plot.dot(a[0], a[1], 'A');
+-        plot.dot(b[0], b[1], 'B');
+-        var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "areas get {d:.2} times as large", .{matrix.larger(m)}) catch unreachable);
+-        try pause(io, out, 40);
+-    }
+-}
+-
+-/// A cube has corners of 3 numbers, and a picture has points of 2. A 2 x 3 matrix goes from one to the other.
+-fn cube(io: std.Io, out: *std.Io.Writer) !void {
+-    var degrees: f64 = 0;
+-    while (true) : (degrees += 2) {
+-        const camera = matrix.camera(degrees);
+-        var plot: Plot = .init(window);
+-        for (0..8) |i| for (0..3) |axis| {
+-            // Each corner is three yes or no: right, up, near. An edge changes one of them.
+-            const other = i ^ (@as(usize, 1) << @intCast(axis));
+-            if (other > i) plot.between(camera.move(corner(i)), camera.move(corner(other)), '#');
+-        };
+-        try show(out, plot, "a cube in space, on flat paper");
+-        try pause(io, out, 40);
+-    }
+-}
+-
+-fn corner(number: usize) [3]f64 {
+-    var out: [3]f64 = undefined;
+-    for (&out, 0..) |*side, axis| side.* = if (number >> @intCast(axis) & 1 == 1) 2 else -2;
+-    return out;
+-}
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -195,9 +166,10 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+ test {
+-    _ = agama;
+-    _ = matrix;
++    _ = gradient;
++    _ = @import("agama.zig");
+     _ = @import("derivative.zig");
+     _ = @import("functions.zig");
++    _ = @import("matrix.zig");
+     _ = @import("plot.zig");
+ }

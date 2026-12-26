@@ -1,0 +1,99 @@
+{{-- Walking downhill on a map, always against the gradient (the Many slopes page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { lands, map } from '~/land.ts'
+  const LAST = 60
+  const maps = lands.map((land) => map(land, 6, 4))
+  let which = state(1)
+  let rate = state(0.3)
+  let startX = state(5)
+  let startY = state(2)
+  let steps = state(LAST)
+  const path = () => {
+    const out: [number, number][] = [[startX, startY]]
+    for (let i = 0; i < steps; i++) {
+      const [x, y] = out[i]!
+      const [east, north] = lands[which]!.slopes(x, y)
+      const next: [number, number] = [x - rate * east, y - rate * north]
+      if (!(Math.hypot(...next) < 1e3)) break
+      out.push(next)
+    }
+    return out
+  }
+  const end = () => path().at(-1)!
+  const height = () => lands[which]!.at(...end())
+  const lost = () => path().length <= steps
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    steps = steps >= LAST ? 0 : steps + 1
+    timer = setTimeout(tick, steps >= LAST ? 1500 : 100)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      steps = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-6 -4 12 8" role="img" aria-label="A map with rings of equal height, and a walk on it step by step">
+    <path class="grid" [d]="grid(-6, -4, 12, 8)" />
+    <path class="ring" [d]="maps[which]" />
+    <polyline class="path" [points]="path().map(([x, y]) => x.toFixed(3) + ',' + (-y).toFixed(3)).join(' ')" />
+    @for (p of path(); track $index) {
+      <circle class="rider" r="0.08" [cx]="p[0]" [cy]="-p[1]" />
+    }
+    <circle class="rider" r="0.16" [cx]="end()[0]" [cy]="-end()[1]" />
+  </svg>
+  <div class="play-controls">
+    @for (land of lands; track land.name; let i = $index) {
+      <button type="button" [aria-pressed]="which === i" (click)="which = i">{{ land.name }}</button>
+    }
+    <label
+      >Rate
+      <input
+        type="range"
+        min="0.02"
+        max="1.1"
+        step="0.01"
+        [value]="rate"
+        (input)="rate = Number($event.target.value)"
+      />
+      <output>{{ rate.toFixed(2) }}</output></label
+    >
+    <label
+      >Start x
+      <input type="range" min="-5" max="5" step="0.1" [value]="startX" (input)="startX = Number($event.target.value)" />
+      <output>{{ startX.toFixed(1) }}</output></label
+    >
+    <label
+      >Start y
+      <input type="range" min="-3" max="3" step="0.1" [value]="startY" (input)="startY = Number($event.target.value)" />
+      <output>{{ startY.toFixed(1) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">@if (lost()) {after {{ path().length }} steps it has left the map for good} @else {after {{ steps }} steps, height {{ height() < 1e-6 ? 'under 0.000001' : height().toPrecision(3) }}}</p>
+  <figcaption>
+    A square is 1 wide and 1 high, and each ring is one height. In the valley, which rate gets lowest in 60 steps? And
+    which one is too much? With two hollows, move the start across the middle.
+  </figcaption>
+</figure>
