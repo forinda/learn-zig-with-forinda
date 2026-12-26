@@ -1,0 +1,82 @@
+{{-- One row of a photo as a curve, and how steep the curve is (the Edges page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, coinPhoto, edges, fromGray } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const { soft } = edges(coinPhoto(), 1)
+  const picture = address(
+    fromGray(
+      40,
+      30,
+      soft.values.map((n) => Math.round(255 * n)),
+    ),
+  )
+  let row = state(6)
+  let running = state(false)
+  let step = 1
+  const line = () => soft.values.slice(40 * row, 40 * row + 40)
+  const curve = () =>
+    line()
+      .map((n, x) => `${x === 0 ? 'M' : 'L'}${x + 0.5} ${(39 - 8 * n).toFixed(3)}`)
+      .join('')
+  // The right neighbour minus the left one.
+  const steep = () =>
+    line().map((_, x) => soft.values[40 * row + Math.min(x + 1, 39)]! - soft.values[40 * row + Math.max(x - 1, 0)]!)
+  const bars = () =>
+    steep()
+      .map((s, x) => `M${x} 45v${(-8 * s).toFixed(3)}h1V45z`)
+      .join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (row + step > 29 || row + step < 0) step = -step
+    row += step
+    timer = setTimeout(tick, 200)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a few rows at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      row = (row + 5) % 30
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 200)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 40 50"
+    role="img"
+    aria-label="A row in a photo, the row as a curve, and below it how steep the curve is"
+  >
+    <foreignObject width="40" height="30"><img class="pixels" alt="" [src]="picture" /></foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.12" [d]="grid(0, 0, 40, 30)" />
+    <rect fill="none" stroke="#f8682f" stroke-width="0.3" x="0" [y]="row" width="40" height="1" />
+    <path class="grid" [d]="grid(0, 31, 40, 19)" />
+    <path fill="none" stroke="#2f6fe0" stroke-width="0.4" [d]="curve()" />
+    <path fill="#f8682f" [d]="bars()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Row
+      <input type="range" min="0" max="29" [value]="row" (input)="row = Number($event.target.value)" />
+      <output>{{ row }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    A square is a pixel. The blue curve is how bright the row in the frame is, and the orange bars how much it changes.
+    Up means it gets brighter, and down that it gets darker.
+  </figcaption>
+</figure>

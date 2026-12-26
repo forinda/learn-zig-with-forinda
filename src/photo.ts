@@ -194,6 +194,45 @@ export function blur(old: Plane, radius: number) {
   const weights = bell(radius)
   return filter(filter(old, weights.length, 1, weights), 1, weights.length, weights)
 }
+/** How steeply it gets brighter to the right and downwards, and the edges in it (as in gfx's edges.zig). */
+export function edges(photo: Photo, radius: number) {
+  const gray: Plane = { width: photo.width, height: photo.height, values: grayNumbers(photo).map((n) => n / 255) }
+  const soft = blur(gray, radius)
+  const right = filter(soft, 3, 3, [-1, 0, 1, -2, 0, 2, -1, 0, 1]).values
+  const down = filter(soft, 3, 3, [-1, -2, -1, 0, 0, 0, 1, 2, 1]).values
+  const steep = right.map((x, i) => Math.hypot(x, down[i]!))
+  const value = (x: number, y: number) =>
+    steep[Math.min(Math.max(y, 0), gray.height - 1) * gray.width + Math.min(Math.max(x, 0), gray.width - 1)]!
+  const ridges = steep.map((here, i) => {
+    if (here === 0) return 0
+    const [x, y] = [i % gray.width, Math.floor(i / gray.width)]
+    const [dx, dy] = [Math.round(right[i]! / here), Math.round(down[i]! / here)]
+    return here > value(x - dx, y - dy) + 1e-4 && here + 1e-4 >= value(x + dx, y + dy) ? here : 0
+  })
+  return { soft, steep, ridges, way: right.map((x, i) => (Math.atan2(down[i]!, x) * 180) / Math.PI) }
+}
+/** A line starts where a ridge is steeper than `high`, and goes on as long as it's steeper than `low`. */
+export function follow(ridges: number[], width: number, low: number, high: number) {
+  const edge = ridges.map(() => false)
+  const waiting: number[] = []
+  const add = (i: number) => {
+    edge[i] = true
+    waiting.push(i)
+  }
+  ridges.forEach((some, i) => {
+    if (some <= high || edge[i]) return
+    add(i)
+    for (let j = waiting.pop(); j !== undefined; j = waiting.pop())
+      for (const dy of [-1, 0, 1])
+        for (const dx of [-1, 0, 1]) {
+          const x = (j % width) + dx
+          const near = j + dy * width + dx
+          if (x >= 0 && x < width && near >= 0 && near < edge.length && !edge[near] && ridges[near]! > low) add(near)
+        }
+  })
+  return edge
+}
+
 /** The light of red, green and blue, each in a plane of its own, and back. */
 export const planes = ({ width, height, data }: Photo) =>
   [0, 1, 2].map((k): Plane => ({ width, height, values: data.filter((_, i) => i % 3 === k).map(amount) }))

@@ -1,0 +1,98 @@
+{{-- From a photo to its edges in four stages (the Edges page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, coinPhoto, edges, follow, make, type Rgb } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const photo = coinPhoto(60, 45)
+  const stages = ['Photo', 'Slope', 'Ridges', 'Edges'] as const
+  let stage = state(1)
+  let radius = state(1)
+  let begins = state(40)
+  let running = state(false)
+
+  // A colour for each direction, and brighter where it's steeper.
+  function colored(value: number, way: number): Rgb {
+    const channel = (turn: number) =>
+      Math.round(255 * Math.min(value, 1) * (0.6 + 0.4 * Math.cos(((way - turn) * Math.PI) / 180)))
+    return value < 0.05 ? [0, 0, 0] : [channel(0), channel(120), channel(240)]
+  }
+  const found = () => {
+    const { steep, ridges, way } = edges(photo, radius)
+    const lines = follow(ridges, 60, begins / 250, begins / 100)
+    return { steep, ridges, way, lines }
+  }
+  const shown = () => {
+    if (stage === 0) return address(photo)
+    const { steep, ridges, way, lines } = found()
+    if (stage === 3) return address(make(60, 45, (x, y) => (lines[60 * y + x] ? [255, 255, 255] : [0, 0, 0])))
+    const values = stage === 1 ? steep : ridges
+    return address(make(60, 45, (x, y) => colored(values[60 * y + x]!, way[60 * y + x]!)))
+  }
+  const count = () => {
+    if (stage === 0) return 2700
+    const { steep, ridges, lines } = found()
+    return stage === 3 ? lines.filter(Boolean).length : (stage === 1 ? steep : ridges).filter((n) => n >= 0.05).length
+  }
+
+  // It only matters for the edges, so show them.
+  function beginAt(some: number) {
+    stop()
+    begins = some
+    stage = 3
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    stage = (stage + 1) % 4
+    timer = setTimeout(tick, 1200)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a stage at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      stage = (stage + 1) % 4
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 100)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 45" role="img" aria-label="The edges of coins in a photo">
+    <foreignObject width="60" height="45"><img class="pixels" alt="" [src]="shown()" /></foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.12" [d]="grid(0, 0, 60, 45)" />
+  </svg>
+  <div class="play-controls">
+    @for (one of stages; track one; let i = $index) {
+      <button type="button" [aria-pressed]="i === stage ? 'true' : 'false'" (click)="stage = i">{{ one }}</button>
+    }
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Blur first
+      <input type="range" min="0" max="5" [value]="radius" (input)="radius = Number($event.target.value)" />
+      <output>{{ radius }}</output></label
+    >
+    <label
+      >Begins at
+      <input type="range" min="5" max="200" step="5" [value]="begins" (input)="beginAt(Number($event.target.value))" />
+      <output>{{ begins }}</output></label
+    >
+  </div>
+  <p class="play-numbers">{{ count() }} pixels left of 2700</p>
+  <figcaption>
+    A square is a pixel. In Slope and Ridges the colour shows which way it gets brighter. "Begins at" is how steep it
+    has to be for a line to begin, in hundredths.
+  </figcaption>
+</figure>

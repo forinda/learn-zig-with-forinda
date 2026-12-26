@@ -1,0 +1,386 @@
+diff --git src/edges.zig src/edges.zig
+new file mode 100644
+--- /dev/null
++++ src/edges.zig
+@@ -0,0 +1,188 @@
++//! Finds the edges in a picture: where dark meets bright.
++
++const std = @import("std");
++const filter_ = @import("filter.zig");
++const Plane = filter_.Plane;
++const photo = @import("photo.zig");
++const Picture = @import("picture.zig").Picture;
++
++/// Grey numbers from 0 to 1, as your eyes count them and not as light. So an edge in the shade counts as well.
++pub fn gray(gpa: std.mem.Allocator, picture: Picture) !Plane {
++    const plane: Plane = try .init(gpa, picture.width, picture.height);
++    for (plane.values, picture.colors) |*value, color| value.* = @as(f32, @floatFromInt(photo.gray(color).r)) / 255;
++    return plane;
++}
++
++/// How steeply it gets brighter to the right, and downwards.
++pub const Slope = struct {
++    right: Plane,
++    down: Plane,
++
++    /// Right side minus left side, and the middle row counts twice.
++    const to_right: filter_.Weights = .{ .width = 3, .height = 3, .all = &.{
++        -1, 0, 1,
++        -2, 0, 2,
++        -1, 0, 1,
++    } };
++    const to_below: filter_.Weights = .{ .width = 3, .height = 3, .all = &.{
++        -1, -2, -1,
++        0,  0,  0,
++        1,  2,  1,
++    } };
++
++    pub fn of(gpa: std.mem.Allocator, plane: Plane) !Slope {
++        const right = try filter_.filter(gpa, plane, to_right);
++        errdefer right.deinit(gpa);
++        return .{ .right = right, .down = try filter_.filter(gpa, plane, to_below) };
++    }
++
++    pub fn deinit(slope: Slope, gpa: std.mem.Allocator) void {
++        slope.right.deinit(gpa);
++        slope.down.deinit(gpa);
++    }
++
++    /// Two sides of a triangle, and this is the long one: how steep it is in the steepest direction.
++    pub fn steepness(slope: Slope, gpa: std.mem.Allocator) !Plane {
++        const steep: Plane = try .init(gpa, slope.right.width, slope.right.height);
++        for (steep.values, slope.right.values, slope.down.values) |*value, x, y| value.* = std.math.hypot(x, y);
++        return steep;
++    }
++};
++
++/// Keeps only the ridges: a pixel stays if it's steeper than its two neighbours across the edge.
++pub fn thin(gpa: std.mem.Allocator, slope: Slope, steep: Plane) !Plane {
++    const ridges: Plane = try .init(gpa, steep.width, steep.height);
++    for (ridges.values, steep.values, slope.right.values, slope.down.values, 0..) |*value, here, x, y, i| {
++        value.* = 0;
++        if (here == 0) continue;
++        // One step across the edge, to one of the eight neighbours.
++        const dx: i32 = @intFromFloat(@round(x / here));
++        const dy: i32 = @intFromFloat(@round(y / here));
++        const column: i32 = @intCast(i % steep.width);
++        const row: i32 = @intCast(i / steep.width);
++        const before = steep.at(column - dx, row - dy);
++        const after = steep.at(column + dx, row + dy);
++        // If two are equally steep, only the first one stays. Rounding mustn't decide that, so a tiny bit doesn't count.
++        const tiny = 1e-4;
++        if (here > before + tiny and here + tiny >= after) value.* = here;
++    }
++    return ridges;
++}
++
++/// A line starts where it's steeper than `high`, and it goes on as long as it's steeper than `low`. True is an edge.
++pub fn follow(gpa: std.mem.Allocator, ridges: Plane, low: f32, high: f32) ![]bool {
++    const edge = try gpa.alloc(bool, ridges.values.len);
++    errdefer gpa.free(edge);
++    @memset(edge, false);
++    var waiting: std.ArrayList(usize) = .empty;
++    defer waiting.deinit(gpa);
++
++    for (ridges.values, 0..) |value, i| {
++        if (value <= high or edge[i]) continue;
++        edge[i] = true;
++        try waiting.append(gpa, i);
++        // As with the bucket of paint, only that here the corners count as well.
++        while (waiting.pop()) |j| {
++            const x = j % ridges.width;
++            const y = j / ridges.width;
++            for (y -| 1..@min(y + 2, ridges.height)) |q| for (x -| 1..@min(x + 2, ridges.width)) |p| {
++                const near = q * ridges.width + p;
++                if (edge[near] or ridges.values[near] <= low) continue;
++                edge[near] = true;
++                try waiting.append(gpa, near);
++            };
++        }
++    }
++    return edge;
++}
++
++/// All of it: blur, slope, thin, follow.
++pub fn find(gpa: std.mem.Allocator, picture: Picture, radius: usize, low: f32, high: f32) ![]bool {
++    const plane = try gray(gpa, picture);
++    defer plane.deinit(gpa);
++    const soft = try filter_.blur(gpa, plane, radius);
++    defer soft.deinit(gpa);
++    const slope: Slope = try .of(gpa, soft);
++    defer slope.deinit(gpa);
++    const steep = try slope.steepness(gpa);
++    defer steep.deinit(gpa);
++    const ridges = try thin(gpa, slope, steep);
++    defer ridges.deinit(gpa);
++    return follow(gpa, ridges, low, high);
++}
++
++const Color = @import("color.zig").Color;
++
++/// White right of a line, which goes `lean` pixels to the right with each row.
++fn half(gpa: std.mem.Allocator, lean: usize) !Picture {
++    const picture: Picture = try .init(gpa, 16, 9, .{ .r = 40, .g = 40, .b = 40 });
++    for (picture.colors, 0..) |*color, i| {
++        if (i % 16 >= 4 + lean * (i / 16)) color.* = .{ .r = 220, .g = 220, .b = 220 };
++    }
++    return picture;
++}
++
++test "a straight edge gives one line, one pixel wide" {
++    // A slanted one is a small staircase, so there it's up to two in each row.
++    for ([_]usize{ 0, 1 }) |lean| {
++        const gpa = std.testing.allocator;
++        const picture = try half(gpa, lean);
++        defer picture.deinit(gpa);
++        const edge = try find(gpa, picture, 1, 0.3, 0.8);
++        defer gpa.free(edge);
++        // Away from the border of the picture, where a slanted edge has fewer neighbours.
++        for (2..7) |y| {
++            var some: usize = 0;
++            for (edge[y * 16 ..][0..16]) |is| some += @intFromBool(is);
++            try std.testing.expect(some >= 1 and some <= 1 + lean);
++        }
++    }
++}
++
++test "the slope points from dark to bright" {
++    const gpa = std.testing.allocator;
++    const picture = try half(gpa, 0);
++    defer picture.deinit(gpa);
++    const plane = try gray(gpa, picture);
++    defer plane.deinit(gpa);
++    const slope: Slope = try .of(gpa, plane);
++    defer slope.deinit(gpa);
++    try std.testing.expect(slope.right.at(4, 4) > 2);
++    try std.testing.expectApproxEqAbs(0, slope.down.at(4, 4), 1e-5);
++    // An even surface has none.
++    try std.testing.expectApproxEqAbs(0, slope.right.at(12, 4), 1e-5);
++}
++
++test "of two equally steep pixels, one stays" {
++    const gpa = std.testing.allocator;
++    var values = [_]f32{ 0, 0, 1, 1, 1 };
++    const slope: Slope = try .of(gpa, .{ .width = 5, .height = 1, .values = &values });
++    defer slope.deinit(gpa);
++    const steep = try slope.steepness(gpa);
++    defer steep.deinit(gpa);
++    try std.testing.expectEqualSlices(f32, &.{ 0, 4, 4, 0, 0 }, steep.values);
++    const ridges = try thin(gpa, slope, steep);
++    defer ridges.deinit(gpa);
++    try std.testing.expectEqualSlices(f32, &.{ 0, 4, 0, 0, 0 }, ridges.values);
++}
++
++test "a weak line counts if it hangs on a strong one" {
++    const gpa = std.testing.allocator;
++    var values = [_]f32{
++        0.9, 0.4, 0.4, 0, 0.4, 0.4,
++        0,   0,   0,   0, 0,   0,
++    };
++    const edge = try follow(gpa, .{ .width = 6, .height = 2, .values = &values }, 0.3, 0.8);
++    defer gpa.free(edge);
++    try std.testing.expectEqualSlices(bool, &.{ true, true, true, false, false, false }, edge[0..6]);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,18 +1,21 @@
+-//! gfx: the mathematics of drawing and motion. Step 41: blur and sharpen.
+-//! `zig build run` blurs the photo and sharpens it. `zig build run -- blur photo.ppm 5` does it with a photo of your own,
+-//! five pixels to each side, and there's also `sharpen`. `zig build run -- move` slides a table of weights over the photo,
+-//! until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 42: edges.
++//! `zig build run` finds the edges in the photo, step by step. `zig build run -- edges photo.ppm` finds them in a photo of
++//! your own. `zig build run -- move` turns the two thresholds down and up, until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const coins = @import("coins.zig");
+ const Color = @import("color.zig").Color;
++const edges = @import("edges.zig");
+ const filter = @import("filter.zig");
+ const half = @import("half.zig");
++const Tone = @import("hue.zig").Tone;
++const light = @import("light.zig");
+ const photo_ = @import("photo.zig");
+ const picture_ = @import("picture.zig");
+ const Picture = picture_.Picture;
+ const resize = @import("resize.zig");
+ 
++const white: Color = .{ .r = 255, .g = 255, .b = 255 };
+ const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -23,37 +26,27 @@ pub fn main(init: std.process.Init) !void {
+     const arena = init.arena.allocator();
+ 
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, blur, sharpen, move };
++    const Mode = enum { all, edges, move };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("blur, sharpen or move, and then a PPM file\n");
++        return out.writeAll("edges or move, and then a PPM file\n");
+     const photo = if (args.len > 2) load(init, args[2]) catch |e|
+         return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 1, 0.12);
+ 
+     switch (mode) {
+         .all => try all(init, out, photo),
+-        .blur, .sharpen => {
+-            const radius = std.fmt.parseInt(usize, if (args.len > 3) args[3] else "2", 10) catch 0;
+-            if (radius == 0 or radius > 100) return out.writeAll("the last one should be a number from 1 to 100\n");
+-            const new = try (if (mode == .blur) blurred(arena, photo, radius) else sharpened(arena, photo, radius, 1.5));
+-            try finish(init, out, new, if (mode == .blur) "blur.ppm" else "sharpen.ppm");
+-        },
++        .edges => try finish(init, out, try drawn(arena, photo, try edges.find(arena, photo, 2, 0.15, 0.4)), "edges.ppm"),
+         .move => try move(init, out, photo),
+     }
+ }
+ 
+-fn blurred(arena: std.mem.Allocator, photo: Picture, radius: usize) !Picture {
+-    var three = try filter.planes(arena, photo);
+-    for (&three) |*plane| plane.* = try filter.blur(arena, plane.*, radius);
+-    return filter.together(arena, three);
+-}
+-
+-fn sharpened(arena: std.mem.Allocator, photo: Picture, radius: usize, more: f32) !Picture {
+-    var three = try filter.planes(arena, photo);
+-    for (&three) |*plane| plane.* = try filter.sharpen(arena, plane.*, radius, more);
+-    return filter.together(arena, three);
++/// White lines on black.
++fn drawn(arena: std.mem.Allocator, photo: Picture, edge: []const bool) !Picture {
++    const picture: Picture = try .init(arena, photo.width, photo.height, black);
++    for (picture.colors, edge) |*color, is| if (is) {
++        color.* = white;
++    };
++    return picture;
+ }
+ 
+ /// As wide as this, and as high as it has to be, so that a circle stays a circle.
+@@ -101,77 +94,60 @@ fn beside(arena: std.mem.Allocator, a: Picture, b: Picture) !Picture {
+     return both;
+ }
+ 
+-/// How far the numbers of an even piece of the table are from their middle, on average: the noise.
+-fn noise(photo: Picture) f32 {
+-    var sum: f32 = 0;
+-    var off: f32 = 0;
+-    for (0..2) |round| for (24..32) |y| for (4..12) |x| {
+-        const n: f32 = @floatFromInt(photo.colors[y * photo.width + x].g);
+-        if (round == 0) sum += n / 64 else off += @abs(n - sum) / 64;
+-    };
+-    return off;
++/// The steepness as light, and the direction as a hue.
++fn colored(arena: std.mem.Allocator, slope: edges.Slope, steep: filter.Plane) !Picture {
++    const picture: Picture = try .init(arena, @intCast(steep.width), @intCast(steep.height), black);
++    for (picture.colors, steep.values, slope.right.values, slope.down.values) |*color, value, x, y| {
++        if (value < 0.05) continue;
++        const way = std.math.atan2(y, x) * 180 / std.math.pi;
++        const tone: Tone = .{ .lightness = 0.75, .strength = 0.15, .hue = @mod(way, 360) };
++        color.* = light.mix(black, tone.toColor(), @min(value, 1));
++    }
++    return picture;
+ }
+ 
+ fn all(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+     const arena = init.arena.allocator();
+-    const soft = try blurred(arena, photo, 2);
+-    const sharp = try sharpened(arena, soft, 2, 1.5);
+-    const corner: picture_.Pixel = .{ .x = 24, .y = 21 };
+-    var pieces: [3]Picture = undefined;
+-    for (&pieces, [_]Picture{ photo, soft, sharp }) |*piece, whole| piece.* = (try photo_.crop(arena, whole, corner, 25, 38)).?;
+-    try half.show(try beside(arena, try beside(arena, pieces[0], pieces[1]), pieces[2]), out);
+-    try out.writeAll("the photo, blurred, and then sharpened again\n\n");
+-    try out.print("noise on the table: {d:.1}, blurred {d:.1}, sharpened {d:.1}\n\n", .{ noise(photo), noise(soft), noise(sharp) });
+-
+-    try out.writeAll("radius   one pass   two passes\n");
+-    for ([_]usize{ 1, 2, 5, 20 }) |radius| {
+-        const side = 2 * radius + 1;
+-        try out.print("{d:>6}{d:>11}{d:>13}\n", .{ radius, side * side, 2 * side });
++    const soft = try filter.blur(arena, try edges.gray(arena, photo), 2);
++    const slope: edges.Slope = try .of(arena, soft);
++    const steep = try slope.steepness(arena);
++    const ridges = try edges.thin(arena, slope, steep);
++    const edge = try edges.follow(arena, ridges, 0.15, 0.4);
++
++    for ([_]Picture{
++        try colored(arena, slope, steep), try colored(arena, slope, ridges), try drawn(arena, photo, edge),
++    }, [_][]const u8{ "how steep, and which way", "only the ridges", "only the lines that begin strong" }) |picture, name| {
++        try half.show(try small(arena, picture), out);
++        var some: usize = 0;
++        for (picture.colors) |color| some += @intFromBool(!std.meta.eql(color, black));
++        try out.print("{s}: {d} pixels\n\n", .{ name, some });
+     }
+ }
+ 
+-/// The table of weights slides over a piece of the photo, and behind it the new picture appears. First it blurs, and then
+-/// it sharpens.
++/// Both thresholds go down until everything counts as an edge, and up again until nothing does.
+ fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+     const arena = init.arena.allocator();
+-    const width: u31 = @min(photo.width, 39);
+-    const height: u31 = @min(photo.height, 40);
+-    const corner: picture_.Pixel = .{ .x = (photo.width - width) / 2, .y = (photo.height - height) / 2 };
+-    const piece = (try photo_.crop(arena, photo, corner, width, height)).?;
+-    const three = try filter.planes(arena, piece);
+-    const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++    const picture = try small(arena, photo);
++    const soft = try filter.blur(arena, try edges.gray(arena, picture), 1);
++    const slope: edges.Slope = try .of(arena, soft);
++    const ridges = try edges.thin(arena, slope, try slope.steepness(arena));
+ 
+     try out.writeAll("\x1b[2J");
+-    while (true) for ([_]filter.Weights{ filter.blur3, filter.sharpen3 }, [_][]const u8{ "blur   ", "sharpen" }) |weights, name| {
+-        // Each round has memory of its own.
++    var time: f32 = 0;
++    while (true) : (time += 0.03) {
+         var memory: std.heap.ArenaAllocator = .init(init.gpa);
+         defer memory.deinit();
+-        const round = memory.allocator();
+-        var changed: [3]filter.Plane = undefined;
+-        for (&changed, three) |*new, old| new.* = try filter.filter(round, old, weights);
+-        const new = try filter.together(round, changed);
+-        const now = try round.dupe(Color, piece.colors);
+-        const pixels = now.len;
+-        var i: usize = 0;
+-        while (i < pixels + 200) : (i += 7) {
+-            const done = @min(i, pixels);
+-            @memcpy(now[0..done], new.colors[0..done]);
+-            const shown: Picture = .{ .width = width, .height = height, .colors = try round.dupe(Color, now) };
+-            // A frame around the nine pixels that are added up right now.
+-            if (done < pixels) for (0..9) |k| if (k != 4) shown.set(.{
+-                .x = @as(i32, @intCast(done % width + k % 3)) - 1,
+-                .y = @as(i32, @intCast(done / width + k / 3)) - 1,
+-            }, white);
+-            try out.writeAll("\x1b[H");
+-            try half.show(try beside(round, piece, shown), out);
+-            try out.print("{s}", .{name});
+-            try out.flush();
+-            try init.io.sleep(.fromMilliseconds(20), .awake);
+-        }
+-    };
++        const high = 0.02 * std.math.pow(f32, 100, 0.5 + 0.5 * @cos(time));
++        const edge = try edges.follow(memory.allocator(), ridges, high * 0.4, high);
++        try out.writeAll("\x1b[H");
++        try half.show(try drawn(memory.allocator(), picture, edge), out);
++        try out.print("begins at {d:.2}, goes on at {d:.2}  ", .{ high, high * 0.4 });
++        try out.flush();
++        try init.io.sleep(.fromMilliseconds(40), .awake);
++    }
+ }
+ 
+@@ -192,6 +168,7 @@ test {
+     _ = @import("depth.zig");
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
++    _ = edges;
+     _ = @import("geometry.zig");
+     _ = @import("editor.zig");
+     _ = @import("fill.zig");
+@@ -205,7 +182,7 @@ test {
+     _ = @import("keys.zig");
+     _ = @import("lamp.zig");
+     _ = @import("levels.zig");
+-    _ = @import("light.zig");
++    _ = light;
+     _ = @import("line.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
