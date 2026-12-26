@@ -99,10 +99,8 @@ Then put them to the test. Take 60 points of the half moons to learn from, 200 t
 
 Tests first: the same seed gives the same result, and no row is in two parts. Then make a table with the mean and the spread over the five seeds. Which one do you choose? And how much of the lead is left on the 1000 others?
 
+If you'd like more: leave dropout on while the network is used, and ask it the same question 100 times. The answers differ. For points in the middle of a half moon, they hardly do, but between the two, and far away from everything, they do. So the spread tells you how unsure the network is. Draw a map of it. Is it more honest than the probability that the network gives by itself? Ask it about a place far outside, where it has never seen a point.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Leave dropout on while the network is used, and ask it the same question 100 times. The answers differ. For points in the middle of a half moon, they hardly do, but between the two, and far away from everything, they do. So the spread tells you how unsure the network is. Draw a map of it. Is it more honest than the probability that the network gives by itself? Ask it about a place far outside, where it has never seen a point.
