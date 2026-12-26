@@ -102,10 +102,8 @@ Then go the way back. From the 8 numbers of a word, PCA makes 2. With `middle + 
 
 Tests first: with all 8 directions, each word comes back exactly. With 2, the average squared distance between a word and its copy is exactly what the other six directions have together: about 0.265. Which word suffers most? And how many directions do you need so that 95% of the spread is kept?
 
+If you'd like more: pictures are data as well. Draw 200 small ones, 8 × 8 pixels each, with a bar at a place by chance, upright or lying down. So each picture is 64 numbers. What do the strongest directions look like, if you draw them as pictures themselves? And how many do you need until you recognize the bars again?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Pictures are data as well. Draw 200 small ones, 8 × 8 pixels each, with a bar at a place by chance, upright or lying down. So each picture is 64 numbers. What do the strongest directions look like, if you draw them as pictures themselves? And how many do you need until you recognize the bars again?

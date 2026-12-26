@@ -1,0 +1,348 @@
+diff --git src/integral.zig src/integral.zig
+new file mode 100644
+--- /dev/null
++++ src/integral.zig
+@@ -0,0 +1,78 @@
++//! The area under a curve, from thin strips, and what it says about chance.
++
++const std = @import("std");
++
++pub const Function = *const fn (f64) f64;
++
++/// The area under a curve between two places, from strips that are all equally wide. Each is as high as the curve in its middle.
++/// What's below 0 counts as less than nothing.
++pub fn area(function: Function, from: f64, to: f64, strips: usize) f64 {
++    const wide = (to - from) / @as(f64, @floatFromInt(strips));
++    var sum: f64 = 0;
++    for (0..strips) |i| sum += function(from + (@as(f64, @floatFromInt(i)) + 0.5) * wide) * wide;
++    return sum;
++}
++
++/// The same with the height at each strip's left edge.
++pub fn byLeftEdge(function: Function, from: f64, to: f64, strips: usize) f64 {
++    const wide = (to - from) / @as(f64, @floatFromInt(strips));
++    var sum: f64 = 0;
++    for (0..strips) |i| sum += function(from + @as(f64, @floatFromInt(i)) * wide) * wide;
++    return sum;
++}
++
++/// How densely chance puts its numbers around x: the normal distribution, around 0 and 1 wide.
++pub fn bell(x: f64) f64 {
++    return @exp(-x * x / 2) / @sqrt(2 * std.math.pi);
++}
++
++/// How likely a number between these two is.
++pub fn chance(from: f64, to: f64) f64 {
++    return area(bell, from, to, 1000);
++}
++
++pub fn square(x: f64) f64 {
++    return x * x;
++}
++
++pub fn cosine(x: f64) f64 {
++    return @cos(x);
++}
++
++test "areas you know from school" {
++    try std.testing.expectApproxEqAbs(9, area(square, 0, 3, 1000), 1e-5);
++    // From right to left, the strips' width is negative, and so is the area.
++    try std.testing.expectApproxEqAbs(-9, area(square, 3, 0, 1000), 1e-5);
++    // As much below 0 as above it.
++    try std.testing.expectApproxEqAbs(0, area(cosine, 0, 2 * std.math.pi, 1000), 1e-9);
++}
++
++test "twice as many strips: half as wrong by the edge, a quarter as wrong by the middle" {
++    const edge = (9 - byLeftEdge(square, 0, 3, 100)) / (9 - byLeftEdge(square, 0, 3, 200));
++    const middle = (9 - area(square, 0, 3, 100)) / (9 - area(square, 0, 3, 200));
++    try std.testing.expectApproxEqAbs(@as(f64, 2), edge, 0.02);
++    try std.testing.expectApproxEqAbs(@as(f64, 4), middle, 0.02);
++}
++
++test "the area grows as fast as the curve is high" {
++    const h = 1e-3;
++    for ([_]Function{ square, cosine, bell }) |function| {
++        for ([_]f64{ 0.5, 1, 2.5 }) |x| {
++            const slope = (area(function, 0, x + h, 1000) - area(function, 0, x - h, 1000)) / (2 * h);
++            try std.testing.expectApproxEqAbs(function(x), slope, 1e-5);
++        }
++    }
++}
++
++test "all chances together are 1" {
++    try std.testing.expectApproxEqAbs(1, chance(-8, 8), 1e-9);
++    try std.testing.expectApproxEqAbs(0.6827, chance(-1, 1), 1e-4);
++    try std.testing.expectApproxEqAbs(0.9545, chance(-2, 2), 1e-4);
++    try std.testing.expectApproxEqAbs(0.9973, chance(-3, 3), 1e-4);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,16 +1,9 @@
+-//! ai: artificial intelligence from the ground up. Step 6: directions that only stretch, and a picture of words.
+-//! `zig build run` prints numbers and the words. `zig build run -- around`, `power`, `cloud` and `words` move until you press
+-//! Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 7: areas from thin strips, and chance.
++//! `zig build run` prints numbers. `zig build run -- strips`, `area` and `bell` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const eigen = @import("eigen.zig");
+-const Matrix = @import("matrix.zig").Matrix;
++const integral = @import("integral.zig");
+ const Plot = @import("plot.zig").Plot;
+-const words = @import("words.zig").words;
+-
+-/// A character is twice as high as it's wide, so this window doesn't squeeze what's in it.
+-const window: @import("plot.zig").Window = .{ .left = -6, .right = 6 };
+-const example: Matrix(2, 2) = .{ .numbers = .{ .{ 2, 1 }, .{ 1, 2 } } };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -19,167 +12,127 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, around, power, cloud, words };
++    const Mode = enum { all, strips, area, bell };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("around, power, cloud or words\n");
++        return out.writeAll("strips, area or bell\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     switch (mode) {
+         .all => try all(out),
+-        .around => try around(init.io, out),
+-        .power => try power(init.io, out),
+-        .cloud => try cloud(init.io, out),
+-        .words => try morph(init.io, out),
++        .strips => try strips(init.io, out),
++        .area => try area(init.io, out),
++        .bell => try bell(init.io, out),
+     }
+ }
+ 
+ fn all(out: *std.Io.Writer) !void {
+-    try out.writeAll("again and again, from 1, 0\n");
+-    var v = [_]f64{ 1, 0 };
+-    for (0..7) |i| {
+-        const angle = std.math.radiansToDegrees(std.math.atan2(v[1], v[0]));
+-        try out.print("{d}   {d:>5}, {d:>4}   {d:>6.2} degrees\n", .{ i, v[0], v[1], angle });
+-        v = example.move(v);
+-    }
+-
+-    const picture: Picture = .init();
+-    try out.writeAll("\nthe 8 directions of the words, and how much of the spread each one has\n");
+-    var rest = picture.spread;
+-    var total: f64 = 0;
+-    for (0..8) |i| total += picture.spread.numbers[i][i];
+-    for (0..8) |i| {
+-        const pair = eigen.strongest(8, rest);
+-        rest = eigen.without(8, rest, pair);
+-        try out.print("{d}  {d:>6.3}  {d:>5.1}%  after {d} rounds\n", .{ i + 1, pair.stretch, 100 * pair.stretch / total, pair.rounds });
++    try out.writeAll("x^2 from 0 to 3   left edge     middle\n");
++    for ([_]usize{ 3, 6, 12, 24, 1000 }) |count| {
++        try out.print("{d:>4} strips      {d:>9.5}  {d:>9.5}\n", .{
++            count, integral.byLeftEdge(integral.square, 0, 3, count), integral.area(integral.square, 0, 3, count),
++        });
+     }
+-    try out.writeAll("\n");
+-    try picture.plot(1).write(out);
+-}
+-
+-/// The words' 8 numbers, looked at from the side where they differ most.
+-const Picture = struct {
+-    centre: [8]f64,
+-    spread: Matrix(8, 8),
+-    first: [8]f64,
+-    second: [8]f64,
+ 
+-    fn init() Picture {
+-        var rows: [words.len][8]f64 = undefined;
+-        for (&rows, words) |*row, word| row.* = word[1];
+-        const spread = eigen.covariance(8, &rows);
+-        const first = eigen.strongest(8, spread);
+-        const second = eigen.strongest(8, eigen.without(8, spread, first));
+-        return .{ .centre = eigen.middle(8, &rows), .spread = spread, .first = first.direction, .second = second.direction };
++    try out.writeAll("\n   x   area under cos so far     sin x\n");
++    for ([_]f64{ 0.5, 1, std.math.pi / 2.0, 2, 3 }) |x| {
++        const sum = integral.area(integral.cosine, 0, x, 1000);
++        try out.print("{d:>4.2}   {d:>22.5}   {d:>7.5}\n", .{ x, sum, @sin(x) });
+     }
+ 
+-    /// 0: simply the first two of the 8 numbers. 1: the two strongest directions. And everything between.
+-    fn plot(picture: Picture, part: f64) Plot {
+-        var out: Plot = .init(.{ .left = -1.6, .right = 1.6, .low = -1.2, .high = 1.2 });
+-        for (words) |word| {
+-            var away = word[1];
+-            for (&away, picture.centre) |*number, middle| number.* -= middle;
+-            const x = eigen.dot(away, picture.first);
+-            const y = eigen.dot(away, picture.second);
+-            out.text(away[0] + (x - away[0]) * part, away[1] + (y - away[1]) * part, word[0]);
++    // The same numbers from chance itself: how many of a million fall in there?
++    var prng: std.Random.DefaultPrng = .init(7);
++    const random = prng.random();
++    var inside: [3]u32 = @splat(0);
++    for (0..1_000_000) |_| {
++        const x = @abs(random.floatNorm(f64));
++        for (&inside, 1..) |*count, width| {
++            if (x < @as(f64, @floatFromInt(width))) count.* += 1;
+         }
+-        return out;
+     }
+-};
++    try out.writeAll("\nbetween         area    of a million\n");
++    for (inside, 1..) |count, width| {
++        const w: f64 = @floatFromInt(width);
++        try out.print("-{d} and {d}   {d:>7.3}%   {d:>13}\n", .{ width, width, 100 * integral.chance(-w, w), count });
++    }
++}
+ 
+-/// An arrow goes round, v, and the matrix moves it to M. Where do both point the same way?
+-fn around(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (0..180) |i| {
+-        const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(2 * i)));
+-        const v = [_]f64{ @cos(angle), @sin(angle) };
+-        const moved = example.move(v);
+-        var plot: Plot = .init(window);
+-        plot.between(.{ 0, 0 }, moved, '.');
+-        plot.between(.{ 0, 0 }, v, '*');
+-        plot.dot(moved[0], moved[1], 'M');
+-        plot.dot(v[0], v[1], 'v');
+-        const turned = std.math.radiansToDegrees(std.math.atan2(v[0] * moved[1] - v[1] * moved[0], eigen.dot(v, moved)));
++/// The same area from 1, 2, 4, 8 and 16 strips, and then 48.
++fn strips(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for ([_]usize{ 1, 2, 4, 8, 16, 48 }) |count| {
++        var plot: Plot = .init(.{ .left = 0, .right = 3, .low = 0, .high = 9.6 });
++        const wide = 3 / @as(f64, @floatFromInt(count));
++        for (0..count) |i| {
++            const left = @as(f64, @floatFromInt(i)) * wide;
++            const height = integral.square(left + wide / 2);
++            for (0..49) |column| {
++                const x = @as(f64, @floatFromInt(column)) / 16;
++                if (x >= left and x < left + wide) fill(&plot, x, height, if (i % 2 == 0) '#' else '=');
++            }
++        }
++        for (0..385) |i| {
++            const x = @as(f64, @floatFromInt(i)) / 128;
++            plot.dot(x, integral.square(x), '*');
++        }
+         var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "at {d:>3} degrees, turned by {d:>5.1}{s}", .{
+-            2 * i, turned, if (@abs(turned) < 1.5) "   only stretched!" else "",
+-        }) catch unreachable);
+-        try pause(io, out, if (@abs(turned) < 0.7) 700 else 50);
++        try show(out, plot, std.fmt.bufPrint(&name, "{d} strips: {d:.4} (it's 9)", .{ count, integral.area(integral.square, 0, 3, count) }) catch unreachable);
++        try pause(io, out, 1200);
+     };
+ }
+-
+-/// Whatever arrow you begin with, after a few times it lies along the strongest direction.
+-fn power(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for ([_]f64{ 0, 100, 134, 200, 300 }) |degrees| {
+-        const angle = std.math.degreesToRadians(degrees);
+-        var v = [_]f64{ 3.5 * @cos(angle), 3.5 * @sin(angle) };
+-        for (0..9) |i| {
+-            var plot: Plot = .init(window);
+-            plot.straight(0, 0, 1, '.');
+-            plot.between(.{ 0, 0 }, v, '*');
+-            plot.dot(v[0], v[1], 'v');
+-            var name: [64]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "from {d} degrees, {d} times over", .{ degrees, i }) catch unreachable);
+-            // The same length again each time, or it would soon be out of the picture.
+-            const moved = example.move(v);
+-            const length = @sqrt(eigen.dot(moved, moved));
+-            v = .{ 3.5 * moved[0] / length, 3.5 * moved[1] / length };
+-            try pause(io, out, 500);
++
++/// The area under the cosine grows as you go to the right, and draws a sine.
++fn area(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for (0..97) |now| {
++        var plot: Plot = .init(.{ .left = 0, .right = 6.4, .low = -1.2, .high = 1.2 });
++        const end = @as(f64, @floatFromInt(now)) / 15;
++        for (0..385) |i| {
++            const x = @as(f64, @floatFromInt(i)) / 60;
++            plot.dot(x, @cos(x), '.');
++            if (x > end) continue;
++            fill(&plot, x, @cos(x), '#');
++        }
++        for (0..now + 1) |i| {
++            const x = @as(f64, @floatFromInt(i)) / 15;
++            plot.dot(x, integral.area(integral.cosine, 0, x, 200), 'o');
+         }
++        var name: [64]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "to {d:.2}: height {d:>5.2}, area so far {d:>5.2}", .{
++            end, @cos(end), integral.area(integral.cosine, 0, end, 200),
++        }) catch unreachable);
++        try pause(io, out, if (now == 96) 1500 else 60);
+     };
+ }
+-
+-/// A line turns in a cloud of points. How far apart are their shadows on it?
+-fn cloud(io: std.Io, out: *std.Io.Writer) !void {
+-    var prng: std.Random.DefaultPrng = .init(6);
+-    const random = prng.random();
+-    var points: [60][2]f64 = undefined;
+-    for (&points) |*point| {
+-        const along = 2 * random.floatNorm(f64);
+-        const across = 0.6 * random.floatNorm(f64);
+-        point.* = .{ 0.87 * along - 0.5 * across, 0.5 * along + 0.87 * across };
+-    }
+-    const spread = eigen.covariance(2, &points);
+-    const best = eigen.strongest(2, spread);
+-    while (true) for (0..90) |i| {
+-        const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(2 * i)));
+-        const v = [_]f64{ @cos(angle), @sin(angle) };
+-        var plot: Plot = .init(window);
+-        for (points) |point| plot.dot(point[0], point[1], '.');
+-        for (points) |point| {
+-            const shadow = eigen.dot(point, v);
+-            plot.dot(shadow * v[0], shadow * v[1], '#');
++
++/// From the middle outwards: how much of all chance is in there?
++fn bell(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for (0..73) |now| {
++        const end = @as(f64, @floatFromInt(now)) / 20;
++        var plot: Plot = .init(.{ .left = -4, .right = 4, .low = 0, .high = 0.42 });
++        for (0..513) |i| {
++            const x = -4 + @as(f64, @floatFromInt(i)) / 64;
++            if (@abs(x) <= end) fill(&plot, x, integral.bell(x), '#');
++            plot.dot(x, integral.bell(x), '*');
+         }
+         var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "at {d:>3} degrees the spread is {d:.2}, at most {d:.2}", .{
+-            2 * i, eigen.dot(v, spread.move(v)), best.stretch,
+-        }) catch unreachable);
+-        try pause(io, out, 60);
++        try show(out, plot, std.fmt.bufPrint(&name, "between -{d:.2} and {d:.2}: {d:.2}%", .{ end, end, 100 * integral.chance(-end, end) }) catch unreachable);
++        try pause(io, out, if (now % 20 == 0 and now > 0) 1200 else 70);
+     };
+ }
+ 
+-/// From two of the eight numbers to the two strongest directions, and back.
+-fn morph(io: std.Io, out: *std.Io.Writer) !void {
+-    const picture: Picture = .init();
+-    var time: f64 = 0;
+-    while (true) : (time += 0.03) {
+-        // A moment's rest at both ends.
+-        const part = std.math.clamp(0.5 - 0.8 * @cos(time), 0, 1);
+-        try show(out, picture.plot(part), if (part == 0) "the first two numbers" else if (part == 1) "the two strongest directions" else "");
+-        try pause(io, out, 50);
+-    }
++/// A column from 0 up, or down, to a height.
++fn fill(plot: *Plot, x: f64, height: f64, mark: u8) void {
++    for (0..41) |i| plot.dot(x, height * @as(f64, @floatFromInt(i)) / 40, mark);
+ }
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -193,9 +146,10 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+ test {
+-    _ = eigen;
++    _ = integral;
+     _ = @import("agama.zig");
+     _ = @import("derivative.zig");
++    _ = @import("eigen.zig");
+     _ = @import("functions.zig");
+     _ = @import("gradient.zig");
+     _ = @import("matrix.zig");

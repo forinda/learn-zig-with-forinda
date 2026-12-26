@@ -1,0 +1,90 @@
+{{-- How much of all chance lies between two numbers, as an area under the bell curve (the Integrals page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let from = state(-1)
+  let to = state(1)
+  let wide = state(1)
+  let end = 0
+  let hold = 0
+  const bell = (x: number) => Math.exp((-x * x) / (2 * wide * wide)) / (wide * Math.sqrt(2 * Math.PI))
+  const [low, high] = [() => Math.min(from, to), () => Math.max(from, to)]
+  const trace = (a: number, b: number) =>
+    Array.from({ length: 121 }, (_, i) => {
+      const x = a + (i * (b - a)) / 120
+      return x.toFixed(3) + ',' + (-4 * bell(x)).toFixed(3)
+    }).join(' ')
+  const share = () => {
+    const strip = (high() - low()) / 400
+    return Array.from({ length: 400 }, (_, i) => bell(low() + (i + 0.5) * strip) * strip).reduce((a, b) => a + b, 0)
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // From the middle outwards, with a moment's rest at 1, 2 and 3.
+    if (end > 0 && end % 20 === 0 && hold < 20) hold++
+    else {
+      hold = 0
+      end = (end + 1) % 71
+    }
+    to = end / 20
+    from = -to
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      from = -2
+      to = 2
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-4 -4 8 4.5" role="img" aria-label="A curve like a bell, with the area between two numbers filled">
+    <path class="grid" [d]="grid(-4, -4, 8, 4.5)" />
+    <path class="ring" d="M-4 0H4M0 -4V0.5" />
+    <polygon class="fill" [points]="low() + ',0 ' + trace(low(), high()) + ' ' + high() + ',0'" />
+    <polyline class="goal" [points]="trace(-4, 4)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >From
+      <input type="range" min="-4" max="4" step="0.05" [value]="from" (input)="from = Number($event.target.value)" />
+      <output>{{ from.toFixed(2) }}</output></label
+    >
+    <label
+      >To
+      <input type="range" min="-4" max="4" step="0.05" [value]="to" (input)="to = Number($event.target.value)" />
+      <output>{{ to.toFixed(2) }}</output></label
+    >
+    <label
+      >Width
+      <input type="range" min="0.4" max="2" step="0.05" [value]="wide" (input)="wide = Number($event.target.value)" />
+      <output>{{ wide.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ (100 * share()).toFixed(2) }}% of all numbers lie between {{ low().toFixed(2) }} and {{ high().toFixed(2) }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 0.25 high, so its area is 0.25. Change the width: what happens to the height, and why must
+    it? Then set both ends to the same number. How likely is exactly that one?
+  </figcaption>
+</figure>

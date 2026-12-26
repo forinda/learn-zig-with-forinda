@@ -1,0 +1,67 @@
+{{-- The area under x squared from strips, few or many (the Integrals page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const LAST = 64
+  let strips = state(6)
+  let middle = state(true)
+  const wide = () => 3 / strips
+  const height = (i: number) => ((i + (middle ? 0.5 : 0)) * wide()) ** 2
+  const bars = () =>
+    Array.from({ length: strips }, (_, i) => 'M' + i * wide() + ' 0v' + -height(i) + 'h' + wide() + 'V0Z').join('')
+  const sum = () => Array.from({ length: strips }, (_, i) => height(i) * wide()).reduce((a, b) => a + b, 0)
+  const curve = Array.from({ length: 61 }, (_, i) => (i / 20).toFixed(2) + ',' + (-((i / 20) ** 2)).toFixed(4)).join(
+    ' ',
+  )
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    strips = strips >= LAST ? 1 : strips + 1
+    timer = setTimeout(tick, strips >= LAST ? 1500 : 60 + 500 / strips)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      strips = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-3 -9.5 9 10" role="img" aria-label="A curve that rises ever more steeply, and upright strips under it">
+    <path class="grid" [d]="grid(-3, -9.5, 9, 10)" />
+    <path class="ring" d="M-3 0H6M0 -9.5V0.5" />
+    <path class="fill" [d]="bars()" />
+    <polyline class="goal" [points]="curve" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="middle" (click)="middle = true">Middle</button>
+    <button type="button" [aria-pressed]="!middle" (click)="middle = false">Left edge</button>
+    <label
+      >Strips
+      <input type="range" min="1" max="64" step="1" [value]="strips" (input)="strips = Number($event.target.value)" />
+      <output>{{ strips }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ strips }} strips: {{ sum().toFixed(4) }}, off by {{ Math.abs(9 - sum()).toFixed(4) }}</p>
+  <figcaption>
+    A square is 1 wide and 1 high. The curve is x², from 0 to 3. The true area is 9. How many strips does the left edge
+    need to get as close as three strips do with the middle?
+  </figcaption>
+</figure>

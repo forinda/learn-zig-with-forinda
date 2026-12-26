@@ -656,6 +656,14 @@ figure.diagram svg {
 .play .dot {
   fill: var(--accent);
 }
+/* An area, with the edges of its strips. */
+.play .fill {
+  fill: var(--accent);
+  fill-opacity: 0.18;
+  stroke: var(--accent);
+  stroke-width: 0.5;
+  vector-effect: non-scaling-stroke;
+}
 .play-controls {
   display: flex;
   flex-wrap: wrap;
