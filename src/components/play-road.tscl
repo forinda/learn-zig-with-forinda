@@ -1,0 +1,112 @@
+{{-- A smooth, closed road through five points, with dots at equal times or equal ways (the A road through points page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  type P = readonly [number, number]
+  let x = state(1)
+  let y = state(-1)
+  let even = state(false)
+  const points = (): P[] => [
+    [-5, -3],
+    [-4, 2.5],
+    [x, y],
+    [4, 3],
+    [5, -3],
+  ]
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t
+  const mixPoints = (a: P, b: P, t: number): P => [mix(a[0], b[0], t), mix(a[1], b[1], t)]
+  const bend = (a: P, h: P, b: P, t: number) => mixPoints(mixPoints(a, h, t), mixPoints(h, b, t), t)
+  /** The road at t: 0 is the first point, 1 the second, and 5 the first again. */
+  function at(all: P[], t: number): P {
+    const i = Math.floor(t)
+    const point = (k: number) => all[(i + k + all.length) % all.length] ?? ([0, 0] as const)
+    const [before, a, b, after] = [point(-1), point(0), point(1), point(2)]
+    const h: P = [a[0] + (b[0] - before[0]) / 6, a[1] + (b[1] - before[1]) / 6]
+    const k: P = [b[0] - (after[0] - a[0]) / 6, b[1] - (after[1] - a[1]) / 6]
+    return mixPoints(bend(a, h, k, t - i), bend(h, k, b, t - i), t - i)
+  }
+  const MARKS = 400
+  const road = () => {
+    const all = points()
+    return Array.from({ length: MARKS + 1 }, (_, i) => at(all, (i / MARKS) * all.length))
+  }
+  const DOTS = 40
+  /** How far it is along the road to each mark. */
+  const lengths = (places: P[]) => {
+    let whole = 0
+    return places.map((p, i) => {
+      const last = places[i - 1] ?? p
+      return (whole += Math.hypot(p[0] - last[0], p[1] - last[1]))
+    })
+  }
+  const dots = (): P[] => {
+    const places = road()
+    if (!even) return Array.from({ length: DOTS }, (_, i) => places[(i * MARKS) / DOTS] ?? ([0, 0] as const))
+    const ruler = lengths(places)
+    const step = (ruler[MARKS] ?? 0) / DOTS
+    return Array.from({ length: DOTS }, (_, i) => {
+      const next = Math.max(
+        1,
+        ruler.findIndex((l) => l >= step * i),
+      )
+      const [low = 0, high = 1] = [ruler[next - 1], ruler[next]]
+      const [a = [0, 0] as const, b = [0, 0] as const] = [places[next - 1], places[next]]
+      return mixPoints(a, b, (step * i - low) / (high - low))
+    })
+  }
+  // Along the road, and not straight across its bends.
+  const gaps = () => {
+    const ruler = lengths(road())
+    if (even) return `always ${((ruler[MARKS] ?? 0) / DOTS).toFixed(2)}`
+    const mark = (i: number) => ruler[(i * MARKS) / DOTS] ?? 0
+    const each = Array.from({ length: DOTS }, (_, i) => mark(i + 1) - mark(i))
+    return `${Math.min(...each).toFixed(2)} to ${Math.max(...each).toFixed(2)}`
+  }
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-7 -5 14 10"
+    role="img"
+    aria-label="A closed road through five points, with forty dots along it; the orange point in the middle can be moved"
+  >
+    <path class="grid" [d]="grid(-7, -5, 14, 10)" />
+    <polyline
+      class="goal"
+      [points]="
+        road()
+          .map((p) => p[0].toFixed(3) + ',' + (-p[1]).toFixed(3))
+          .join(' ')
+      "
+    />
+    @for (p of points(); track $index) {
+      <circle class="ring" r="0.28" [cx]="p[0]" [cy]="-p[1]" />
+    }
+    @for (p of dots(); track $index) {
+      <circle class="rider" r="0.1" [cx]="p[0]" [cy]="-p[1]" />
+    }
+    <circle class="path" r="0.28" [cx]="x" [cy]="-y" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="even ? 'false' : 'true'" (click)="even = false">Equal times</button>
+    <button type="button" [aria-pressed]="even ? 'true' : 'false'" (click)="even = true">Equal ways</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Orange point: x
+      <input type="range" min="-3" max="3" step="0.5" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x }}</output></label
+    >
+    <label
+      >Orange point: y
+      <input type="range" min="-4" max="4" step="0.5" [value]="y" (input)="y = Number($event.target.value)" />
+      <output>{{ y }}</output></label
+    >
+  </div>
+  <p class="play-numbers">along the road from dot to dot: {{ gaps() }}</p>
+  <figcaption>
+    Move the orange point and watch which parts of the road change, and which don't. Where are the dots close together?
+    Then switch to equal ways.
+  </figcaption>
+</figure>
