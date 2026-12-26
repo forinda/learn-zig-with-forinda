@@ -1,0 +1,585 @@
+diff --git src/bird.zig src/bird.zig
+new file mode 100644
+--- /dev/null
++++ src/bird.zig
+@@ -0,0 +1,84 @@
++//! A bird that flaps its wings, in three frames.
++
++const std = @import("std");
++const film_ = @import("film.zig");
++const Film = film_.Film;
++const rider = @import("rider.zig");
++const Sprite = @import("sprite.zig").Sprite;
++
++pub const palette = rider.palette;
++pub const height = 16;
++
++/// The wing goes up, along, and down.
++pub const text =
++    \\................
++    \\..gg............
++    \\..ggg...........
++    \\...ggg..........
++    \\...gggg.........
++    \\....gggg........
++    \\....gggg.bbb....
++    \\b...bgggbbkboo..
++    \\bbbbbbbbbbbbo...
++    \\.bbbbwwwwbbb....
++    \\....wwwww.......
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\.ggg.....bbb....
++    \\b.ggggggbbkboo..
++    \\bbbbggggbbbbo...
++    \\.bbbbwwwwbbb....
++    \\....wwwww.......
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\................
++    \\.........bbb....
++    \\b...bbbbbbkboo..
++    \\bbbbbgggbbbbo...
++    \\.bbbggggwbbb....
++    \\....ggggw.......
++    \\...gggg.........
++    \\...ggg..........
++    \\..ggg...........
++    \\..gg............
++    \\................
++;
++
++/// `room` frames, and the first three are the bird.
++pub fn film(gpa: std.mem.Allocator, room: u31) !Film {
++    const sheet: Sprite = try .parse(gpa, palette, text);
++    defer sheet.deinit(gpa);
++    const all: Film = try .init(gpa, sheet.width, height, room);
++    @memcpy(all.sheet.marks[0..sheet.marks.len], sheet.marks);
++    return all;
++}
++
++test "three frames, and only the wing moves much" {
++    const gpa = std.testing.allocator;
++    const all = try film(gpa, 5);
++    defer all.deinit(gpa);
++    try std.testing.expectEqual(3, all.count());
++    // The eye stays where it is.
++    for (0..3) |i| try std.testing.expectEqual('k', all.frame(i).at(.{ .x = 10, .y = 7 }).?.*);
++}
+diff --git src/editor.zig src/editor.zig
+--- src/editor.zig
++++ src/editor.zig
+@@ -1,7 +1,10 @@
+ //! The editor for pixel art: what each key does, and how it looks.
+ 
+ const std = @import("std");
++const blend = @import("blend.zig");
+ const Color = @import("color.zig").Color;
++const film_ = @import("film.zig");
++const Film = film_.Film;
+ const History = @import("history.zig").History;
+ const Key = @import("keys.zig").Key;
+ const light = @import("light.zig");
+@@ -16,7 +19,16 @@ const Sprite = sprite_.Sprite;
+ 
+ pub const Editor = struct {
++    film: Film,
++    /// The frame you're drawing in, and its picture. That's a window onto the film.
++    frame: usize = 0,
+     sprite: Sprite,
++    /// How the film runs, how many milliseconds each frame stays, and what the clock says.
++    loop: film_.Loop = .round,
++    each: u64 = 150,
++    now: u64 = 0,
++    /// On, you see the frame before this one shine through.
++    onion: bool = true,
+     palette: Palette,
+     cursor: Pixel = .{ .x = 0, .y = 0 },
+     /// The colour you paint with.
+@@ -32,16 +44,18 @@ pub const Editor = struct {
+     /// For the bucket.
+     waiting: []Pixel,
+     history: History = .{},
+-    /// The picture as it was after the last step.
++    /// The whole film as it was after the last step.
+     saved: []u8,
+     done: bool = false,
+ 
+-    pub fn init(gpa: std.mem.Allocator, sprite: Sprite, palette: Palette) !Editor {
++    pub fn init(gpa: std.mem.Allocator, film: Film, palette: Palette) !Editor {
++        const sprite = film.frame(0);
+         const preview: Sprite = try .init(gpa, sprite.width, sprite.height);
+         errdefer preview.deinit(gpa);
+-        const saved = try gpa.dupe(u8, sprite.marks);
++        const saved = try gpa.dupe(u8, film.sheet.marks);
+         errdefer gpa.free(saved);
+         return .{
++            .film = film,
+             .sprite = sprite,
+             .palette = palette,
+             .mark = palette.marks[0],
+@@ -51,7 +65,7 @@ pub const Editor = struct {
+         };
+     }
+ 
+-    /// The sprite isn't the editor's own, so it stays.
++    /// The film isn't the editor's own, so it stays.
+     pub fn deinit(editor: *Editor, gpa: std.mem.Allocator) void {
+         editor.history.deinit(gpa);
+         gpa.free(editor.saved);
+@@ -65,8 +79,11 @@ pub const Editor = struct {
+                 try editor.keep(gpa); // a line that isn't finished yet
+                 editor.pen_down = false;
+                 editor.shape = null;
+-                if (c == 'u') editor.history.undo(editor.sprite) else editor.history.redo(editor.sprite);
+-                @memcpy(editor.saved, editor.sprite.marks);
++                const sheet = editor.film.sheet;
++                if (c == 'u') editor.history.undo(sheet) else editor.history.redo(sheet);
++                // Go to the frame where something changed, or you wouldn't see it.
++                if (std.mem.findDiff(u8, editor.saved, sheet.marks)) |i| editor.show(i / editor.sprite.marks.len);
++                @memcpy(editor.saved, sheet.marks);
+                 return;
+             },
+             else => {},
+@@ -78,8 +95,17 @@ pub const Editor = struct {
+ 
+     /// Whatever changed since the last step is a step.
+     fn keep(editor: *Editor, gpa: std.mem.Allocator) !void {
+-        try editor.history.record(gpa, editor.saved, editor.sprite.marks);
+-        @memcpy(editor.saved, editor.sprite.marks);
++        try editor.history.record(gpa, editor.saved, editor.film.sheet.marks);
++        @memcpy(editor.saved, editor.film.sheet.marks);
++    }
++
++    /// Another frame. At both ends nothing happens.
++    fn show(editor: *Editor, frame: usize) void {
++        if (frame >= editor.film.room()) return;
++        editor.frame = frame;
++        editor.sprite = editor.film.frame(frame);
++        editor.pen_down = false;
++        editor.shape = null;
+     }
+ 
+     fn act(editor: *Editor, key: Key) void {
+@@ -112,6 +138,18 @@ pub const Editor = struct {
+                 '1'...'9' => if (c - '1' < editor.palette.marks.len) {
+                     editor.mark = editor.palette.marks[c - '1'];
+                 },
++                ',' => editor.show(editor.frame -| 1),
++                '.' => editor.show(editor.frame + 1),
++                // The next frame starts as a copy of this one, for whatever was in it.
++                'n' => if (editor.frame + 1 < editor.film.room()) {
++                    const before = editor.sprite;
++                    editor.show(editor.frame + 1);
++                    @memcpy(editor.sprite.marks, before.marks);
++                },
++                'o' => editor.onion = !editor.onion,
++                't' => editor.loop = if (editor.loop == .round) .back_and_forth else .round,
++                '+' => editor.each = @max(editor.each - 25, 25),
++                '-' => editor.each = @min(editor.each + 25, 1000),
+                 'q', ctrl_c => editor.done = true,
+                 else => {},
+             },
+@@ -151,7 +189,7 @@ pub const Editor = struct {
+ 
+-    /// The picture, each pixel two characters wide, and beside it the picture at its real size and the colours.
++    /// The picture, each pixel two characters wide, and beside it the film, always running, and the colours.
+     pub fn draw(editor: Editor, screen: Screen) void {
+         screen.clear(back);
+         const sprite = editor.preview;
+@@ -161,7 +199,7 @@ pub const Editor = struct {
+         for (sprite.marks, 0..) |mark, i| {
+             const x = i % sprite.width;
+             const y = i / sprite.width;
+-            const color = editor.palette.colorOf(mark) orelse chequers[(x + y) % 2];
++            const color = editor.palette.colorOf(mark) orelse editor.behind(i, chequers[(x + y) % 2]);
+             const here = x == editor.cursor.x and y == editor.cursor.y;
+             for ([_]u8{ '[', ']' }, 0..) |bracket, k| screen.set(2 + 2 * x + k, 1 + y, .{
+                 .top = if (here) readableOn(color) else color,
+@@ -170,10 +208,11 @@ pub const Editor = struct {
+             });
+         }
+ 
++        const running = editor.film.frame(film_.frameAt(editor.loop, editor.film.count(), editor.each, editor.now));
+         const side = 2 * @as(usize, sprite.width) + 5;
+         for (0..sprite.height / 2) |line| for (0..sprite.width) |x| {
+-            const above = sprite.marks[2 * line * sprite.width + x];
+-            const below = sprite.marks[(2 * line + 1) * sprite.width + x];
++            const above = running.marks[2 * line * sprite.width + x];
++            const below = running.marks[(2 * line + 1) * sprite.width + x];
+             screen.set(side + x, 1 + line, .{
+                 .top = editor.palette.colorOf(above) orelse chequers[0],
+                 .bottom = editor.palette.colorOf(below) orelse chequers[0],
+@@ -200,8 +239,20 @@ pub const Editor = struct {
+         var buffer: [32]u8 = undefined;
+         const steps = std.fmt.bufPrint(&buffer, "step {d} of {d}", .{ editor.history.done, editor.history.ends.items.len }) catch "";
+         screen.write(22, bottom, steps, dim, back);
++        const film = std.fmt.bufPrint(&buffer, "frame {d} of {d}", .{ editor.frame + 1, @max(editor.film.count(), editor.frame + 1) }) catch "";
++        screen.write(40, bottom, film, bright, back);
++        const speed = std.fmt.bufPrint(&buffer, "{d} ms{s}", .{ editor.each, if (editor.loop == .round) "" else ", there and back" }) catch "";
++        screen.write(55, bottom, speed, dim, back);
+         screen.write(2, bottom + 1, "arrows move  space paints  p pen  l line  b box  c circle", dim, back);
+         screen.write(2, bottom + 2, "f fill  m mirror  i takes a colour  u undo  r redo  esc stops  q quits", dim, back);
++        screen.write(2, bottom + 3, ", . frames  n next is a copy  o onion skin  t there and back  + - speed", dim, back);
++    }
++
++    /// Where nothing is painted, the frame before shines through a little.
++    fn behind(editor: Editor, i: usize, paper: Color) Color {
++        if (!editor.onion or editor.frame == 0) return paper;
++        const ghost = editor.palette.colorOf(editor.film.frame(editor.frame - 1).marks[i]) orelse return paper;
++        return blend.over(ghost, 0.3, paper);
+     }
+ };
+@@ -227,14 +278,14 @@ fn expectTyped(keys: []const u8, expected: []const u8) !void {
+ 
+ fn expectTypedInto(width: u31, height: u31, keys: []const u8, expected: []const u8) !void {
+     const gpa = std.testing.allocator;
+-    const sprite: Sprite = try .init(gpa, width, height);
+-    defer sprite.deinit(gpa);
+-    var editor: Editor = try .init(gpa, sprite, two);
++    const film: Film = try .init(gpa, width, height, 3);
++    defer film.deinit(gpa);
++    var editor: Editor = try .init(gpa, film, two);
+     defer editor.deinit(gpa);
+     for (keys) |c| try editor.press(gpa, keyOf(c));
+     var buffer: [64]u8 = undefined;
+     var out: std.Io.Writer = .fixed(&buffer);
+-    try sprite.write(&out);
++    try editor.sprite.write(&out);
+     try std.testing.expectEqualStrings(expected, out.buffered());
+ }
+ 
+@@ -295,11 +346,12 @@ test "u takes back a whole line of the pen, and r draws it again" {
+ test "whatever you type, u brings you back to the empty picture, and r to the last one" {
+     const gpa = std.testing.allocator;
+     var random: std.Random.DefaultPrng = .init(35);
+-    const keys = "<>^v<>^v  pppfmlbc0123i~ur";
++    const keys = "<>^v<>^v  pppfmlbc0123i~ur,.n";
+     for (0..50) |_| {
+-        const sprite: Sprite = try .init(gpa, 9, 7);
+-        defer sprite.deinit(gpa);
+-        var editor: Editor = try .init(gpa, sprite, two);
++        const film: Film = try .init(gpa, 9, 7, 3);
++        defer film.deinit(gpa);
++        const all = film.sheet.marks;
++        var editor: Editor = try .init(gpa, film, two);
+         defer editor.deinit(gpa);
+         for (0..200) |_| try editor.press(gpa, keyOf(keys[random.random().uintLessThan(usize, keys.len)]));
+         // Lift the pen, and go to the newest step.
+@@ -307,23 +359,35 @@ test "whatever you type, u brings you back to the empty picture, and r to the la
+             try editor.press(gpa, keyOf(if (editor.pen_down) 'p' else 'r'));
+         }
+ 
+-        const last = try gpa.dupe(u8, sprite.marks);
++        const last = try gpa.dupe(u8, all);
+         defer gpa.free(last);
+         const steps = editor.history.ends.items.len;
+         for (0..steps) |_| try editor.press(gpa, keyOf('u'));
+-        for (sprite.marks) |mark| try std.testing.expectEqual(sprite_.clear, mark);
++        for (all) |mark| try std.testing.expectEqual(sprite_.clear, mark);
+         for (0..steps) |_| try editor.press(gpa, keyOf('r'));
+-        try std.testing.expectEqualStrings(last, sprite.marks);
++        try std.testing.expectEqualStrings(last, all);
+     }
+ }
+ 
++test "n goes on with a copy, and the first frame stays" {
++    try expectTyped(" n> ", "rr..\n....\n....\n");
++    try expectTyped(" n> ,", "r...\n....\n....\n");
++    // Only three frames fit in.
++    try expectTyped(" ...... ", "r...\n....\n....\n");
++}
++
++test "u goes to the frame where something changes" {
++    try expectTyped(" .> ,uv", "....\n....\n....\n");
++    try expectTyped(" .> ,uuv ", "....\n.r..\n....\n");
++}
++
+ test "a key that moves the cursor changes only a few cells" {
+     const gpa = std.testing.allocator;
+-    const sprite: Sprite = try .init(gpa, 16, 16);
+-    defer sprite.deinit(gpa);
++    const film: Film = try .init(gpa, 16, 16, 2);
++    defer film.deinit(gpa);
+     const screen: Screen = try .init(gpa, 80, 24, back);
+     defer screen.deinit(gpa);
+-    var editor: Editor = try .init(gpa, sprite, two);
++    var editor: Editor = try .init(gpa, film, two);
+     defer editor.deinit(gpa);
+     var out: std.Io.Writer.Discarding = .init(&.{});
+     editor.draw(screen);
+diff --git src/film.zig src/film.zig
+new file mode 100644
+--- /dev/null
++++ src/film.zig
+@@ -0,0 +1,91 @@
++//! Pictures one after another, so that they move.
++
++const std = @import("std");
++const sprite_ = @import("sprite.zig");
++const Sprite = sprite_.Sprite;
++
++pub const Loop = enum {
++    /// 1 2 3 1 2 3
++    round,
++    /// 1 2 3 2 1 2 3
++    back_and_forth,
++};
++
++/// Which of `count` frames you see after `now` milliseconds, if each stays for `each`.
++pub fn frameAt(loop: Loop, count: usize, each: u64, now: u64) usize {
++    if (count < 2) return 0;
++    const shown: usize = @intCast(now / each);
++    switch (loop) {
++        .round => return shown % count,
++        .back_and_forth => {
++            // There and back, without the first and the last one twice.
++            const all = 2 * (count - 1);
++            const i = shown % all;
++            return @min(i, all - i);
++        },
++    }
++}
++
++/// Frames of the same size. They lie on one tall sheet, one below the other.
++pub const Film = struct {
++    sheet: Sprite,
++    height: u31,
++
++    /// `frames` empty ones.
++    pub fn init(gpa: std.mem.Allocator, width: u31, height: u31, frames: u31) !Film {
++        return .{ .sheet = try .init(gpa, width, height * frames), .height = height };
++    }
++
++    pub fn deinit(film: Film, gpa: std.mem.Allocator) void {
++        film.sheet.deinit(gpa);
++    }
++
++    pub fn room(film: Film) usize {
++        return film.sheet.height / film.height;
++    }
++
++    /// A window onto the sheet: whoever paints in this sprite paints on the sheet.
++    pub fn frame(film: Film, i: usize) Sprite {
++        const size = @as(usize, film.sheet.width) * film.height;
++        return .{ .width = film.sheet.width, .height = film.height, .marks = film.sheet.marks[i * size ..][0..size] };
++    }
++
++    /// The film goes on up to the last frame that has something in it. An empty film still has one.
++    pub fn count(film: Film) usize {
++        const last = std.mem.lastIndexOfNone(u8, film.sheet.marks, &.{sprite_.clear}) orelse return 1;
++        return last / film.frame(0).marks.len + 1;
++    }
++};
++
++fn expectFrames(loop: Loop, count: usize, expected: []const usize) !void {
++    for (expected, 0..) |frame, i| {
++        // At the start of its time, and just before the end.
++        try std.testing.expectEqual(frame, frameAt(loop, count, 150, i * 150));
++        try std.testing.expectEqual(frame, frameAt(loop, count, 150, i * 150 + 149));
++    }
++}
++
++test "round, and there and back" {
++    try expectFrames(.round, 3, &.{ 0, 1, 2, 0, 1, 2, 0 });
++    try expectFrames(.back_and_forth, 3, &.{ 0, 1, 2, 1, 0, 1, 2, 1 });
++    // Two frames look the same both ways.
++    try expectFrames(.back_and_forth, 2, &.{ 0, 1, 0, 1 });
++    try expectFrames(.back_and_forth, 1, &.{ 0, 0, 0 });
++}
++
++test "a frame is a window onto the sheet" {
++    const gpa = std.testing.allocator;
++    const film: Film = try .init(gpa, 2, 2, 3);
++    defer film.deinit(gpa);
++    try std.testing.expectEqual(3, film.room());
++    try std.testing.expectEqual(1, film.count());
++    film.frame(1).at(.{ .x = 1, .y = 0 }).?.* = 'r';
++    try std.testing.expectEqualStrings(".....r......", film.sheet.marks);
++    try std.testing.expectEqual(2, film.count());
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,15 +1,16 @@
+-//! gfx: the mathematics of drawing and motion. Step 35: undo.
+-//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters. `zig build run`
+-//! types a house into it and takes some of it back, and `zig build run -- move` goes back and forth, until you press
+-//! Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 36: frames.
++//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters, and `bird` starts
++//! it with a bird that flaps its wings. `zig build run` shows its frames, and `zig build run -- move` lets it fly, until
++//! you press Ctrl+C.
+ 
+ const std = @import("std");
+ const Color = @import("color.zig").Color;
+ const editor_ = @import("editor.zig");
+ const Editor = editor_.Editor;
++const bird = @import("bird.zig");
++const film_ = @import("film.zig");
++const Film = film_.Film;
+ const half = @import("half.zig");
+-const history_ = @import("history.zig");
+-const Change = history_.Change;
+ const keys_ = @import("keys.zig");
+ const Picture = @import("picture.zig").Picture;
+ const rider = @import("rider.zig");
+@@ -21,58 +22,43 @@ const Sprite = sprite_.Sprite;
+ const sky: Color = .{ .r = 150, .g = 195, .b = 240 };
+ const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+-/// A house, typed: `<`, `>`, `^` and `v` stand for the arrows.
+-const house =
+-    "1" ++ "vvvvvvvv>>>" ++ "b" ++ "vvvvvv>>>>>>>>> " ++ // the walls
+-    "^^^^^^<<<<<<<<<<" ++ "m" ++ "l" ++ "^^^^^^>>>>> " ++ // the roof, both halves at once
+-    "vvv" ++ "3f" ++ "vvvvv" ++ "6f" ++ // paint for both
+-    "m" ++ "vvvv" ++ "3b" ++ "^^> " ++ // the door
+-    "m" ++ ">>^" ++ "5c" ++ "> " ++ "<f"; // two windows, in the mirror
+-
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+-    const sprite: Sprite = try .init(init.gpa, 16, 16);
+-    defer sprite.deinit(init.gpa);
++    const args = try init.minimal.args.toSlice(init.arena.allocator());
++    const what = if (args.len == 2) args[1] else "";
++    // Eight frames, and with `bird` the first three are drawn already.
++    const film: Film = if (std.mem.eql(u8, what, "draw")) try .init(init.gpa, 16, 16, 8) else try bird.film(init.gpa, 8);
++    defer film.deinit(init.gpa);
+     const screen: Screen = try .init(init.gpa, 80, 24, black);
+     defer screen.deinit(init.gpa);
+-    var editor: Editor = try .init(init.gpa, sprite, rider.palette);
+-    defer editor.deinit(init.gpa);
+-
+-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "draw")) return edit(init, out, &editor, screen);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out, &editor, screen);
++    if (std.mem.eql(u8, what, "move")) return move(init, out, film, screen);
++    if (std.mem.eql(u8, what, "draw") or std.mem.eql(u8, what, "bird")) return edit(init, out, film, screen);
+ 
+-    for (house) |c| try editor.press(init.gpa, editor_.keyOf(c));
+-    const history = editor.history;
+-    const steps = history.ends.items.len;
+-    try out.print("a house of {d} steps and {d} changes\n\n", .{ steps, history.changes.items.len });
+-    try out.writeAll("to keep them    16 x 16   64 x 64\n");
+-    try out.print("as pictures     {d:>7}   {d:>7}  bytes\n", .{ steps * 16 * 16, steps * 64 * 64 });
+-    const bytes = history.changes.items.len * @sizeOf(Change) + steps * @sizeOf(usize);
+-    try out.print("as changes      {d:>7}   {d:>7}  bytes\n\n", .{ bytes, bytes });
+-
+-    const picture: Picture = try .init(init.gpa, sprite.width, sprite.height, sky);
++    const picture: Picture = try .init(init.gpa, 3 * 16 + 4, 16, sky);
+     defer picture.deinit(init.gpa);
+-    for (0..3) |_| {
+-        @memset(picture.colors, sky);
+-        sprite.stamp(rider.palette, picture, .{ .x = 0, .y = 0 });
+-        try half.show(picture, out);
+-        try out.print("step {d} of {d}\n\n", .{ editor.history.done, steps });
+-        for (0..3) |_| try editor.press(init.gpa, editor_.keyOf('u'));
++    for (0..film.count()) |i| film.frame(i).stamp(bird.palette, picture, .{ .x = 18 * @as(i32, @intCast(i)), .y = 0 });
++    try half.show(picture, out);
++
++    try out.writeAll("\nmilliseconds    ");
++    for (0..9) |i| try out.print("{d:>5}", .{i * 100});
++    for ([_]film_.Loop{ .round, .back_and_forth }) |loop| {
++        try out.print("\n{s:<16}", .{@tagName(loop)});
++        for (0..9) |i| try out.print("{d:>5}", .{film_.frameAt(loop, film.count(), 100, i * 100) + 1});
+     }
++    try out.writeAll("\n");
+ }
+ 
+ /// The editor, until you press q.
+-fn edit(init: std.process.Init, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
++fn edit(init: std.process.Init, out: *std.Io.Writer, film: Film, screen: Screen) !void {
++    var editor: Editor = try .init(init.gpa, film, bird.palette);
++    defer editor.deinit(init.gpa);
+     const stdin: std.Io.File = .stdin();
+     const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("draw needs a terminal\n");
+     defer raw.leave(stdin);
+@@ -80,12 +66,14 @@ fn edit(init: std.process.Init, out: *std.Io.Writer, editor: *Editor, screen: Sc
+     defer out.writeAll(screen_.leave) catch {};
+ 
+     var decoder: keys_.KeyDecoder = .{};
++    const start: std.Io.Timestamp = .now(init.io, .awake);
+     while (!editor.done) {
+         var buffer: [16]keys_.Key = undefined;
+         const pressed = try keys_.readKeys(stdin, &decoder, &buffer);
+         for (pressed) |key| try editor.press(init.gpa, key);
+         // Nothing after an Escape: it was the key itself, and not the start of an arrow.
+         if (pressed.len == 0) for (decoder.flush(&buffer)) |key| try editor.press(init.gpa, key);
++        editor.now = @intCast(start.durationTo(.now(init.io, .awake)).toMilliseconds());
+         editor.draw(screen);
+         _ = try screen.flush(out);
+         try out.flush();
+@@ -95,25 +83,33 @@ fn edit(init: std.process.Init, out: *std.Io.Writer, editor: *Editor, screen: Sc
+ 
+-/// Goes back to the empty picture, step by step, and forth again, until you press Ctrl+C.
+-fn move(init: std.process.Init, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
+-    for (house) |c| try editor.press(init.gpa, editor_.keyOf(c));
+-    const steps = editor.history.ends.items.len;
++/// The bird flies across, over and over, until you press Ctrl+C.
++fn move(init: std.process.Init, out: *std.Io.Writer, film: Film, screen: Screen) !void {
++    const picture: Picture = try .init(init.gpa, 80, 40, sky);
++    defer picture.deinit(init.gpa);
+     try out.writeAll("\x1b[2J");
+-    while (true) for ("ur") |c| for (0..steps + 1) |i| {
+-        // The first time only shows it, and rests a little.
+-        if (i > 0) try editor.press(init.gpa, editor_.keyOf(c));
+-        editor.draw(screen);
++    const start: std.Io.Timestamp = .now(init.io, .awake);
++    while (true) {
++        const now: u64 = @intCast(start.durationTo(.now(init.io, .awake)).toMilliseconds());
++        @memset(picture.colors, sky);
++        // Two clocks: one for the wings, and one for the way.
++        const frame = film_.frameAt(.back_and_forth, film.count(), 90, now);
++        const along: i32 = @intCast(now / 40 % (80 + 16));
++        film.frame(frame).stamp(bird.palette, picture, .{ .x = along - 16, .y = 12 });
++
++        screen.clear(black);
++        screen.picture(0, 0, picture);
+         _ = try screen.flush(out);
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(if (i == 0) 800 else 300), .awake);
+-    };
++        try init.io.sleep(.fromMilliseconds(20), .awake);
++    }
+ }
+ 
+ test {
+     _ = @import("angle.zig");
+     _ = @import("ball.zig");
++    _ = bird;
+     _ = @import("blend.zig");
+     _ = @import("bounce.zig");
+     _ = @import("camera.zig");
+@@ -128,9 +124,10 @@ test {
+     _ = @import("geometry.zig");
+     _ = editor_;
+     _ = @import("fill.zig");
++    _ = film_;
+     _ = half;
+     _ = @import("hills.zig");
+-    _ = history_;
++    _ = @import("history.zig");
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+     _ = keys_;

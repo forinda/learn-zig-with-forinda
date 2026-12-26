@@ -1,0 +1,94 @@
+{{-- A bird in three frames: how long each one stays, in which order, and the frame before shining through (the Frames
+     page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { bird, paths } from '~/sprite.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const pictures = bird.map((rows) => paths(rows))
+  const frames = [0, 1, 2]
+  // As in gfx's film.zig: without the first and the last one twice.
+  const order = { round: [0, 1, 2], back: [0, 1, 2, 1] }
+  let shown = state(1)
+  let each = state(150)
+  let back = state(true)
+  let onion = state(true)
+  let running = state(false)
+
+  const list = () => (back ? order.back : order.round)
+  const frame = () => list()[shown % list().length]!
+  const before = () => list()[(shown + list().length - 1) % list().length]!
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    shown += 1
+    timer = setTimeout(tick, each)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a frame at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown += 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, each)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 16 21.5" role="img" aria-label="A bird made of pixels, and below it its three frames">
+    @if (onion) {
+      <g opacity="0.3" shape-rendering="crispEdges">
+        @for (path of pictures[before()]; track path.mark) {
+          <path [fill]="path.color" [d]="path.d" />
+        }
+      </g>
+    }
+    <g shape-rendering="crispEdges">
+      @for (path of pictures[frame()]; track path.mark) {
+        <path [fill]="path.color" [d]="path.d" />
+      }
+    </g>
+    <path class="grid" [d]="grid(0, 0, 16, 16)" />
+    @for (i of frames; track i) {
+      <g [transform]="`translate(${0.3 + i * 5.3} 16.6) scale(0.3)`">
+        <rect
+          width="16"
+          height="16"
+          fill="none"
+          [stroke]="i === frame() ? '#2f6fe0' : '#c9d6ee'"
+          [stroke-width]="i === frame() ? 0.9 : 0.4"
+        />
+        @for (path of pictures[i]; track path.mark) {
+          <path [fill]="path.color" [d]="path.d" />
+        }
+      </g>
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="shown += 1">Next</button>
+    <button type="button" [aria-pressed]="onion ? 'true' : 'false'" (click)="onion = !onion">Onion skin</button>
+    <button type="button" [aria-pressed]="back ? 'true' : 'false'" (click)="back = !back">There and back</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Each stays
+      <input type="range" min="30" max="500" step="10" [value]="each" (input)="each = Number($event.target.value)" />
+      <output>{{ each }}</output></label
+    >
+  </div>
+  <figcaption>
+    A square is a pixel. The three frames are at the bottom, and the pale wing is from the frame before. The slider is
+    in milliseconds. When does it stop being three pictures, and start being a bird?
+  </figcaption>
+</figure>

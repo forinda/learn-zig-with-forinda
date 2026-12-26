@@ -28,6 +28,64 @@ export const rider = [
   '..kkk........kkk..',
 ]
 
+/** A bird that flaps its wings: the wing up, along, and down (as in gfx's bird.zig). */
+export const bird = [
+  [
+    '................',
+    '..gg............',
+    '..ggg...........',
+    '...ggg..........',
+    '...gggg.........',
+    '....gggg........',
+    '....gggg.bbb....',
+    'b...bgggbbkboo..',
+    'bbbbbbbbbbbbo...',
+    '.bbbbwwwwbbb....',
+    '....wwwww.......',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  [
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '.ggg.....bbb....',
+    'b.ggggggbbkboo..',
+    'bbbbggggbbbbo...',
+    '.bbbbwwwwbbb....',
+    '....wwwww.......',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  [
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '.........bbb....',
+    'b...bbbbbbkboo..',
+    'bbbbbgggbbbbo...',
+    '.bbbggggwbbb....',
+    '....ggggw.......',
+    '...gggg.........',
+    '...ggg..........',
+    '..ggg...........',
+    '..gg............',
+    '................',
+  ],
+]
+
 /** One SVG path for each colour: a square for each of its pixels, with the top left one at `x`, `y`. */
 export const paths = (rows: readonly string[], x = 0, y = 0): { mark: string; color: string; d: string }[] =>
   Object.entries(colors).map(([mark, color]) => ({
