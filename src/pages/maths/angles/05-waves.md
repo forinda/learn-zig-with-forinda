@@ -133,18 +133,11 @@ moves things by rules needs a more careful clock, which is [The game loop](/guid
 
 <<< @/code/projects/gfx/steps/05-waves/src/wave.zig#test
 
-The project's files:
+`wave.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/05-waves`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/05-waves/src/wave.zig [wave.zig]
 <<< @/code/projects/gfx/steps/05-waves/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/05-waves/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/05-waves/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/05-waves/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/05-waves/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/05-waves/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/05-waves/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/05-waves/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

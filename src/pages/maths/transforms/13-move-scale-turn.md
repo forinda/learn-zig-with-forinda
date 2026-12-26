@@ -159,26 +159,11 @@ There's no 3D in it. The width goes from 1 through 0 to -1 and back, along a cos
 
 A layer of a neural network does the same sum, with hundreds of arrows of hundreds of numbers each. [Layers](/projects/neural-network/04-layers) shows it.
 
-The project's files:
+`matrix.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/13-move-scale-turn`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/13-move-scale-turn/src/matrix.zig [matrix.zig]
 <<< @/code/projects/gfx/steps/13-move-scale-turn/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/table.zig [table.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/hit.zig [hit.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/triangle.zig [triangle.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/cube.zig [cube.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/ball.zig [ball.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/13-move-scale-turn/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

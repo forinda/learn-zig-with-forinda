@@ -245,6 +245,10 @@ pre code {
 .code-group > .code-block::before {
   border-top-left-radius: 0;
 }
+/* A last column takes what the code needs. Without it, a few short tabs are stretched over the whole width. */
+[data-code-groups='scroll'] .code-group:not(.wrap) {
+  grid-template-columns: repeat(var(--tabs, 1), 0 max-content) 1fr;
+}
 /* The tabs' scrollbar right below them, and not below the code (src/components/tab-scroll.tscl). */
 .code-group.has-tab-bar {
   scrollbar-width: none;

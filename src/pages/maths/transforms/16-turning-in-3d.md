@@ -182,29 +182,12 @@ A turn must never change a length. That's one of the tests, and it's the first o
 
 That's the last step of Transforms. You can now put anything anywhere: scaled, turned, hanging on something else, seen through a camera, and in space. Next, things start to **move** by themselves.
 
-The project's files:
+`quaternion.zig` is new in this step, and `cube.zig` and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/16-turning-in-3d`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/16-turning-in-3d/src/quaternion.zig [quaternion.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/main.zig [main.zig]
 <<< @/code/projects/gfx/steps/16-turning-in-3d/src/cube.zig [cube.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/ball.zig [ball.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/part.zig [part.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/place.zig [place.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/table.zig [table.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/matrix.zig [matrix.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/hit.zig [hit.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/triangle.zig [triangle.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/16-turning-in-3d/build.zig.zon [build.zig.zon]
+<<< @/code/projects/gfx/steps/16-turning-in-3d/src/main.zig [main.zig]
 :::
 
 ::: tip Check your understanding

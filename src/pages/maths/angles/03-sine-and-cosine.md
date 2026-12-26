@@ -128,16 +128,12 @@ degrees  cosine    sine
 
 <<< @/code/projects/gfx/steps/03-sine-and-cosine/src/circle.zig#test
 
-The project's files:
+`canvas.zig` and `circle.zig` are new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/03-sine-and-cosine`.
 
 ::: code-group
-<<< @/code/projects/gfx/steps/03-sine-and-cosine/src/circle.zig [circle.zig]
 <<< @/code/projects/gfx/steps/03-sine-and-cosine/src/canvas.zig [canvas.zig]
+<<< @/code/projects/gfx/steps/03-sine-and-cosine/src/circle.zig [circle.zig]
 <<< @/code/projects/gfx/steps/03-sine-and-cosine/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/03-sine-and-cosine/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/03-sine-and-cosine/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/03-sine-and-cosine/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/03-sine-and-cosine/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding
