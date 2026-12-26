@@ -1,0 +1,95 @@
+{{-- What the trained network said to 10,000 photos: who was taken for whom (the Mistakes page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { things } from '~/sight.ts'
+  // The row is what it is, the column what the network said. From ai's step 26.
+  const counts = [
+    [793, 15, 38, 16, 9, 5, 12, 8, 65, 39],
+    [19, 849, 4, 6, 0, 2, 9, 3, 28, 80],
+    [65, 7, 602, 55, 80, 52, 76, 35, 15, 13],
+    [26, 9, 86, 517, 47, 156, 81, 50, 12, 16],
+    [26, 2, 67, 45, 671, 25, 64, 80, 16, 4],
+    [17, 4, 61, 197, 39, 559, 36, 72, 5, 10],
+    [12, 9, 45, 59, 32, 18, 811, 9, 3, 2],
+    [19, 1, 33, 22, 48, 44, 19, 785, 6, 23],
+    [65, 28, 12, 11, 4, 2, 9, 7, 840, 22],
+    [38, 93, 6, 14, 3, 3, 5, 10, 30, 798],
+  ]
+  const pairs = counts
+    .flatMap((row, is) => row.map((count, said) => ({ is, said, count })))
+    .filter((pair) => pair.is !== pair.said)
+    .sort((a, b) => b.count - a.count)
+  let is = state(3)
+  let said = state(5)
+  let time = 0
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    ;({ is, said } = pairs[time++ % 24]!)
+    timer = setTimeout(tick, 1100)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ;({ is, said } = pairs[0]!)
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 64 56" role="img" aria-label="A table with ten rows and ten columns: the more often, the darker">
+    @for (row of counts; track $index; let r = $index) {
+      <text font-size="2.6" x="0.5" [y]="8.4 + 5 * r">{{ things[r] }}</text>
+      <text font-size="2.1" text-anchor="middle" [x]="12.5 + 5 * r" y="4">{{ things[r] }}</text>
+      @for (count of row; track $index; let c = $index) {
+        <rect
+          [class]="r === c ? 'dot' : 'rider'"
+          [x]="10 + 5 * c"
+          [y]="5 + 5 * r"
+          width="5"
+          height="5"
+          [opacity]="r === c ? count / 1000 : Math.min(1, count / 200)"
+        />
+      }
+    }
+    <path class="grid" [d]="grid(10, 5, 50, 50, 5)" />
+    <rect class="path" [x]="10 + 5 * said" [y]="5 + 5 * is" width="5" height="5" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >It is
+      <input type="range" min="0" max="9" step="1" [value]="is" (input)="is = Number($event.target.value)" />
+      <output>{{ things[is] }}</output></label
+    >
+    <label
+      >It says
+      <input type="range" min="0" max="9" step="1" [value]="said" (input)="said = Number($event.target.value)" />
+      <output>{{ things[said] }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    of 1000 photos of a {{ things[is] }}, it says {{ things[said] }} to {{ counts[is]![said] }}
+  </p>
+  <figcaption>
+    Each row is one of the ten things, each column an answer. A square is one of the hundred pairs. Blue is right,
+    orange is wrong, and the stronger the colour, the more photos. Which things does it mix up, and which ones hardly
+    ever?
+  </figcaption>
+</figure>
