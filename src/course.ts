@@ -210,8 +210,41 @@ export const projects: Project[] = [
       'I can write code that runs with no operating system beneath it',
     ],
   },
+  {
+    slug: 'neural-network',
+    code: 'neuro',
+    title: 'A neural network',
+    summary: 'The mathematics of learning from multiplication up, NumPy\'s arrays and pandas\' tables written in Zig, and a network that tags parts of speech and writes sentences.',
+    art: '/art/agama-neuro.svg',
+    buildsOn: ['basics', 'structure', 'memory', 'chance-and-computer-riders'],
+    competencies: [
+      'I can work out and check the mathematics a network learns with',
+      'I can work with arrays and tables of data without a library',
+      'I can train a model and judge how good it is',
+    ],
+  },
 ]
 
-/** The parts and the projects: every group a lesson can belong to. */
-export const units: Part[] = [...parts, ...projects]
+/** The stages of Maths for graphics, beside the course: angles, vectors, motion and colour, and drawing with them. All
+ * the stages are steps of one program (code/projects/gfx). */
+export const maths: Project[] = [
+  {
+    slug: 'angles',
+    code: 'gfx',
+    title: 'Angles',
+    summary: 'Distance, radians, and sine and cosine, from a triangle drawn on paper to a wheel drawn by your own program.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can measure distances and angles, and turn one into the other',
+      'I can place a point on a circle with sine and cosine',
+    ],
+  },
+]
+
+/** The parts, the projects and the maths stages: every group a lesson can belong to. */
+export const units: Part[] = [...parts, ...projects, ...maths]
+
+/** The section whose pages teach a unit (src/pages/<section>/<slug>/). */
+export const sectionOf = (slug: string | undefined): 'guide' | 'projects' | 'maths' =>
+  projects.some((p) => p.slug === slug) ? 'projects' : maths.some((m) => m.slug === slug) ? 'maths' : 'guide'
 

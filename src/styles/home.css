@@ -423,6 +423,9 @@
   font-size: 24px;
   letter-spacing: -0.03em;
 }
+.content.home .projects + .projects-title {
+  margin-top: 56px;
+}
 .projects-lead {
   max-width: 64ch;
   margin: 8px 0 24px;
@@ -430,7 +433,7 @@
 }
 .projects {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -498,9 +501,6 @@
   }
   .band {
     padding: 64px 0;
-  }
-  .projects {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 699px) {

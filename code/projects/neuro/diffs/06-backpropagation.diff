@@ -1,0 +1,254 @@
+diff --git src/layer.zig src/layer.zig
+--- src/layer.zig
++++ src/layer.zig
+@@ -1,4 +1,5 @@
+ //! A layer: many neurons reading the same inputs, their weights side by side in a matrix.
++//! Forward it adds up; backward it finds each weight's share of a mistake.
+ 
+ const std = @import("std");
+ const Allocator = std.mem.Allocator;
+@@ -8,12 +9,25 @@ const Matrix = @import("matrix.zig").Matrix;
+ pub const Layer = struct {
+     weights: Matrix, // a row for each input, a column for each neuron
+     biases: []f32, // one for each neuron
++    weight_slopes: Matrix, // the loss's slope for each weight, added up since the last `descend`
++    bias_slopes: []f32,
+ 
+-    pub fn init(arena: Allocator, inputs: usize, neurons: usize) !Layer {
+-        const biases = try arena.alloc(f32, neurons);
++    /// Random weights, small enough that a neuron's sum starts about as large as one input. With equal weights every
++    /// neuron would learn the same thing.
++    pub fn init(arena: Allocator, random: std.Random, inputs: usize, neurons: usize) !Layer {
++        const weights: Matrix = try .init(arena, inputs, neurons);
++        const spread = 1 / @sqrt(@as(f32, @floatFromInt(inputs)));
++        for (weights.data) |*w| w.* = spread * random.floatNorm(f32);
++        const biases = try arena.alloc(f32, 2 * neurons);
+         @memset(biases, 0);
+-        return .{ .weights = try .init(arena, inputs, neurons), .biases = biases };
++        return .{
++            .weights = weights,
++            .biases = biases[0..neurons],
++            .weight_slopes = try .init(arena, inputs, neurons),
++            .bias_slopes = biases[neurons..],
++        };
+     }
+ 
+     /// Every neuron's sum at once: `sums` = `inputs` × weights + biases.
+     pub fn forward(l: Layer, inputs: []const f32, sums: []f32) void {
+@@ -23,52 +37,43 @@ pub const Layer = struct {
+             for (sums, l.weights.row(i)) |*sum, w| sum.* += x * w;
+         }
+     }
+-};
+-
+-/// The bend: numbers below 0 become 0, the rest stay.
+-pub fn relu(values: []f32) void {
+-    for (values) |*v| v.* = @max(v.*, 0);
+-}
+ 
+-/// "Exactly one of the two", from two layers with weights chosen by hand.
+-pub fn exactlyOne(arena: Allocator, a: f32, b: f32) !f32 {
+-    const hidden: Layer = try .init(arena, 2, 2);
+-    @memcpy(hidden.weights.data, &[_]f32{ 1, 1, 1, 1 }); // both neurons add a and b
+-    @memcpy(hidden.biases, &[_]f32{ 0, -1 }); // the second only counts past 1
+-    const output: Layer = try .init(arena, 2, 1);
+-    @memcpy(output.weights.data, &[_]f32{ 1, -2 }); // the first, minus twice the second
++    /// Given the loss's slope for each sum, adds the slope for each weight and bias, and works out the one for each
++    /// input, which is where the layer before continues.
++    pub fn backward(l: Layer, inputs: []const f32, sum_slopes: []const f32, input_slopes: []f32) void {
++        for (l.bias_slopes, sum_slopes) |*b, s| b.* += s;
++        for (inputs, input_slopes, 0..) |x, *input_slope, i| {
++            var total: f32 = 0;
++            for (l.weight_slopes.row(i), l.weights.row(i), sum_slopes) |*slope, w, s| {
++                slope.* += s * x;
++                total += s * w;
++            }
++            input_slope.* = total;
++        }
++    }
+ 
+-    var between: [2]f32 = undefined;
+-    hidden.forward(&.{ a, b }, &between);
+-    relu(&between);
+-    var answer: [1]f32 = undefined;
+-    output.forward(&between, &answer);
+-    return answer[0];
+-}
++    /// One step downhill for every weight and bias, then the slopes start again from 0.
++    pub fn descend(l: Layer, rate: f32) void {
++        for (l.weights.data, l.weight_slopes.data) |*w, s| w.* -= rate * s;
++        for (l.biases, l.bias_slopes) |*b, s| b.* -= rate * s;
++        @memset(l.weight_slopes.data, 0);
++        @memset(l.bias_slopes, 0);
++    }
++};
+ 
+ test "three neurons at once" {
+     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+     defer arena.deinit();
+-    const layer: Layer = try .init(arena.allocator(), 2, 3);
++    var prng: std.Random.DefaultPrng = .init(1);
++    const layer: Layer = try .init(arena.allocator(), prng.random(), 2, 3);
+     @memcpy(layer.weights.data, &[_]f32{ 0.5, 1, 0, -1, 0, 2 });
+     var sums: [3]f32 = undefined;
+     layer.forward(&.{ 1, 2 }, &sums);
+     try std.testing.expectEqualSlices(f32, &.{ -1.5, 1, 4 }, &sums);
+ }
+-
+-test "two layers answer what one neuron can't" {
+-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+-    defer arena.deinit();
+-    const a = arena.allocator();
+-    try std.testing.expectEqual(0, try exactlyOne(a, 0, 0));
+-    try std.testing.expectEqual(1, try exactlyOne(a, 0, 1));
+-    try std.testing.expectEqual(1, try exactlyOne(a, 1, 0));
+-    try std.testing.expectEqual(0, try exactlyOne(a, 1, 1));
+-}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,7 +1,7 @@
+-//! neuro: a neural network from nothing. Step 5: scores turned into probabilities, and how wrong they were.
++//! neuro: a neural network from nothing. Step 6: a network that finds its own weights.
+ 
+ const std = @import("std");
+-const probability = @import("probability.zig");
++const net = @import("net.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -9,20 +9,21 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+-    const answers = [_][]const u8{ "verb", "noun", "determiner" };
+-    const scores = [_]f32{ 2, 1, -1 };
+-    var p = scores;
+-    probability.softmax(&p);
+-    try out.writeAll("answer       score  probability  loss if right\n");
+-    for (answers, scores, p, 0..) |answer, score, prob, i| {
+-        try out.print("{s:<11} {d:>6.1} {d:>12.3} {d:>14.3}\n", .{ answer, score, prob, probability.loss(&p, i) });
++    var prng: std.Random.DefaultPrng = .init(1);
++    const n: net.Net = try .init(init.arena.allocator(), prng.random(), 2, 8, 2);
++    for (0..1001) |i| {
++        const loss = net.learnCases(n, 0.1);
++        if (i % 200 == 0) try out.print("step {d:>4}: loss {d:.4}\n", .{ i, loss });
+     }
++    try out.writeAll("\na b   chance of exactly one\n");
++    for (&net.cases) |*case| try out.print("{d} {d}   {d:.3}\n", .{ case[0], case[1], n.forward(case)[1] });
+ }
+ 
+ test {
+-    _ = probability;
++    _ = net;
++    _ = @import("probability.zig");
+     _ = @import("layer.zig");
+     _ = @import("matrix.zig");
+ }
+diff --git src/net.zig src/net.zig
+new file mode 100644
+--- /dev/null
++++ src/net.zig
+@@ -0,0 +1,110 @@
++//! A network of two layers with a bend between them, that learns from examples.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const Layer = @import("layer.zig").Layer;
++const probability = @import("probability.zig");
++
++pub const Net = struct {
++    hidden: Layer,
++    output: Layer,
++    between: []f32, // the hidden layer's values, after the bend
++    between_slopes: []f32,
++    answer: []f32, // a probability for each answer
++    answer_slopes: []f32,
++
++    pub fn init(arena: Allocator, random: std.Random, inputs: usize, neurons: usize, answers: usize) !Net {
++        return .{
++            .hidden = try .init(arena, random, inputs, neurons),
++            .output = try .init(arena, random, neurons, answers),
++            .between = try arena.alloc(f32, neurons),
++            .between_slopes = try arena.alloc(f32, neurons),
++            .answer = try arena.alloc(f32, answers),
++            .answer_slopes = try arena.alloc(f32, answers),
++        };
++    }
++
++    /// The probability of each answer. The slice is the net's own, and the next call overwrites it.
++    pub fn forward(n: Net, inputs: []const f32) []const f32 {
++        n.hidden.forward(inputs, n.between);
++        for (n.between) |*v| v.* = std.math.tanh(v.*);
++        n.output.forward(n.between, n.answer);
++        probability.softmax(n.answer);
++        return n.answer;
++    }
++
++    /// After `forward` on the same inputs: adds every weight's slope, and gives the slope for each input.
++    pub fn backward(n: Net, inputs: []const f32, right: usize, input_slopes: []f32) void {
++        @memcpy(n.answer_slopes, n.answer);
++        n.answer_slopes[right] -= 1; // softmax and the loss together: probability - target
++        n.output.backward(n.between, n.answer_slopes, n.between_slopes);
++        for (n.between_slopes, n.between) |*s, v| s.* *= 1 - v * v; // tanh's own slope
++        n.hidden.backward(inputs, n.between_slopes, input_slopes);
++    }
++
++    pub fn descend(n: Net, rate: f32) void {
++        n.hidden.descend(rate);
++        n.output.descend(rate);
++    }
++};
++
++/// The largest difference between a weight's slope from `backward` and the same slope measured by moving the weight.
++fn worstSlope(n: Net, inputs: []const f32, right: usize, unused: []f32) f32 {
++    _ = n.forward(inputs);
++    n.backward(inputs, right, unused);
++    const h = 0.01;
++    var worst: f32 = 0;
++    for ([_]Layer{ n.hidden, n.output }) |layer| {
++        for (layer.weights.data, layer.weight_slopes.data) |*w, slope| {
++            const before = w.*;
++            w.* = before + h;
++            const up = probability.loss(n.forward(inputs), right);
++            w.* = before - h;
++            const down = probability.loss(n.forward(inputs), right);
++            w.* = before;
++            worst = @max(worst, @abs((up - down) / (2 * h) - slope));
++        }
++    }
++    return worst;
++}
++
++test "backward agrees with moving each weight" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const net: Net = try .init(arena.allocator(), prng.random(), 3, 5, 4);
++    var unused: [3]f32 = undefined;
++    try std.testing.expect(worstSlope(net, &.{ 0.5, -1, 2 }, 2, &unused) < 0.001);
++}
++
++pub const cases = [4][2]f32{ .{ 0, 0 }, .{ 0, 1 }, .{ 1, 0 }, .{ 1, 1 } };
++pub const exactly_one = [4]usize{ 0, 1, 1, 0 };
++
++/// One pass over the four cases, then one step downhill. Returns the mean loss.
++pub fn learnCases(net: Net, rate: f32) f32 {
++    var total: f32 = 0;
++    var unused: [2]f32 = undefined;
++    for (&cases, exactly_one) |*case, right| {
++        total += probability.loss(net.forward(case), right);
++        net.backward(case, right, &unused);
++    }
++    net.descend(rate);
++    return total / cases.len;
++}
++
++test "a net finds the weights for exactly one by itself" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const net: Net = try .init(arena.allocator(), prng.random(), 2, 8, 2);
++    for (0..2000) |_| _ = learnCases(net, 0.1);
++    for (&cases, exactly_one) |*case, right| try std.testing.expect(net.forward(case)[right] > 0.9);
++}

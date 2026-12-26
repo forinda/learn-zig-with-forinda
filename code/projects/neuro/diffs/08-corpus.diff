@@ -1,0 +1,293 @@
+diff --git src/baseline.zig src/baseline.zig
+new file mode 100644
+--- /dev/null
++++ src/baseline.zig
+@@ -0,0 +1,67 @@
++//! The simplest tagger there is: give each word the part of speech it had most often. Anything cleverer has to beat it.
++
++const std = @import("std");
++const corpus = @import("corpus.zig");
++const matrix = @import("matrix.zig");
++const Matrix = matrix.Matrix;
++
++/// How often each word (row) was each part of speech (column) in `n` training sentences.
++pub fn count(arena: std.mem.Allocator, random: std.Random, n: usize) !Matrix {
++    const counts: Matrix = try .init(arena, corpus.vocabulary.len, corpus.tag_count);
++    for (0..n) |_| {
++        const s = corpus.draw(random, false);
++        for (s.words[0..s.len], s.tags[0..s.len]) |word, tag| counts.row(word)[@backingInt(tag)] += 1;
++    }
++    return counts;
++}
++
++pub fn guess(counts: Matrix, word: u8) corpus.Tag {
++    return @fromBackingInt(@intCast(matrix.argMax(counts.row(word))));
++}
++
++/// How many words were tagged right, of all of them and of the ones that can be a noun or a verb.
++pub const Score = struct {
++    right: usize = 0,
++    total: usize = 0,
++    ambiguous_right: usize = 0,
++    ambiguous_total: usize = 0,
++
++    pub fn add(s: *Score, word: u8, right: bool) void {
++        s.right += @intFromBool(right);
++        s.total += 1;
++        if (!corpus.ambiguous(word)) return;
++        s.ambiguous_right += @intFromBool(right);
++        s.ambiguous_total += 1;
++    }
++
++    pub fn percent(right: usize, total: usize) f64 {
++        return 100 * @as(f64, @floatFromInt(right)) / @as(f64, @floatFromInt(total));
++    }
++};
++
++/// The baseline on `n` held-out sentences.
++pub fn score(counts: Matrix, random: std.Random, n: usize) Score {
++    var s: Score = .{};
++    for (0..n) |_| {
++        const sentence = corpus.draw(random, true);
++        for (sentence.words[0..sentence.len], sentence.tags[0..sentence.len]) |word, tag| {
++            s.add(word, guess(counts, word) == tag);
++        }
++    }
++    return s;
++}
++
++test "the baseline knows every word with one part of speech, and misses some of the rest" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const counts = try count(arena.allocator(), prng.random(), 2000);
++    try std.testing.expectEqual(.determiner, guess(counts, corpus.find("the").?));
++    const s = score(counts, prng.random(), 1000);
++    try std.testing.expectEqual(s.total - s.ambiguous_total, s.right - s.ambiguous_right);
++    try std.testing.expect(s.ambiguous_right < s.ambiguous_total);
++}
+diff --git src/corpus.zig src/corpus.zig
+new file mode 100644
+--- /dev/null
++++ src/corpus.zig
+@@ -0,0 +1,129 @@
++//! The words the network learns from: a small grammar that writes sentences and knows each word's part of speech.
++
++const std = @import("std");
++
++pub const Tag = enum { edge, determiner, adjective, noun, verb, auxiliary, preposition };
++pub const tag_count = std.enums.values(Tag).len;
++
++/// A word's number is its place here. Word 0 stands for the edge of a sentence, before its first word and after its last.
++pub const vocabulary = [_][]const u8{
++    ".",
++    "the", "every", "that", // determiners
++    "fast", "tired", "steep", "young", // adjectives
++    "rider", "team", "road", "bunch", // nouns
++    "climb", "sprint", "race", "ride", // nouns, and verbs
++    "sees", "likes", "wins", // verbs
++    "recover", // a verb, after an auxiliary
++    "can", "will", // auxiliaries
++    "near", "with", // prepositions
++};
++pub const edge = 0;
++
++/// The number of a word, or null for a word the network has never met.
++pub fn find(word: []const u8) ?u8 {
++    for (vocabulary, 0..) |known, i| if (std.mem.eql(u8, known, word)) return @intCast(i);
++    return null;
++}
++
++/// A place in a sentence: the words that fit (numbers `from` up to, not including, `to`) and what they are there.
++const Slot = struct { from: u8, to: u8, tag: Tag };
++
++const det: Slot = .{ .from = 1, .to = 4, .tag = .determiner };
++const adj: Slot = .{ .from = 4, .to = 8, .tag = .adjective };
++const noun: Slot = .{ .from = 8, .to = 16, .tag = .noun };
++const verb: Slot = .{ .from = 16, .to = 19, .tag = .verb };
++const base: Slot = .{ .from = 12, .to = 16, .tag = .verb }; // climb, sprint, race, ride again: verbs here
++const aux: Slot = .{ .from = 20, .to = 22, .tag = .auxiliary };
++const prep: Slot = .{ .from = 22, .to = 24, .tag = .preposition };
++const rest: Slot = .{ .from = 19, .to = 20, .tag = .verb };
++
++const patterns = [_][]const Slot{
++    &.{ det, noun, verb, det, noun },
++    &.{ det, adj, noun, verb, det, noun },
++    &.{ det, noun, verb, det, adj, noun },
++    &.{ det, noun, aux, rest },
++    &.{ det, adj, noun, aux, base, prep, det, noun },
++    &.{ det, noun, aux, base, prep, det, adj, noun },
++};
++pub const longest = 8;
++
++pub const Sentence = struct {
++    words: [longest]u8 = @splat(edge),
++    tags: [longest]Tag = @splat(.edge),
++    len: usize = 0,
++
++    pub fn random(r: std.Random) Sentence {
++        const pattern = patterns[r.uintLessThan(usize, patterns.len)];
++        var s: Sentence = .{ .len = pattern.len };
++        for (pattern, s.words[0..pattern.len], s.tags[0..pattern.len]) |slot, *word, *tag| {
++            word.* = r.intRangeLessThan(u8, slot.from, slot.to);
++            tag.* = slot.tag;
++        }
++        return s;
++    }
++
++    /// The word at `i`, counted from the first; the edge before the start and after the end.
++    pub fn at(s: Sentence, i: isize) u8 {
++        return if (i < 0 or i >= s.len) edge else s.words[@intCast(i)];
++    }
++
++    /// One sentence in five is kept away from training, to test on. The same sentence always gives the same answer.
++    pub fn heldOut(s: Sentence) bool {
++        return std.hash.Crc32.hash(s.words[0..s.len]) % 5 == 0;
++    }
++};
++
++/// A random sentence that is (or isn't) held out.
++pub fn draw(r: std.Random, held_out: bool) Sentence {
++    while (true) {
++        const s: Sentence = .random(r);
++        if (s.heldOut() == held_out) return s;
++    }
++}
++
++/// Whether the grammar could have written these words.
++pub fn allows(words: []const u8) bool {
++    for (patterns) |pattern| {
++        if (pattern.len != words.len) continue;
++        for (pattern, words) |slot, word| {
++            if (word < slot.from or word >= slot.to) break;
++        } else return true;
++    }
++    return false;
++}
++
++/// Whether a word is a noun in one sentence and a verb in another.
++pub fn ambiguous(word: u8) bool {
++    return word >= base.from and word < base.to;
++}
++
++test "the grammar allows what it writes, and nothing else" {
++    var prng: std.Random.DefaultPrng = .init(1);
++    for (0..1000) |_| {
++        const s: Sentence = .random(prng.random());
++        try std.testing.expect(allows(s.words[0..s.len]));
++    }
++    const the = find("the").?;
++    const rider = find("rider").?;
++    try std.testing.expect(!allows(&.{ the, the, rider }));
++    try std.testing.expectEqual(null, find("bicycle"));
++}
++
++test "about one sentence in five is held out" {
++    var prng: std.Random.DefaultPrng = .init(1);
++    var held: usize = 0;
++    for (0..10_000) |_| held += @intFromBool(Sentence.random(prng.random()).heldOut());
++    try std.testing.expect(held > 1700 and held < 2300);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,6 +1,8 @@
+-//! neuro: a neural network from nothing. Step 7: tables, and the parts of pandas that looking at data needs.
++//! neuro: a neural network from nothing. Step 8: sentences to learn from, a look at them, and a score to beat.
+ 
+ const std = @import("std");
++const baseline = @import("baseline.zig");
++const corpus = @import("corpus.zig");
+ const table = @import("table.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -9,27 +11,44 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+     const arena = init.arena.allocator();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const random = prng.random();
+ 
+-    const results: table.Table = try .parse(arena, @embedFile("results.csv"));
+-    const watts = try results.numbers("watts");
+-    const s = try table.summary(arena, watts);
+-    try out.print("watts: {d} values, mean {d:.1}, spread {d:.1}, min {d}, median {d}, max {d}\n\n", .{
+-        s.count, s.mean, s.spread, s.min, s.median, s.max,
+-    });
++    var csv: std.Io.Writer.Allocating = .init(arena);
++    try csv.writer.writeAll("sentence,word,tag,one\n");
++    for (0..2000) |i| {
++        const s = corpus.draw(random, false);
++        for (s.words[0..s.len], s.tags[0..s.len]) |word, tag| {
++            try csv.writer.print("{d},{s},{t},1\n", .{ i, corpus.vocabulary[word], tag });
++        }
++    }
++    const words: table.Table = try .parse(arena, csv.written());
++    try out.print("the first sentence, of {d} rows\n{f}\n", .{ words.rows, try words.take(arena, &.{ 0, 1, 2, 3, 4 }) });
+ 
+-    const hard = try results.take(arena, try table.where(arena, watts, .gt, 300));
+-    try out.print("above 300 W, strongest first\n{f}\n", .{
+-        try hard.take(arena, try table.descending(arena, try hard.numbers("watts"))),
+-    });
++    try out.writeAll("rows for each part of speech\n");
++    const tags = try table.groupBy(arena, try words.text("tag"), try words.numbers("one"));
++    for (tags.keys(), tags.values()) |tag, g| try out.print("{s:<12}{d:>6}\n", .{ tag, g.count });
+ 
+-    try out.writeAll("mean watts by team\n");
+-    const teams = try table.groupBy(arena, try results.text("team"), watts);
+-    for (teams.keys(), teams.values()) |team, g| try out.print("{s:<9}{d:.1} from {d} rows\n", .{ team, g.mean(), g.count });
++    const counts = try baseline.count(arena, random, 2000);
++    try out.writeAll("\n            noun  verb\n");
++    for (corpus.vocabulary, 0..) |word, i| {
++        if (!corpus.ambiguous(@intCast(i))) continue;
++        const row = counts.row(i);
++        try out.print("{s:<9}{d:>7}{d:>6}\n", .{ word, row[@backingInt(corpus.Tag.noun)], row[@backingInt(corpus.Tag.verb)] });
++    }
++    const s = baseline.score(counts, random, 2000);
++    try out.print("\nbaseline: {d:.1}% of all words, {d:.1}% of the ambiguous ones\n", .{
++        baseline.Score.percent(s.right, s.total), baseline.Score.percent(s.ambiguous_right, s.ambiguous_total),
++    });
+ }
+ 
+ test {
++    _ = corpus;
++    _ = baseline;
+     _ = table;
+     _ = @import("net.zig");
+     _ = @import("probability.zig");
+diff --git src/results.csv src/results.csv
+deleted file mode 100644
+--- src/results.csv
++++ /dev/null
+@@ -1,13 +0,0 @@
+-rider,team,stage,watts,km
+-Achieng,Lake,1,280,142.5
+-Barasa,Rift,1,310,142.5
+-Chebet,Rift,1,295,142.5
+-Diallo,Coast,1,250,142.5
+-Achieng,Lake,2,305,98
+-Barasa,Rift,2,345,98
+-Chebet,Rift,2,350,98
+-Diallo,Coast,2,265,98
+-Achieng,Lake,3,240,176.5
+-Barasa,Rift,3,225,176.5
+-Chebet,Rift,3,260,176.5
+-Diallo,Coast,3,235,176.5
+diff --git src/table.zig src/table.zig
+--- src/table.zig
++++ src/table.zig
+@@ -90,12 +90,12 @@ pub const Table = struct {
+     /// How `{f}` prints a table: a header, then a line for each row.
+     pub fn format(t: Table, w: *std.Io.Writer) !void {
+-        for (t.names) |name| try w.print("{s:<9}", .{name});
++        for (t.names) |name| try w.print("{s:<12}", .{name});
+         try w.writeAll("\n");
+         for (0..t.rows) |r| {
+             for (t.columns) |c| switch (c) {
+-                .numbers => |values| try w.print("{d:<9.1}", .{values[r]}),
+-                .text => |values| try w.print("{s:<9}", .{values[r]}),
++                .numbers => |values| try w.print("{d:<12.1}", .{values[r]}),
++                .text => |values| try w.print("{s:<12}", .{values[r]}),
+             };
+             try w.writeAll("\n");
+         }
