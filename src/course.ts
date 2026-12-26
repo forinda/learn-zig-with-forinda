@@ -302,9 +302,12 @@ export const maths: Project[] = [
     slug: 'drawing',
     code: 'gfx',
     title: 'Drawing',
-    summary: 'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, and files that other programs can open.',
+    summary: 'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, filled triangles, and files that other programs can open.',
     buildsOn: ['basics', 'structure'],
-    competencies: ['I can draw straight lines on pixels with whole numbers, and save a picture that other programs can open'],
+    competencies: [
+      'I can draw straight lines on pixels with whole numbers, and save a picture that other programs can open',
+      "I can fill triangles, run their corners' colours into each other, and join them without gaps",
+    ],
   },
 ]
 

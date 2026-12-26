@@ -103,7 +103,3 @@ square of 20 × 20. Tests first: a line may go over the edge without a crash, a 
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-In the star, each point is joined to the one with twice its number. Try three times, four times, five times, and count the petals. Then try 2.0, 2.01, 2.02 and so on, and save a picture for each. ImageMagick turns them into a film: `magick -delay 4 star-*.ppm star.gif`.
