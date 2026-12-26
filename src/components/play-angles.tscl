@@ -1,0 +1,76 @@
+{{-- A plane turned by three angles, which lock up when its nose points straight down (the Turning in 3D page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  type P = [number, number, number]
+  let yaw = state(20)
+  let pitch = state(0)
+  let roll = state(0)
+  const turn = (a: number, b: number, degrees: number): [number, number] => {
+    const c = Math.cos((degrees * Math.PI) / 180)
+    const s = Math.sin((degrees * Math.PI) / 180)
+    return [c * a - s * b, s * a + c * b]
+  }
+  // Right-handed turns round x (right), y (up) and z (towards you).
+  const aboutX = ([x, y, z]: P, d: number): P => [x, ...turn(y, z, d)]
+  const aboutY = ([x, y, z]: P, d: number): P => {
+    const [nz, nx] = turn(z, x, d)
+    return [nx, y, nz]
+  }
+  const aboutZ = ([x, y, z]: P, d: number): P => [...turn(x, y, d), z]
+  const world = (p: P) => aboutY(aboutX(aboutZ(p, roll), pitch), yaw)
+  // You look from a little above and from the side.
+  const seen = (p: P) => {
+    const [x, y] = aboutX(aboutY(world(p), -35), 25)
+    return x.toFixed(3) + ' ' + (-y).toFixed(3)
+  }
+  const line = (...ps: P[]) => 'M' + ps.map(seen).join('L')
+  const wing = () =>
+    world([1, 0, 0])
+      .map((n) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2))
+      .join(', ')
+  function set(y: number, p: number, r: number) {
+    yaw = y
+    pitch = p
+    roll = r
+  }
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-5 -4 10 8"
+    role="img"
+    aria-label="A paper plane in space, with an orange right wing and a dot on its nose"
+  >
+    <path class="goal" [d]="line([0, 0, 3], [0, 0, -2.5], [0, 1.4, -2.5], [0, 0, -1])" />
+    <path class="goal" [d]="line([0, 0, 1.4], [-3, 0, -1.2], [0, 0, -1])" />
+    <path class="path" [d]="line([0, 0, 1.4], [3, 0, -1.2], [0, 0, -1])" />
+    <circle class="rider" r="0.15" [cx]="seen([0, 0, 3]).split(' ')[0]" [cy]="seen([0, 0, 3]).split(' ')[1]" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="set(20, 0, 0)">Level</button>
+    <button type="button" (click)="set(20, 90, 0)">Nose straight down</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Yaw
+      <input type="range" min="-180" max="180" step="5" [value]="yaw" (input)="yaw = Number($event.target.value)" />
+      <output>{{ yaw }}°</output></label
+    >
+    <label
+      >Pitch
+      <input type="range" min="-90" max="90" step="5" [value]="pitch" (input)="pitch = Number($event.target.value)" />
+      <output>{{ pitch }}°</output></label
+    >
+    <label
+      >Roll
+      <input type="range" min="-180" max="180" step="5" [value]="roll" (input)="roll = Number($event.target.value)" />
+      <output>{{ roll }}°</output></label
+    >
+  </div>
+  <p class="play-numbers">the orange wing points along {{ wing() }}</p>
+  <figcaption>
+    Try yaw and roll with the plane level: they do different things. Then press "Nose straight down" and try both again.
+    What has changed?
+  </figcaption>
+</figure>

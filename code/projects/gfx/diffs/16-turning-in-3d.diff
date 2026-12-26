@@ -1,0 +1,290 @@
+diff --git src/cube.zig src/cube.zig
+--- src/cube.zig
++++ src/cube.zig
+@@ -48,10 +48,17 @@ fn turned(p: Arrow3, a: f32, tip: f32) Arrow3 {
+ const light: Arrow3 = .{ -0.36, 0.48, 0.8 };
+ 
+ pub fn draw(a: f32, tip: f32) Canvas {
++    var corners: [8]Arrow3 = undefined;
++    for (&corners, 0..) |*p, i| p.* = turned(corner(i), a, tip);
++    return box(corners);
++}
++
++/// Any box, from where its corners are now, numbered as in `corner`.
++pub fn box(corners: [8]Arrow3) Canvas {
+     var canvas: Canvas = .{};
+     for (sides) |side| {
+         var p: [4]Arrow3 = undefined;
+-        for (side, &p) |i, *q| q.* = turned(corner(i), a, tip);
++        for (side, &p) |i, *q| q.* = corners[i];
+ 
+         const out = cross3(p[1] - p[0], p[3] - p[0]);
+         if (out[2] <= 0) continue; // it faces away from you
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,16 +1,13 @@
+-//! gfx: the mathematics of drawing and motion. Step 15: parts that hang on parts.
+-//! `zig build run` prints a bicycle at two moments; `zig build run -- move` rides it until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 16: turning in space.
++//! `zig build run` shows how three angles lock up, and a turn at its start, halfway and end; `zig build run -- move`
++//! turns a brick from one position to the next until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+-const matrix = @import("matrix.zig");
+-const part = @import("part.zig");
+-const place = @import("place.zig");
+-const Place = place.Place;
+-const Point = @import("geometry.zig").Point;
+-
+-const nought: Point = .{ .x = 0, .y = 0 };
++const cube = @import("cube.zig");
++const quaternion = @import("quaternion.zig");
++const Arrow3 = @import("ball.zig").Arrow3;
++const Quaternion = quaternion.Quaternion;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -22,97 +19,73 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    for ([_]f32{ 0, 1.5 }) |ridden| {
+-        const parts = bicycle(ridden);
+-        var world: [parts.len]Place = undefined;
+-        part.inWorld(&parts, &world);
+-        const hub = place.put(world[front], nought);
+-        const valve = place.put(world[front], .{ .x = 0, .y = wheel_radius });
+-        try out.print("ridden {d:.1}: front hub at {d:.2}, {d:.2} and its valve at {d:.2}, {d:.2}\n", .{ ridden, hub.x, hub.y, valve.x, valve.y });
+-        try draw(&world, place.camera(.{ .x = 0, .y = 1.5 }, 1)).write(out);
++    try out.writeAll("yaw pitch roll   where the right wing points\n");
++    for ([_][3]f32{ .{ 30, 0, 0 }, .{ 0, 0, -30 }, .{ 30, 90, 0 }, .{ 0, 90, -30 } }) |a| {
++        const wing = quaternion.fromAngles(a[0], a[1], a[2]).apply(quaternion.right);
++        try out.print("{d:>3} {d:>5} {d:>4}   {d:>5.2} {d:>5.2} {d:>5.2}\n", .{ a[0], a[1], a[2], wing[0], wing[1], wing[2] });
+     }
+-}
+-
+-const wheel_radius = 1.7;
+-const frame = 0;
+-const back = 1;
+-const front = 2;
+-
+-/// The bicycle after riding `ridden` to the right. The wheels don't know where the road is.
+-fn bicycle(ridden: f32) [3]part.Part {
+-    // A wheel rolls one radius forward for each radian, and clockwise.
+-    const spin = place.from(matrix.rotation(-ridden / wheel_radius));
+-    return .{
+-        .{ .parent = null, .on_parent = place.move(ridden, wheel_radius) },
+-        .{ .parent = frame, .on_parent = place.chain(&.{ spin, place.move(-2.4, 0) }) },
+-        .{ .parent = frame, .on_parent = place.chain(&.{ spin, place.move(2.4, 0) }) },
+-    };
+-}
+ 
+-fn draw(world: *const [3]Place, camera: Place) Canvas {
+-    var canvas: Canvas = .{};
+-    for ([_]usize{ back, front }) |wheel| {
+-        const at = camera.times(3, world[wheel]);
+-        for (0..36) |i| {
+-            const a = angle.radians(@floatFromInt(i * 10));
+-            canvas.plot(place.put(at, .{ .x = wheel_radius * @cos(a), .y = wheel_radius * @sin(a) }), '.');
+-        }
+-        line(&canvas, at, nought, .{ .x = 0, .y = wheel_radius }, 'o'); // one spoke, with the valve at its end
++    const from = stops[0];
++    const to = stops[1];
++    const pictures = [_]Canvas{ brick(from), brick(quaternion.between(from, to, 0.5)), brick(to) };
++    try out.print("\n{s:<25}{s:<25}{s}\n", .{ "start", "halfway", "end" });
++    for (0..Canvas.height) |row| {
++        for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
++        try out.writeAll("\n");
+     }
+-    const at = camera.times(3, world[frame]);
+-    line(&canvas, at, .{ .x = -2.4, .y = 0 }, .{ .x = -1, .y = 2.6 }, '#');
+-    line(&canvas, at, .{ .x = -1, .y = 2.6 }, .{ .x = 1.6, .y = 2.6 }, '#');
+-    line(&canvas, at, .{ .x = 1.6, .y = 3.4 }, .{ .x = 2.4, .y = 0 }, '#');
+-    return canvas;
+ }
+ 
+-/// A line between two points of a part that is `at` this place.
+-fn line(canvas: *Canvas, at: Place, from: Point, to: Point, mark: u8) void {
+-    for (0..21) |i| {
+-        const t = @as(f32, @floatFromInt(i)) / 20;
+-        const p: Point = .{ .x = from.x + (to.x - from.x) * t, .y = from.y + (to.y - from.y) * t };
+-        canvas.plot(place.put(at, p), mark);
+-    }
++/// The positions the brick turns to, one after the other.
++const stops = [_]Quaternion{
++    quaternion.fromAngles(20, 15, 0),
++    quaternion.fromAngles(-35, 40, 90),
++    quaternion.fromAngles(60, -30, 40),
++    quaternion.fromAngles(180, 30, -45),
++};
++
++fn brick(q: Quaternion) Canvas {
++    var corners: [8]Arrow3 = undefined;
++    for (&corners, 0..) |*p, i| p.* = q.apply(.{
++        if (i & 1 != 0) 4 else -4,
++        if (i & 2 != 0) 2 else -2,
++        if (i & 4 != 0) 0.8 else -0.8,
++    });
++    return cube.box(corners);
+ }
+ 
+-/// Rides past a row of posts, with the camera on the bicycle, until you press Ctrl+C.
++/// Turns the brick from stop to stop and back to the first, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    // One turn of the wheel. The posts are just as far apart, so the picture after it is the first one again.
+-    const round = 2 * std.math.pi * wheel_radius;
+-    while (true) for (0..90) |i| {
+-        const ridden = round * @as(f32, @floatFromInt(i)) / 90;
+-        const parts = bicycle(ridden);
+-        var world: [parts.len]Place = undefined;
+-        part.inWorld(&parts, &world);
+-        const camera = place.camera(.{ .x = ridden, .y = 1.5 }, 1);
+-        var canvas = draw(&world, camera);
+-        for ([_]f32{ 0, round }) |x| line(&canvas, camera, .{ .x = x, .y = -1 }, .{ .x = x, .y = -2 }, '|');
+-        try canvas.write(out);
+-        try out.flush();
+-        try io.sleep(.fromMilliseconds(33), .awake);
+-        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++    while (true) for (stops, 0..) |from, i| {
++        const to = stops[(i + 1) % stops.len];
++        for (0..45) |frame| {
++            // Starts and stops gently: half a cosine wave from 0 to 1.
++            const t = (1 - @cos(std.math.pi * @as(f32, @floatFromInt(frame)) / 45)) / 2;
++            try brick(quaternion.between(from, to, t)).write(out);
++            try out.flush();
++            try io.sleep(.fromMilliseconds(33), .awake);
++            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++        }
+     };
+ }
+ 
+ test {
+-    _ = angle;
++    _ = @import("angle.zig");
+     _ = @import("ball.zig");
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+-    _ = @import("cube.zig");
++    _ = cube;
+     _ = @import("direction.zig");
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+-    _ = matrix;
+-    _ = part;
+-    _ = place;
++    _ = @import("matrix.zig");
++    _ = @import("part.zig");
++    _ = @import("place.zig");
++    _ = quaternion;
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/quaternion.zig src/quaternion.zig
+new file mode 100644
+--- /dev/null
++++ src/quaternion.zig
+@@ -0,0 +1,110 @@
++//! Turning in space, with four numbers for one turn.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const ball = @import("ball.zig");
++const cube = @import("cube.zig");
++const matrix = @import("matrix.zig");
++const Arrow3 = ball.Arrow3;
++const cross3 = cube.cross3;
++const dot3 = ball.dot3;
++
++/// One turn round one axis. `w` is the cosine of half the angle, and `v` is the axis times the sine of half the angle.
++pub const Quaternion = struct {
++    w: f32,
++    v: Arrow3,
++
++    /// Turns by `a` radians round `axis`, which is 1 long. Point the thumb of your right hand along the axis, and your
++    /// fingers show the way.
++    pub fn about(axis: Arrow3, a: f32) Quaternion {
++        return .{ .w = @cos(a / 2), .v = axis * @as(Arrow3, @splat(@sin(a / 2))) };
++    }
++
++    /// Where the turn takes the point `p`.
++    pub fn apply(q: Quaternion, p: Arrow3) Arrow3 {
++        const side = cross3(q.v, p) * @as(Arrow3, @splat(2));
++        return p + side * @as(Arrow3, @splat(q.w)) + cross3(q.v, side);
++    }
++
++    /// Both turns in one: first `first`, and then `q`.
++    pub fn after(q: Quaternion, first: Quaternion) Quaternion {
++        const a: Arrow3 = @splat(q.w);
++        const b: Arrow3 = @splat(first.w);
++        return .{ .w = q.w * first.w - dot3(q.v, first.v), .v = a * first.v + b * q.v + cross3(q.v, first.v) };
++    }
++};
++
++/// The turn that's part `t` of the way from `a` to `b`: 0 is `a` and 1 is `b`.
++pub fn between(a: Quaternion, b: Quaternion, t: f32) Quaternion {
++    // All four numbers with a minus are the same turn. Take the one that's nearer, or it goes the long way round.
++    const near: f32 = if (a.w * b.w + dot3(a.v, b.v) < 0) -t else t;
++    const w = a.w * (1 - t) + b.w * near;
++    const v = a.v * @as(Arrow3, @splat(1 - t)) + b.v * @as(Arrow3, @splat(near));
++    const length = @sqrt(w * w + dot3(v, v));
++    return .{ .w = w / length, .v = v / @as(Arrow3, @splat(length)) };
++}
++
++pub const right: Arrow3 = .{ 1, 0, 0 };
++pub const up: Arrow3 = .{ 0, 1, 0 };
++pub const near_you: Arrow3 = .{ 0, 0, 1 };
++
++/// Three angles in degrees, for something whose nose points at you: first `roll` round the nose, then `pitch` tips the
++/// nose down, and then `yaw` turns it round the upright line.
++pub fn fromAngles(yaw: f32, pitch: f32, roll: f32) Quaternion {
++    const y: Quaternion = .about(up, angle.radians(yaw));
++    const p: Quaternion = .about(right, angle.radians(pitch));
++    const r: Quaternion = .about(near_you, angle.radians(roll));
++    return y.after(p).after(r);
++}
++
++fn expectArrow(expected: Arrow3, actual: Arrow3) !void {
++    inline for (0..3) |i| try std.testing.expectApproxEqAbs(expected[i], actual[i], 0.0001);
++}
++
++const some: Arrow3 = .{ 3, 2, -1 };
++
++test "a quarter turn round each axis" {
++    const quarter = angle.radians(90);
++    try expectArrow(.{ 0, 1, 0 }, Quaternion.about(near_you, quarter).apply(right));
++    try expectArrow(.{ 0, 0, 1 }, Quaternion.about(right, quarter).apply(up));
++    try expectArrow(.{ 1, 0, 0 }, Quaternion.about(up, quarter).apply(near_you));
++}
++
++test "round the axis that points at you, it's the turn on paper" {
++    for (0..24) |i| {
++        const a = angle.radians(@floatFromInt(i * 15));
++        const flat = matrix.rotation(a).apply(.{ .x = 3, .y = 2 });
++        try expectArrow(.{ flat.x, flat.y, -1 }, Quaternion.about(near_you, a).apply(some));
++    }
++}
++
++test "after: the same as one turn and then the other, and the length stays" {
++    for (0..24) |i| {
++        const n: f32 = @floatFromInt(i);
++        const first = fromAngles(n * 15, n * 40, n * 7);
++        const then = fromAngles(n * 33, n * 5, n * 21);
++        const p = then.after(first).apply(some);
++        try expectArrow(then.apply(first.apply(some)), p);
++        try std.testing.expectApproxEqAbs(dot3(some, some), dot3(p, p), 0.001);
++    }
++}
++
++test "with the nose straight down, yaw and roll are the same thing" {
++    for (0..12) |i| {
++        const a: f32 = @floatFromInt(i * 30);
++        try expectArrow(fromAngles(a, 90, 0).apply(some), fromAngles(0, 90, -a).apply(some));
++    }
++}
++
++test "between 10 and 350 degrees lies 0, and not 180" {
++    const half = between(.about(up, angle.radians(10)), .about(up, angle.radians(350)), 0.5);
++    try expectArrow(some, half.apply(some));
++}

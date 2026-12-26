@@ -105,9 +105,3 @@ and the part that the camera hangs on is always in the middle.
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Undo it. For a matrix with a determinant that isn't 0, there's another one that takes every point back. Find it by yourself: which two arrows must it have, so that
-`back.after(m)` is `same`? Start with a scale, then a turn, then a slant, and only then look for a rule for all of them. The determinant is in it. Test it with twenty matrices, and
-decide what your function returns when there's no way back.
