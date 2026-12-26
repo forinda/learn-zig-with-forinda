@@ -1,4 +1,4 @@
-//! gfx: the mathematics of drawing and motion. Step 12: scaling, turning, mirroring and slanting with one function.
+//! gfx: the mathematics of drawing and motion. Step 13: scaling, turning, mirroring and slanting with one function.
 //! `zig build run` prints an F six ways; `zig build run -- move` flips it like a card until you press Ctrl+C.
 
 const std = @import("std");
@@ -86,6 +86,7 @@ test {
     _ = @import("geometry.zig");
     _ = @import("hit.zig");
     _ = matrix;
+    _ = @import("table.zig");
     _ = @import("triangle.zig");
     _ = @import("turn.zig");
     _ = @import("vector.zig");

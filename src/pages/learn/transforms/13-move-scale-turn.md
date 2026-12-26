@@ -2,17 +2,17 @@
 title: "Move, scale, turn"
 description: "Check your understanding of the 2 × 2 matrix: its two arrows, several changes in one, their order, and the determinant."
 group: "Transforms"
-order: 1
+order: 2
 layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 35
-step: 12-move-scale-turn
+step: 13-move-scale-turn
 competency: "I can scale, turn, mirror and slant a drawing with one matrix, in the right order"
 ---
 
 # Move, scale, turn
 
-**Read first:** [Move, scale, turn](/maths/transforms/12-move-scale-turn) in Maths for graphics. This lesson checks you understood it.
+**Read first:** [Move, scale, turn](/maths/transforms/13-move-scale-turn) in Maths for graphics. This lesson checks you understood it.
 
 ## Recall
 

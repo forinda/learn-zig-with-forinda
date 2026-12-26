@@ -14,6 +14,8 @@ write it. It's worth doing once: afterwards you know what those one-line express
 
 ## A matrix is a slice and a shape
 
+New to matrices? [What a matrix is](/maths/transforms/12-what-a-matrix-is) starts from the beginning, by hand.
+
 A **matrix** is a grid of numbers. Memory has no grids, only one long row of places, so the numbers go in one slice,
 row after row, and the **shape** says how to read it:
 

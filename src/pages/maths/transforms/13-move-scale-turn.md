@@ -2,8 +2,8 @@
 title: "Move, scale, turn"
 description: "The 2 × 2 matrix as two arrows: scaling, turning, mirroring and slanting with one function, several changes in one matrix, why the order matters, and what the determinant says."
 group: "Transforms"
-order: 1
-step: 12-move-scale-turn
+order: 2
+step: 13-move-scale-turn
 ---
 
 # Move, scale, turn
@@ -11,7 +11,7 @@ step: 12-move-scale-turn
 A game draws the same tree a hundred times: larger, smaller, leaning, facing the other way. You can already turn a drawing. Now you want
 to scale it, mirror it and slant it too, and sometimes all at once.
 
-You could write a function for each. But there's one kind of thing that does them all, and it has only four numbers.
+You could write a function for each. But one 2 × 2 [matrix](/maths/transforms/12-what-a-matrix-is) does them all, with only four numbers.
 
 ## Two arrows are enough
 
@@ -22,7 +22,7 @@ Nothing in that needs a turn. Send the two arrows wherever you like, and the who
 
 <play-matrix />
 
-Those two arrows, side by side, are a **matrix**. The first column is where "one across" ends, and the second is where "one up" ends:
+Put those two arrows side by side, and you have a matrix. In the café a column was what one coffee needs. Here the first column is where "one across" ends, and the second is where "one up" ends:
 
 $$
 \begin{pmatrix} a_x & u_x \\ a_y & u_y \end{pmatrix}
@@ -32,7 +32,7 @@ $$
 
 Read it out: `x` of the first arrow, plus `y` of the second. In Zig that's one line, because you have `times` and `plus` already:
 
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/matrix.zig#matrix
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/matrix.zig#matrix
 
 ## Four kinds
 
@@ -51,7 +51,7 @@ $$
 Many books show the last one as something to learn by heart. You don't need to. Its columns are the two arrows from
 [Adding angles](/maths/angles/06-adding-angles).
 
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/matrix.zig#kinds
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/matrix.zig#kinds
 
 Let's do one by hand. The slant puts 3, 2 at
 
@@ -75,7 +75,7 @@ $$
 It's written from right to left, because the point stands on the right and meets the nearest matrix first.
 
 ::: warning The order matters
-With numbers, 2 × 3 is 3 × 2. With matrices it's usually **not** the same. Take the point 3, 2. First twice as wide and then a quarter turn: 6, 2 and then
+Two 2 × 2 matrices always fit, both ways round. But the answers are usually **not** the same. Take the point 3, 2. First twice as wide and then a quarter turn: 6, 2 and then
 -2, 6. The other way round: -2, 3 and then -4, 3. That's why the function is called `after`: `turn.after(scale)` says which one comes first.
 :::
 
@@ -108,11 +108,11 @@ That works, but it spoils the best part: two changes with a move between them do
 
 The drawing is an F, because it looks different in every mirror and every turn. It's three bars, and each bar is two triangles:
 
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/main.zig#letter
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/main.zig#letter
 
 Six matrices, and the same function draws them all:
 
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/main.zig#six
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/main.zig#six
 
 ```text
 $ zig build run
@@ -151,36 +151,37 @@ With `move`, the F flips like a card and turns at the same time:
 zig build run -- move   # Ctrl+C stops it
 ```
 
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/main.zig#move
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/main.zig#move
 
 There's no 3D in it. The width goes from 1 through 0 to -1 and back, along a cosine, and your eye does the rest. Coins in old games spin like this.
 
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/matrix.zig#test
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/matrix.zig#test
 
 A layer of a neural network does the same sum, with hundreds of arrows of hundreds of numbers each. [Layers](/projects/neural-network/04-layers) shows it.
 
 The project's files:
 
 ::: code-group
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/matrix.zig [matrix.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/hit.zig [hit.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/triangle.zig [triangle.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/cube.zig [cube.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/ball.zig [ball.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/12-move-scale-turn/build.zig.zon [build.zig.zon]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/matrix.zig [matrix.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/main.zig [main.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/table.zig [table.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/vector.zig [vector.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/hit.zig [hit.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/triangle.zig [triangle.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/cube.zig [cube.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/ball.zig [ball.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/turn.zig [turn.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/wave.zig [wave.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/canvas.zig [canvas.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/direction.zig [direction.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/circle.zig [circle.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/angle.zig [angle.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/src/geometry.zig [geometry.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/build.zig [build.zig]
+<<< @/code/projects/gfx/steps/13-move-scale-turn/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding
-Done reading? [Take the lesson →](/learn/transforms/12-move-scale-turn) Quizzes on what you just read, a snippet to predict, a bug
+Done reading? [Take the lesson →](/learn/transforms/13-move-scale-turn) Quizzes on what you just read, a snippet to predict, a bug
 to fix, and this step to build yourself.
 :::
