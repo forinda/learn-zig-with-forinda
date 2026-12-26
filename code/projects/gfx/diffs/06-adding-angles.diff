@@ -1,0 +1,166 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,10 +1,12 @@
+-//! gfx: the mathematics of drawing and motion. Step 5: waves in time, and a picture that moves.
+-//! `zig build run` prints a table and a picture; `zig build run -- move` lets the picture move for 6 seconds.
++//! gfx: the mathematics of drawing and motion. Step 6: adding angles, and a ship that turns.
++//! `zig build run` prints the ship twice; `zig build run -- move` spins it for 6 seconds.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+-const wave = @import("wave.zig");
++const geometry = @import("geometry.zig");
++const turn = @import("turn.zig");
++const Point = geometry.Point;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -15,65 +17,61 @@ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    const bob: wave.Wave = .{ .height = 2, .rate = 0.5 };
+-    const ahead: wave.Wave = .{ .height = 2, .rate = 0.5, .start = angle.radians(90) };
+-    const beat: wave.Wave = .{ .height = 1, .rate = 0.5 };
+-    try out.writeAll("seconds    bob  ahead  light\n");
+-    for ([_]f32{ 0, 0.25, 0.5, 1, 1.5, 2, 2.5 }) |t| {
+-        const light = wave.between(20, 100, beat.at(t));
+-        try out.print("{d:>7.2}  {d:>5.2}  {d:>5.2}  {d:>4.0}%\n", .{ t, tidy(bob.at(t)), tidy(ahead.at(t)), light });
++    for ([_]f32{ 0, 60 }) |d| {
++        try out.print("{d} degrees\n", .{d});
++        try picture(angle.radians(d)).write(out);
+     }
+-    try out.writeAll("\n");
+-    try picture(0).write(out);
++
++    // One degree at a time, each turn starting from the last answer. A whole turn is 360 of them.
++    var p: Point = .{ .x = 4, .y = 0 };
++    var count: u32 = 0;
++    for ([_]u32{ 360, 36_000, 3_600_000 }) |total| {
++        while (count < total) : (count += 1) p = turn.turned(p, angle.radians(1));
++        try out.print("after {d:>7} small turns: {d:.4}, {d:.4}\n", .{ total, p.x, p.y });
++    }
+ }
+ 
+-/// The sea at one moment. Every column is the same wave, but the further right, the later it is. The float in the
+-/// middle is one of them.
+-fn picture(seconds: f32) Canvas {
++/// A ship that points right, as four corners.
++const ship = [_]Point{ .{ .x = 5, .y = 0 }, .{ .x = -3, .y = 3 }, .{ .x = -1, .y = 0 }, .{ .x = -3, .y = -3 } };
++
++/// The ship turned by `a`: turn the corners, and then draw the edges between them.
++fn picture(a: f32) Canvas {
+     var canvas: Canvas = .{};
+-    for (0..Canvas.width) |column| {
+-        const x = @as(f32, @floatFromInt(column)) / 2 - 5.5;
+-        const water: wave.Wave = .{ .height = 3, .rate = 0.5, .start = -0.8 * x };
+-        canvas.plot(.{ .x = x, .y = water.at(seconds) }, if (x == 0) 'O' else '~');
++    for (ship, 0..) |corner, i| {
++        const from = turn.turned(corner, a);
++        const to = turn.turned(ship[(i + 1) % ship.len], a);
++        for (0..40) |k| {
++            const part = @as(f32, @floatFromInt(k)) / 40;
++            canvas.plot(.{ .x = from.x + (to.x - from.x) * part, .y = from.y + (to.y - from.y) * part }, '#');
++        }
+     }
++    canvas.plot(turn.turned(ship[0], a), '@');
+     return canvas;
+ }
+ 
+-/// Draws a picture 30 times a second, each one over the last.
++/// Spins the ship 3 times in 6 seconds, 30 pictures a second, each one over the last.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    for (0..180) |frame| {
+-        // Up to the first line of the last picture, and clear from there down.
++    for (0..181) |frame| {
+         if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+-        try picture(@as(f32, @floatFromInt(frame)) / 30).write(out);
++        // Always from the ship as it was drawn, by the whole angle so far: nothing can add up.
++        try picture(angle.radians(@floatFromInt(frame * 6))).write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+     }
+ }
+ 
+-/// Rounding leaves numbers like -0.00000009 where the answer is 0: they'd print as -0.00.
+-fn tidy(x: f32) f32 {
+-    return if (@abs(x) < 0.005) 0 else x;
+-}
+-
+-test "the sea moves right: half a second later, every crest is further along" {
+-    // A quarter of a wave later, the column at x has the height the one a quarter of a wave to its left had.
+-    const quarter = std.math.pi / 2.0 / 0.8;
+-    const here: wave.Wave = .{ .height = 3, .rate = 0.5, .start = -0.8 * 2.0 };
+-    const left: wave.Wave = .{ .height = 3, .rate = 0.5, .start = -0.8 * (2.0 - quarter) };
+-    try std.testing.expectApproxEqAbs(left.at(0), here.at(0.5), 0.0001);
+-}
+-
+ test {
+     _ = angle;
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+     _ = @import("direction.zig");
+-    _ = @import("geometry.zig");
+-    _ = wave;
++    _ = geometry;
++    _ = turn;
++    _ = @import("wave.zig");
+ }
+diff --git src/turn.zig src/turn.zig
+new file mode 100644
+--- /dev/null
++++ src/turn.zig
+@@ -0,0 +1,57 @@
++//! Turning points, and with them whole drawings.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const circle = @import("circle.zig");
++const geometry = @import("geometry.zig");
++const Point = geometry.Point;
++
++/// `p` turned by `a` radians round 0, 0, counterclockwise.
++pub fn turned(p: Point, a: f32) Point {
++    const c = @cos(a);
++    const s = @sin(a);
++    return .{ .x = p.x * c - p.y * s, .y = p.x * s + p.y * c };
++}
++
++/// `p` turned by `a` radians round `pivot`: move the pivot to 0, 0, turn, and move back.
++pub fn turnedAround(p: Point, pivot: Point, a: f32) Point {
++    const t = turned(.{ .x = p.x - pivot.x, .y = p.y - pivot.y }, a);
++    return .{ .x = t.x + pivot.x, .y = t.y + pivot.y };
++}
++
++const middle: Point = .{ .x = 0, .y = 0 };
++
++fn expectPoint(x: f32, y: f32, p: Point) !void {
++    try std.testing.expectApproxEqAbs(x, p.x, 0.0001);
++    try std.testing.expectApproxEqAbs(y, p.y, 0.0001);
++}
++
++test "a quarter turn takes right to up, and up to left" {
++    try expectPoint(0, 1, turned(.{ .x = 1, .y = 0 }, angle.radians(90)));
++    try expectPoint(-1, 0, turned(.{ .x = 0, .y = 1 }, angle.radians(90)));
++    try expectPoint(-1, 3, turned(.{ .x = 3, .y = 1 }, angle.radians(90)));
++}
++
++test "turning by b takes the point at a to the point at a + b" {
++    for (0..24) |i| {
++        for (0..24) |j| {
++            const a = angle.radians(@floatFromInt(i * 15));
++            const b = angle.radians(@floatFromInt(j * 15));
++            const sum = circle.pointAt(middle, 1, a + b);
++            try expectPoint(sum.x, sum.y, turned(circle.pointAt(middle, 1, a), b));
++        }
++    }
++}
++
++test "the pivot stays, and the distance to it too" {
++    const pivot: Point = .{ .x = 2, .y = -1 };
++    const p: Point = .{ .x = 5, .y = 3 };
++    try expectPoint(2, -1, turnedAround(pivot, pivot, 1));
++    try std.testing.expectApproxEqAbs(5, geometry.distance(pivot, turnedAround(p, pivot, 1)), 0.0001);
++}

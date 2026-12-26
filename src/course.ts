@@ -232,13 +232,14 @@ export const maths: Project[] = [
     slug: 'angles',
     code: 'gfx',
     title: 'Angles',
-    summary: 'Distance, radians, sine and cosine, which way something is, and waves: from a triangle on paper to a sea that moves in your terminal.',
+    summary: 'Distance, radians, sine and cosine, which way something is, waves, and turning: from a triangle on paper to a ship that spins in your terminal.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can measure distances and angles, and turn one into the other',
       'I can place a point on a circle with sine and cosine',
       'I can tell which way something is, and which way to turn towards it',
       'I can make things bob, pulse and ripple with a wave',
+      'I can turn a whole drawing by any angle, round any point',
     ],
   },
 ]

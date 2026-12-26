@@ -103,9 +103,3 @@ from left to right. The terminal has 24 greys, from 232 (almost black) to 255 (a
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Let the wheel roll. Take the wheel from [Sine and cosine](/maths/angles/03-sine-and-cosine) and redraw it 30 times a second. Turn
-the spokes by the distance moved divided by the radius, from [Radians](/maths/angles/02-radians). Which way must the angle
-change for a wheel that rolls to the right? Then put it on the sea: the hub goes up and down with the wave under it.
