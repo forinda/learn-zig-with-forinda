@@ -3,7 +3,7 @@ title: "Layers"
 description: "Check your understanding of a layer as a matrix multiplication, why a bend is needed, hidden neurons, and counting weights."
 group: "A neural network"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 04-layers

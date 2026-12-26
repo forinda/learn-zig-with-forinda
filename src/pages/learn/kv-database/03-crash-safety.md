@@ -3,7 +3,7 @@ title: "Crash safety"
 description: "Check your understanding of the page cache, torn records, recovery on open, fsync and group commit."
 group: "A key-value database"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 03-crash-safety

@@ -3,7 +3,7 @@ title: "Seeded randomness"
 description: "Check your understanding of seeds, std.Random, fresh seeds and replaying."
 group: "Chance and computer riders"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 39-seeded-random

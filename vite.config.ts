@@ -47,7 +47,7 @@ export default defineConfig({
       },
       // Markdown pages (src/pages/**/*.md), in the docs layout (lessons pick the lesson layout in frontmatter).
       sources: [markdown({
-        layout: '/src/layouts/docs.tscl',
+        layout: '/src/layouts/docs-layout.tscl',
         // ::: tip / ::: warning blocks and > [!NOTE] alerts.
         container: { tag: 'callout', from: '@clarusjs/theme-docs/callout.tscl' },
         // Line numbers on code blocks (not on shell commands: those are copied, not referred to by line).

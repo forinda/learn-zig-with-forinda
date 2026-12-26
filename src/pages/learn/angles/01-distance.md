@@ -3,7 +3,7 @@ title: "Distance"
 description: "Check your understanding of points, Pythagoras' theorem, distances between any two points, and comparing without a square root."
 group: "Angles"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 01-distance

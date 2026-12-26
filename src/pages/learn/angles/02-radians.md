@@ -3,7 +3,7 @@ title: "Radians"
 description: "Check your understanding of pi, radians and degrees, arcs, and how far a turning wheel rolls."
 group: "Angles"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 02-radians

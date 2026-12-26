@@ -3,7 +3,7 @@ title: "A writer"
 description: "Check your understanding of language models, picking by chance, context, perplexity, and the best loss possible."
 group: "A neural network"
 order: 10
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 35
 step: 10-writer

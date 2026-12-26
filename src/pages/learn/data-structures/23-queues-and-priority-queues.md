@@ -3,7 +3,7 @@ title: "Queues and priority queues"
 description: "Check your understanding of stacks, queues, priority queues, ties and linked lists."
 group: "Data structures and algorithms"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 23-queues

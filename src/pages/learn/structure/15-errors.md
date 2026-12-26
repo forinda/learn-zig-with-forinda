@@ -3,7 +3,7 @@ title: "Errors"
 description: "Check your understanding of error sets, try, catch, mapping errors and expectError, then design your own course."
 group: "Structure"
 order: 6
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 15-errors

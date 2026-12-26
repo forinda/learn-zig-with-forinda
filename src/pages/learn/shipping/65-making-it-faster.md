@@ -3,7 +3,7 @@ title: "Making it faster"
 description: "Check your understanding of fixing what a profile finds, a better algorithm before faster code, splitting work over cores, and keeping results identical."
 group: "Shipping"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 65-faster

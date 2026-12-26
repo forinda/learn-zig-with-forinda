@@ -3,7 +3,7 @@ title: "A lexer"
 description: "Check your understanding of an interpreter's steps, tokens with positions, keywords, and indentation turned into INDENT and DEDENT."
 group: "An interpreter"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 01-lexer

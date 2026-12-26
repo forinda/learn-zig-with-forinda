@@ -3,7 +3,7 @@ title: "Testing a random game"
 description: "Check your understanding of fixed seeds, many seeds, properties and tolerances, then build a daily race."
 group: "Chance and computer riders"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 42-many-seeds

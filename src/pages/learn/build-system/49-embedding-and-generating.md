@@ -3,7 +3,7 @@ title: "Embedding and generating"
 description: "Check your understanding of @embedFile, anonymous imports, build-time generators and declaring what build.zig reads."
 group: "The build system"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 49-embed-and-generate

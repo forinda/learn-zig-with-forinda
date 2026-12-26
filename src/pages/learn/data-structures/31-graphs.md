@@ -3,7 +3,7 @@ title: "Graphs"
 description: "Check your understanding of graphs, BFS, Dijkstra and rebuilding routes, then design your own course map."
 group: "Data structures and algorithms"
 order: 10
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 31-graphs

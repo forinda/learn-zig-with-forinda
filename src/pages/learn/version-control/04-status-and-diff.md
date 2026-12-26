@@ -3,7 +3,7 @@ title: "Status and diff"
 description: "Check your understanding of comparing sorted lists, Myers' shortest edit script, and unified diff hunks."
 group: "Version control"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 04-status-diff

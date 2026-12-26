@@ -374,7 +374,8 @@ aside.td-callout .callout-title {
 .td-lesson-actions button {
   border-radius: 10px;
 }
-/* The answer's tint is translucent: on the page's colour, so the lesson under the bar doesn't show through. */
+/* The answer's tint is translucent: on the page's colour, so the lesson under the bar doesn't show through
+   (https://github.com/forinda/clarusjs/issues/1847). */
 .td-lesson-bar.ok {
   background: linear-gradient(var(--ok-soft) 0 0) var(--bg);
 }

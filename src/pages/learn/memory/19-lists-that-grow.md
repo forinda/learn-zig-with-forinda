@@ -3,7 +3,7 @@ title: "Lists that grow"
 description: "Check your understanding of ArrayList: append, capacity, removing, toOwnedSlice and stale pointers."
 group: "Memory"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 19-arraylist

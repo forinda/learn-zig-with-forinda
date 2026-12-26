@@ -44,7 +44,7 @@ This is plan 1 of 13 (one per part, one PR each). Later plans add a part each an
 
 **Files:** Create package.json, pnpm-workspace.yaml (none needed: single package), vite.config.ts,
 tsconfig.json, .gitignore, .prettierrc, src/env.d.ts, src/groups.ts, src/sidebar.ts, src/nav.ts,
-src/schemas.ts, src/layouts/docs.tscl, src/layouts/lesson.tscl, src/styles/docs.css,
+src/schemas.ts, src/layouts/docs-layout.tscl, src/layouts/lesson-layout.tscl, src/styles/docs.css,
 src/styles/tailwind.css, public/diagrams.js, public/logo.svg, src/pages/index.md,
 src/pages/learn/progress.tscl.
 
@@ -57,14 +57,14 @@ src/pages/learn/progress.tscl.
 - Produces: `nav.ts` `theme: ThemeConfig` with `learn: { section: 'learn', progress: '/learn/progress' }`,
   brand "Zero to Hero" + accent " in Zig", search, viewTransitions.
 - Produces: `schemas.ts` — `start/**/*.md` and `index.md`: title, description, group (from groups.start),
-  order; `learn/**/*.md`: additionally `layout: /src/layouts/lesson.tscl`, `steps: true`, `minutes`
+  order; `learn/**/*.md`: additionally `layout: /src/layouts/lesson-layout.tscl`, `steps: true`, `minutes`
   (positive integer), `step` (string matching /^\d{2}-[a-z0-9-]+$/), `competency` (non-empty string).
 
 - [ ] **Step 1:** Copy the dwise scaffold files listed above, adapting names (titles, llms summary, site
   url `http://localhost:5173`), pinning the same package versions as /home/forinda/dev/dwise/documentations
   package.json; vite.config.ts as dwise's plus `quiz: { tag: 'quiz', from: '@clarusjs/theme-docs/quiz.tscl' }`
-  and `components: ['/src/components']`. `src/layouts/lesson.tscl` as kview's
-  packages/docs/src/layouts/lesson.tscl (wraps `@clarusjs/theme-docs/lesson.tscl` with this site's theme).
+  and `components: ['/src/components']`. `src/layouts/lesson-layout.tscl` as kview's
+  packages/docs/src/layouts/lesson-layout.tscl (wraps `@clarusjs/theme-docs/lesson.tscl` with this site's theme).
   `progress.tscl` as kview's packages/docs/src/pages/learn/progress.tscl. `.gitignore` as dwise's except the `docs/superpowers/` line: keep
   `.superpowers/` ignored, but track `docs/superpowers/` (this repo's spec and plans live there).
 - [ ] **Step 2:** `pnpm install && pnpm build` → Expected: build succeeds; `dist/client/index.html` exists.
@@ -178,7 +178,7 @@ pub fn build(b: *std.Build) void {
 **Files:** Create src/pages/learn/start/01-install-and-hello.md, 02-build-run-test.md,
 03-reading-compiler-errors.md.
 
-Frontmatter (each): title, description, group "Start", order 1..3, layout /src/layouts/lesson.tscl,
+Frontmatter (each): title, description, group "Start", order 1..3, layout /src/layouts/lesson-layout.tscl,
 steps: true, minutes (10–20), step (01-hello / 02-first-test / 03-race-card), competency (Part 1's three,
 in order).
 

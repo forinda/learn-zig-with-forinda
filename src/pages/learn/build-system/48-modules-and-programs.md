@@ -3,7 +3,7 @@ title: "Modules and programs"
 description: "Check your understanding of modules imported by name, the boundary between them, several programs, and tests per module."
 group: "The build system"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 48-modules

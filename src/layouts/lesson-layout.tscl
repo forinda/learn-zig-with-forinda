@@ -1,4 +1,4 @@
-{{-- Lessons (src/pages/learn, frontmatter `layout: /src/layouts/lesson.tscl` and `steps: true`): the theme's lesson layout. --}}
+{{-- Lessons (src/pages/learn, frontmatter `layout: /src/layouts/lesson-layout.tscl` and `steps: true`): the theme's lesson layout. --}}
 @import lessonTheme from '@clarusjs/theme-docs/lesson.tscl'
 @import '~/styles/docs.css'
 

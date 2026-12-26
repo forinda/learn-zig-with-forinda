@@ -3,7 +3,7 @@ title: "A small lexer"
 description: "Check your understanding of tokens, a lexer as a labeled-switch state machine, errors with positions, and UTF-8."
 group: "File I/O"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 46-lexer

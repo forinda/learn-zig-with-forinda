@@ -3,7 +3,7 @@ title: "Objects"
 description: "Check your understanding of content-addressed storage, git's object header, SHA-1 and zlib."
 group: "Version control"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 01-objects

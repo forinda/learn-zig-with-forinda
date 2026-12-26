@@ -3,7 +3,7 @@ title: "defer and errdefer"
 description: "Check your understanding of defer, errdefer, their order, and cleaning up a half-built structure."
 group: "Memory"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 18-defer-errdefer

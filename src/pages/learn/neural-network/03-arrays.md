@@ -3,7 +3,7 @@ title: "Arrays, as in NumPy"
 description: "Check your understanding of shapes, views, broadcasting, axes, matrix multiplication, and the order of loops."
 group: "A neural network"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 03-arrays

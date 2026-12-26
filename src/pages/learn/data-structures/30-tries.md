@@ -3,7 +3,7 @@ title: "Tries"
 description: "Check your understanding of tries: shared prefixes, nodes by index, completion, and the alternatives."
 group: "Data structures and algorithms"
 order: 9
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 30-tries

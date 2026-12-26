@@ -3,7 +3,7 @@ title: "Rooms and broadcasting"
 description: "Check your understanding of rooms, broadcasting once, lifetimes across tasks, lock ordering and room ids."
 group: "Socket.IO and a web server"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 62-rooms

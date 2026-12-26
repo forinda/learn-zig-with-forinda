@@ -3,7 +3,7 @@ title: "Edit distance"
 description: "Check your understanding of edit distance, recursion vs dynamic programming, and thresholds."
 group: "Data structures and algorithms"
 order: 8
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 29-edit-distance

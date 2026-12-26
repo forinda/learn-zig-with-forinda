@@ -3,7 +3,7 @@ title: "A CPU"
 description: "Check your understanding of registers, fetch-decode-execute, instruction fields, immediates and signed versus unsigned."
 group: "An emulator and a kernel"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 01-cpu

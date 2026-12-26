@@ -3,7 +3,7 @@ title: "Shipping it"
 description: "Check your understanding of versions, the mode to ship, stripping, cross-compiled releases, a release workflow, and handing a project over."
 group: "Shipping"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 67-shipping

@@ -3,7 +3,7 @@ title: "Computer riders"
 description: "Check your understanding of rules in order, state machines, hysteresis and seeded variety."
 group: "Chance and computer riders"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 41-computer-riders

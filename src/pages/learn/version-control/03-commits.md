@@ -3,7 +3,7 @@ title: "Commits and branches"
 description: "Check your understanding of commit objects, histories that can't be rewritten quietly, branches as files, and the index zit leaves out."
 group: "Version control"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 03-commits

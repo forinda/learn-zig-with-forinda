@@ -3,7 +3,7 @@ title: "One file per job"
 description: "Check your understanding of files, @import, pub, where things go and how every file's tests run."
 group: "A terminal game"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 33-files

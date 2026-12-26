@@ -3,7 +3,7 @@ title: "Processes"
 description: "Check your understanding of processes as saved state, context switching through the trap frame, and round-robin time slices."
 group: "An emulator and a kernel"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 05-processes
