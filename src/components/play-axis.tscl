@@ -1,0 +1,62 @@
+{{-- An axis with plain steps or with round numbers (the Animated charts page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { axis } from '~/chart.ts'
+  let low = state(13)
+  let high = state(87)
+  let steps = state(5)
+  let nice = state(false)
+  const ends = () => [Math.min(low, high), Math.max(low, high, Math.min(low, high) + 1)] as const
+  const found = () =>
+    nice ? axis(ends(), steps) : { low: ends()[0], high: ends()[1], step: (ends()[1] - ends()[0]) / steps }
+  const lines = () => {
+    const { low: from, high: to, step } = found()
+    return Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => {
+      const number = from + i * step
+      return { y: 27 - (24 * (number - from)) / (to - from), text: String(Number(number.toFixed(2))) }
+    })
+  }
+  const curve = () => {
+    const { low: from, high: to } = found()
+    return Array.from({ length: 41 }, (_, i) => {
+      // Goes up to the largest number and down to the smallest one.
+      const number = ends()[0] + (ends()[1] - ends()[0]) * (0.5 + 0.5 * Math.sin(i / 5))
+      return `${i === 0 ? 'M' : 'L'}${9 + i * 0.75} ${(27 - (24 * (number - from)) / (to - from)).toFixed(2)}`
+    }).join('')
+  }
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 30" role="img" aria-label="A curve with an axis on its left">
+    @for (line of lines(); track $index) {
+      <path class="grid" style="opacity: 1" [d]="`M9 ${line.y}h30`" />
+      <text x="8" font-size="1.9" text-anchor="end" fill="currentColor" [y]="line.y + 0.7">{{ line.text }}</text>
+    }
+    <path fill="none" stroke="#2f6fe0" stroke-width="0.4" [d]="curve()" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="nice ? 'false' : 'true'" (click)="nice = false">Equal steps</button>
+    <button type="button" [aria-pressed]="nice ? 'true' : 'false'" (click)="nice = true">Round numbers</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Lowest
+      <input type="range" min="-50" max="99" [value]="low" (input)="low = Number($event.target.value)" />
+      <output>{{ low }}</output></label
+    >
+    <label
+      >Highest
+      <input type="range" min="1" max="1000" [value]="high" (input)="high = Number($event.target.value)" />
+      <output>{{ high }}</output></label
+    >
+    <label
+      >Steps
+      <input type="range" min="2" max="8" [value]="steps" (input)="steps = Number($event.target.value)" />
+      <output>{{ steps }}</output></label
+    >
+  </div>
+  <figcaption>
+    The lines are the grid of the chart, and each has its number. Read off how high the curve is in the middle: once
+    with equal steps, and once with round numbers.
+  </figcaption>
+</figure>
