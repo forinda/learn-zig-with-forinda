@@ -119,6 +119,14 @@ The ball keeps 0.75 of its speed, so each height should be 0.75 × 0.75 ≈ 0.56
 
 The hunter in the middle turns quickly and is there after a moment. The last one is just as fast, but the target is inside its circle. It'll run round it forever.
 
+To see the bouncing itself, drop three balls side by side. They keep 0.85, 0.7 and 0.5 of their speed, and every 6 seconds they're dropped again:
+
+```sh
+zig build run -- bounce   # Ctrl+C stops it
+```
+
+<<< @/code/projects/gfx/steps/22-bounce-and-chase/src/main.zig#drop
+
 With `move`, a hunter chases bouncing balls. It aims ahead, and whenever it has one, the next one is thrown in from the other side:
 
 ```sh
