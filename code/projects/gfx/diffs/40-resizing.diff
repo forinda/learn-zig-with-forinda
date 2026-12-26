@@ -1,0 +1,354 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,16 +1,17 @@
+-//! gfx: the mathematics of drawing and motion. Step 39: brightness and contrast.
+-//! `zig build run` counts the numbers in a dull photo and makes it better. `zig build run -- stretch photo.ppm` does that
+-//! with a photo of your own, and there's also `even` and `split`. `zig build run -- move` moves the cut between dark and
+-//! bright through all numbers, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 40: resizing.
++//! `zig build run` makes a piece of the photo larger, and fine stripes smaller, each in two ways. `zig build run --
++//! size photo.ppm 200` makes a photo of your own 200 pixels wide. `zig build run -- move` zooms in and out, until you
++//! press Ctrl+C.
+ 
+ const std = @import("std");
+ const coins = @import("coins.zig");
+ const Color = @import("color.zig").Color;
+ const half = @import("half.zig");
+-const levels = @import("levels.zig");
++const light = @import("light.zig");
+ const photo_ = @import("photo.zig");
+ const picture_ = @import("picture.zig");
+ const Picture = picture_.Picture;
++const resize = @import("resize.zig");
+ 
+ const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+@@ -22,26 +23,33 @@ pub fn main(init: std.process.Init) !void {
+     const arena = init.arena.allocator();
+ 
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, stretch, even, split, move };
++    const Mode = enum { all, size, move };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("stretch, even, split or move, and then a PPM file\n");
++        return out.writeAll("size or move, and then a PPM file\n");
+     const photo = if (args.len > 2) load(init, args[2]) catch |e|
+         return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 1, 0.12);
+ 
+-    if (mode == .all) return all(init, out, photo);
+-    if (mode == .move) return move(init, out, photo);
+-    const counts = levels.count(try levels.numbers(arena, photo));
+     switch (mode) {
+-        .stretch => levels.apply(levels.stretch(counts), photo),
+-        .even => levels.apply(levels.evenOut(counts), photo),
+-        else => {
+-            photo_.makeGray(photo);
+-            levels.apply(levels.blackAndWhite(levels.split(counts)), photo);
++        .all => try all(init, out, photo),
++        .size => {
++            const wide = std.fmt.parseInt(u31, if (args.len > 3) args[3] else "80", 10) catch 0;
++            if (wide == 0 or wide > 10_000) return out.writeAll("the width should be a number from 1 to 10000\n");
++            try finish(init, out, try sized(arena, photo, wide), "size.ppm");
+         },
++        .move => try move(init, out, photo),
+     }
+-    try finish(init, out, photo, try std.fmt.allocPrint(arena, "{t}.ppm", .{mode}));
+ }
+ 
++/// As wide as this, and as high as it has to be, so that a circle stays a circle.
++fn sized(arena: std.mem.Allocator, picture: Picture, wide: u31) !Picture {
++    const high: u31 = @intCast(@max((@as(u64, picture.height) * wide + picture.width / 2) / picture.width, 1));
++    // Smaller: the average of all. Larger: something in between.
++    if (wide < picture.width) return resize.average(arena, picture, wide, high);
++    return resize.between(arena, picture, wide, high);
++}
++
+ fn load(init: std.process.Init, path: []const u8) !Picture {
+     const arena = init.arena.allocator();
+@@ -61,79 +69,66 @@ fn finish(init: std.process.Init, out: *std.Io.Writer, picture: Picture, name: [
+     try out.print("{s}: {d} x {d}\n", .{ name, picture.width, picture.height });
+ }
+ 
+-/// At most 80 columns wide, for the terminal: only one in so many pixels. A later step does this properly.
++/// At most 80 columns wide, for the terminal.
+ fn small(arena: std.mem.Allocator, picture: Picture) !Picture {
+-    const every = (picture.width + 79) / 80;
+-    const less: Picture = try .init(arena, picture.width / every, @max(picture.height / every, 1), black);
+-    for (less.colors, 0..) |*color, i| {
+-        color.* = picture.colors[i / less.width * every * picture.width + i % less.width * every];
+-    }
+-    return less;
++    return if (picture.width <= 80) picture else sized(arena, picture, 80);
+ }
+ 
+-/// The numbers in 32 groups of eight, as bars. `mark` is a number to point at.
+-fn bars(out: *std.Io.Writer, counts: levels.Counts, mark: ?u8) !void {
+-    var groups: [32]u32 = @splat(0);
+-    for (counts, 0..) |some, n| groups[n / 8] += some;
+-    const most = std.mem.max(u32, &groups);
+-    for (0..6) |line| {
+-        for (groups) |some| {
+-            // How much of this line the bar fills, in eighths.
+-            const high = some * 48 / @max(most, 1);
+-            const fill = std.math.clamp(@as(i32, @intCast(high)) - 8 * (5 - @as(i32, @intCast(line))), 0, 8);
+-            try out.writeAll(([_][]const u8{ " ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" })[@intCast(fill)]);
+-        }
+-        try out.writeAll("\n");
++/// Two pictures of the same height, side by side.
++fn beside(arena: std.mem.Allocator, a: Picture, b: Picture) !Picture {
++    const both: Picture = try .init(arena, a.width + 2 + b.width, a.height, black);
++    for (0..a.height) |y| {
++        const row = both.colors[y * both.width ..][0..both.width];
++        @memcpy(row[0..a.width], a.colors[y * a.width ..][0..a.width]);
++        @memcpy(row[a.width + 2 ..], b.colors[y * b.width ..][0..b.width]);
+     }
+-    for (0..32) |i| try out.writeAll(if (mark != null and mark.? / 8 == i) "^" else "-");
+-    try out.writeAll("\n");
++    return both;
+ }
+ 
+-/// As through a dirty window: all numbers lie close together.
+-fn makeDull(picture: Picture) void {
+-    for (picture.colors) |*c| c.* = .{ .r = 90 + c.r / 4, .g = 90 + c.g / 4, .b = 90 + c.b / 4 };
++/// Rings around the middle, finer and finer towards the edge.
++fn rings(arena: std.mem.Allocator, size: u31) !Picture {
++    const picture: Picture = try .init(arena, size, size, black);
++    const middle = @as(f32, @floatFromInt(size)) / 2;
++    for (picture.colors, 0..) |*color, i| {
++        const x = @as(f32, @floatFromInt(i % size)) + 0.5 - middle;
++        const y = @as(f32, @floatFromInt(i / size)) + 0.5 - middle;
++        const n = light.numberFor(0.5 + 0.5 * @cos((x * x + y * y) * 1.4 / middle));
++        color.* = .{ .r = n, .g = n, .b = n };
++    }
++    return picture;
+ }
+ 
+ fn all(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+     const arena = init.arena.allocator();
+-    makeDull(photo);
+-    const counts = levels.count(try levels.numbers(arena, photo));
+-    try out.writeAll("dull\n");
+-    try bars(out, counts, null);
+-
+-    levels.apply(levels.stretch(counts), photo);
+-    try half.show(photo, out);
+-    const better = levels.count(try levels.numbers(arena, photo));
+-    const cut = levels.split(better);
+-    try out.print("\nstretched, and the best cut is at {d}\n", .{cut});
+-    try bars(out, better, cut);
++    const piece = (try photo_.crop(arena, photo, .{ .x = 26, .y = 41 }, 13, 13)).?;
++    try half.show(try beside(arena, try resize.nearest(arena, piece, 39, 39), try resize.between(arena, piece, 39, 39)), out);
++    try out.writeAll("13 pixels become 39: the nearest one, and something in between\n\n");
+ 
+-    photo_.makeGray(photo);
+-    levels.apply(levels.blackAndWhite(cut), photo);
+-    try half.show(photo, out);
++    const fine = try rings(arena, 156);
++    try half.show(try beside(arena, try resize.nearest(arena, fine, 39, 39), try resize.average(arena, fine, 39, 39)), out);
++    try out.writeAll("156 pixels become 39: the nearest one, and the average of all\n");
+ }
+ 
+-/// The cut goes up through all numbers, and down again.
++/// Zooms in on the photo and out again: the nearest pixel on the left, and something in between on the right.
+ fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+-    const arena = init.arena.allocator();
+-    const gray = try small(arena, photo);
+-    photo_.makeGray(gray);
+-    const counts = levels.count(try levels.numbers(arena, gray));
+-    const now: Picture = try .init(arena, gray.width, gray.height, black);
+     try out.writeAll("\x1b[2J");
+-    var time: usize = 0;
+-    while (true) : (time += 3) {
+-        const at: u8 = @intCast(@min(time % 510, 510 - time % 510));
+-        @memcpy(now.colors, gray.colors);
+-        levels.apply(levels.blackAndWhite(at), now);
++    var time: f32 = 0;
++    while (true) : (time += 0.04) {
++        // Each frame uses the memory of the one before.
++        var memory: std.heap.ArenaAllocator = .init(init.gpa);
++        defer memory.deinit();
++        const arena = memory.allocator();
++        const least = @min(photo.width, photo.height);
++        const wide: u31 = @intFromFloat(@as(f32, @floatFromInt(least)) * (0.55 + 0.45 * @cos(time)));
++        const corner: picture_.Pixel = .{ .x = (photo.width - wide) / 2, .y = (photo.height - wide) / 2 };
++        const piece = (try photo_.crop(arena, photo, corner, wide, wide)).?;
+         try out.writeAll("\x1b[H");
+-        try half.show(now, out);
+-        try bars(out, counts, at);
+-        try out.print("cut at {d}, and the best is {d}   ", .{ at, levels.split(counts) });
++        try half.show(try beside(arena, try resize.nearest(arena, piece, 39, 39), try resize.between(arena, piece, 39, 39)), out);
++        try out.print("{d} pixels become 39   ", .{wide});
+         try out.flush();
+         try init.io.sleep(.fromMilliseconds(40), .awake);
+     }
+@@ -168,8 +163,8 @@ test {
+     _ = @import("hue.zig");
+     _ = @import("keys.zig");
+     _ = @import("lamp.zig");
+-    _ = levels;
+-    _ = @import("light.zig");
++    _ = @import("levels.zig");
++    _ = light;
+     _ = @import("line.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+@@ -180,6 +175,7 @@ test {
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+     _ = @import("quaternion.zig");
++    _ = resize;
+     _ = @import("ride.zig");
+     _ = @import("rider.zig");
+     _ = @import("road.zig");
+diff --git src/resize.zig src/resize.zig
+new file mode 100644
+--- /dev/null
++++ src/resize.zig
+@@ -0,0 +1,156 @@
++//! Pictures in another size.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const light = @import("light.zig");
++const Picture = @import("picture.zig").Picture;
++
++/// Where the middle of new pixel `i` lies among the old ones. A whole number is the middle of an old pixel.
++fn placeOf(i: usize, old: u31, new: u31) f32 {
++    const each = @as(f32, @floatFromInt(old)) / @as(f32, @floatFromInt(new));
++    return (@as(f32, @floatFromInt(i)) + 0.5) * each - 0.5;
++}
++
++/// Each new pixel takes the old one that's nearest.
++pub fn nearest(gpa: std.mem.Allocator, old: Picture, width: u31, height: u31) !Picture {
++    const new: Picture = try .init(gpa, width, height, black);
++    for (new.colors, 0..) |*color, i| {
++        // Rounding the middle, without leaving whole numbers.
++        const x = (2 * (i % width) + 1) * old.width / (2 * @as(usize, width));
++        const y = (2 * (i / width) + 1) * old.height / (2 * @as(usize, height));
++        color.* = old.colors[y * old.width + x];
++    }
++    return new;
++}
++
++/// Each new pixel mixes the four old ones around it, and the closer one counts more.
++pub fn between(gpa: std.mem.Allocator, old: Picture, width: u31, height: u31) !Picture {
++    const new: Picture = try .init(gpa, width, height, black);
++    for (new.colors, 0..) |*color, i| {
++        const x = Pair.at(placeOf(i % width, old.width, width), old.width);
++        const y = Pair.at(placeOf(i / width, old.height, height), old.height);
++        const above = light.mix(old.colors[y.a * old.width + x.a], old.colors[y.a * old.width + x.b], x.part);
++        const below = light.mix(old.colors[y.b * old.width + x.a], old.colors[y.b * old.width + x.b], x.part);
++        color.* = light.mix(above, below, y.part);
++    }
++    return new;
++}
++
++/// Two neighbours, and how far it is from the first to the second.
++const Pair = struct {
++    a: usize,
++    b: usize,
++    part: f32,
++
++    fn at(place: f32, count: u31) Pair {
++        // Outside of the outermost middles, there's only one neighbour.
++        const inside = std.math.clamp(place, 0, @as(f32, @floatFromInt(count - 1)));
++        const a: usize = @intFromFloat(inside);
++        return .{ .a = a, .b = @min(a + 1, count - 1), .part = inside - @floor(inside) };
++    }
++};
++
++/// Each new pixel is the middle of all the old ones that it covers, and one that's half covered counts half. For making a
++/// picture smaller.
++pub fn average(gpa: std.mem.Allocator, old: Picture, width: u31, height: u31) !Picture {
++    const new: Picture = try .init(gpa, width, height, black);
++    const across = @as(f32, @floatFromInt(old.width)) / @as(f32, @floatFromInt(width));
++    const down = @as(f32, @floatFromInt(old.height)) / @as(f32, @floatFromInt(height));
++    for (new.colors, 0..) |*color, i| {
++        const left = @as(f32, @floatFromInt(i % width)) * across;
++        const top = @as(f32, @floatFromInt(i / width)) * down;
++        var sum: [3]f32 = @splat(0);
++        var covered: f32 = 0;
++        var y: usize = @intFromFloat(top);
++        while (y < old.height and @as(f32, @floatFromInt(y)) < top + down) : (y += 1) {
++            var x: usize = @intFromFloat(left);
++            while (x < old.width and @as(f32, @floatFromInt(x)) < left + across) : (x += 1) {
++                const part = overlap(x, left, across) * overlap(y, top, down);
++                const c = old.colors[y * old.width + x];
++                for (&sum, [_]u8{ c.r, c.g, c.b }) |*s, n| s.* += part * light.amount(n);
++                covered += part;
++            }
++        }
++        color.* = .{
++            .r = light.numberFor(sum[0] / covered),
++            .g = light.numberFor(sum[1] / covered),
++            .b = light.numberFor(sum[2] / covered),
++        };
++    }
++    return new;
++}
++
++/// How much of old pixel `i` lies between `start` and `start + long`.
++fn overlap(i: usize, start: f32, long: f32) f32 {
++    const from: f32 = @floatFromInt(i);
++    return @max(@min(from + 1, start + long) - @max(from, start), 0);
++}
++
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++
++const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++const orange: Color = .{ .r = 255, .g = 128, .b = 0 };
++const ways = [_]*const fn (std.mem.Allocator, Picture, u31, u31) std.mem.Allocator.Error!Picture{ nearest, between, average };
++
++test "one colour stays one colour, whatever the size" {
++    const gpa = std.testing.allocator;
++    const old: Picture = try .init(gpa, 7, 5, orange);
++    defer old.deinit(gpa);
++    for (ways) |way| for ([_][2]u31{ .{ 3, 2 }, .{ 7, 5 }, .{ 20, 31 }, .{ 1, 1 } }) |size| {
++        const new = try way(gpa, old, size[0], size[1]);
++        defer new.deinit(gpa);
++        for (new.colors) |color| try std.testing.expectEqual(orange, color);
++    };
++}
++
++test "the same size is the same picture" {
++    const gpa = std.testing.allocator;
++    const old: Picture = try .init(gpa, 4, 3, black);
++    defer old.deinit(gpa);
++    for (old.colors, 0..) |*color, i| if (i % 3 == 0) {
++        color.* = if (i % 2 == 0) white else orange;
++    };
++    for (ways) |way| {
++        const new = try way(gpa, old, 4, 3);
++        defer new.deinit(gpa);
++        try std.testing.expectEqualSlices(Color, old.colors, new.colors);
++    }
++}
++
++test "black and white stripes, half as large" {
++    const gpa = std.testing.allocator;
++    const old: Picture = try .init(gpa, 8, 1, black);
++    defer old.deinit(gpa);
++    for (old.colors, 0..) |*color, i| if (i % 2 == 1) {
++        color.* = white;
++    };
++    // The nearest ones are all white, so the black stripes are gone.
++    const some = try nearest(gpa, old, 4, 1);
++    defer some.deinit(gpa);
++    for (some.colors) |color| try std.testing.expectEqual(white, color);
++    // The average has half of the light.
++    const all = try average(gpa, old, 4, 1);
++    defer all.deinit(gpa);
++    for (all.colors) |color| try std.testing.expectEqual(188, color.r);
++}
++
++test "between black and white there are steps" {
++    const gpa = std.testing.allocator;
++    var colors = [_]Color{ black, white };
++    const new = try between(gpa, .{ .width = 2, .height = 1, .colors = &colors }, 8, 1);
++    defer new.deinit(gpa);
++    try std.testing.expectEqual(black, new.colors[0]);
++    try std.testing.expectEqual(white, new.colors[7]);
++    for (new.colors[0..7], new.colors[1..]) |a, b| try std.testing.expect(a.r <= b.r);
++    try std.testing.expect(new.colors[3].r > 0 and new.colors[3].r < new.colors[4].r);
++}

@@ -118,6 +118,45 @@ export function split(counts: number[]) {
   return at
 }
 
+/** In another size: each new pixel takes the nearest old one (as in gfx's resize.zig, like the two below). */
+export const nearest = (old: Photo, width: number, height: number) =>
+  make(width, height, (x, y) =>
+    at(old, Math.floor(((x + 0.5) * old.width) / width), Math.floor(((y + 0.5) * old.height) / height)),
+  )
+/** Each new pixel mixes the four old ones around it. */
+export const between = (old: Photo, width: number, height: number) =>
+  make(width, height, (i, j) => {
+    const place = (k: number, from: number, to: number) => Math.min(Math.max(((k + 0.5) * from) / to - 0.5, 0), from - 1)
+    const [x, y] = [place(i, old.width, width), place(j, old.height, height)]
+    const [a, b] = [Math.floor(x), Math.floor(y)]
+    const four = [
+      [a, b, (1 - x + a) * (1 - y + b)],
+      [Math.min(a + 1, old.width - 1), b, (x - a) * (1 - y + b)],
+      [a, Math.min(b + 1, old.height - 1), (1 - x + a) * (y - b)],
+      [Math.min(a + 1, old.width - 1), Math.min(b + 1, old.height - 1), (x - a) * (y - b)],
+    ] as const
+    const one = (k: 0 | 1 | 2) => numberFor(four.reduce((sum, [p, q, part]) => sum + part * amount(at(old, p, q)[k]), 0))
+    return [one(0), one(1), one(2)]
+  })
+/** Each new pixel is the middle of all the old ones that it covers. */
+export const average = (old: Photo, width: number, height: number) =>
+  make(width, height, (i, j) => {
+    const [across, down] = [old.width / width, old.height / height]
+    const [left, top] = [i * across, j * down]
+    const sum = [0, 0, 0]
+    let all = 0
+    for (let y = Math.floor(top); y < Math.min(top + down, old.height); y++)
+      for (let x = Math.floor(left); x < Math.min(left + across, old.width); x++) {
+        const part =
+          (Math.min(x + 1, left + across) - Math.max(x, left)) * (Math.min(y + 1, top + down) - Math.max(y, top))
+        if (part <= 0) continue
+        const color = at(old, x, y)
+        for (const k of [0, 1, 2] as const) sum[k]! += part * amount(color[k])
+        all += part
+      }
+    return [numberFor(sum[0]! / all), numberFor(sum[1]! / all), numberFor(sum[2]! / all)]
+  })
+
 /** The photo as an address for an `<img class="pixels">`: a BMP file, which needs nothing but a few numbers in front of the pixels. */
 export function address({ width, height, data }: Photo) {
   const row = Math.ceil((3 * width) / 4) * 4
