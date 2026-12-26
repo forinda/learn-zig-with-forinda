@@ -112,10 +112,8 @@ Then make it better for English. Most tokenizers don't join across the border of
 
 Tests first: no piece has a space anywhere but at its start. Every text still comes back byte for byte. And a text without any spaces gives the same pieces as before. Then learn 1,024 pieces from a whole book, with both ways, and encode another book. Which one needs fewer tokens for the book that it hasn't seen?
 
+If you'd like more: encoding goes through all pairs, even through those that aren't in the text at all. With 50,000 pieces, that's slow. Do it the other way round: look at the pairs that are in the text, and join the one with the smallest number first, until none is left. Check that you get the same tokens, and measure how much faster it is for a short sentence.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Encoding goes through all pairs, even through those that aren't in the text at all. With 50,000 pieces, that's slow. Do it the other way round: look at the pairs that are in the text, and join the one with the smallest number first, until none is left. Check that you get the same tokens, and measure how much faster it is for a short sentence.
