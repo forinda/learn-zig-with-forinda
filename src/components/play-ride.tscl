@@ -1,0 +1,146 @@
+{{-- A small game: a rider, a road, and stones to jump over (the Save and use page). As gfx's ride.zig. Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { paths, riding } from '~/sprite.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const GROUND = 38
+  const PULL = 178
+  const JUMP = 80
+  const GAP = 95
+  const stone = ['..aaaa..', '.aabbbb.', 'aabbbbbb', 'abbbbbbb', 'bbbbbbbb']
+  const stoneOf = (mark: string) =>
+    stone.flatMap((row, y) => [...row].map((c, x) => (c === mark ? `M${x} ${y}h1v1h-1z` : ''))).join('')
+  const light = stoneOf('a')
+  const dark = stoneOf('b')
+  const pictures = riding.map((rows) => paths(rows))
+  const both = [0, 1]
+  let way = state(0)
+  let up = state(0)
+  let crashed = state(false)
+  let running = state(false)
+  let helped = state(true)
+  let rise = 0
+  let rest = 0
+
+  const frame = () => Math.floor(way / 6) % 2
+  const speed = () => Math.min(45 + way / 100, 90)
+  const top = () => GROUND - 16 - Math.round(up)
+  const stoneAt = (i: number) => 100 + i * GAP + ((i * 23) % 35)
+  const stones = () => {
+    const first = Math.max(0, Math.floor((way - 200) / GAP))
+    return [0, 1, 2, 3].map((k) => stoneAt(first + k) - Math.floor(way)).filter((x) => x > -8 && x < 80)
+  }
+  const touches = (x: number) =>
+    stone.some((row, j) =>
+      [...row].some((c, i) => {
+        const under = riding[frame()]![GROUND - 5 + j - top()]?.[x + i - 10]
+        return c !== '.' && under !== undefined && under !== '.'
+      }),
+    )
+  function hills() {
+    let d = `M0 ${GROUND}`
+    for (let x = 0; x < 80; x++) {
+      const along = x + way / 4
+      d += `V${Math.ceil(22 - 5 * Math.sin(along / 11) - 2 * Math.sin(along / 4.3))}H${x + 1}`
+    }
+    return `${d}V${GROUND}z`
+  }
+  const marks = () => {
+    const start = -(Math.floor(way) % 16)
+    return [0, 1, 2, 3, 4, 5].map((k) => `M${start + k * 16} ${GROUND + 3}h6v1h-6z`).join('')
+  }
+
+  function jump() {
+    if (up === 0 && !crashed) rise = JUMP
+  }
+  function press() {
+    helped = false
+    if (!running) run()
+    else jump()
+  }
+  function step() {
+    const seconds = 1 / 60
+    if (helped && stones().some((x) => x + 4 - 19 > 0 && x + 4 - 19 <= (speed() * JUMP) / PULL)) jump()
+    way += speed() * seconds
+    up = Math.max(0, up + rise * seconds)
+    rise = up === 0 ? 0 : rise - PULL * seconds
+    if (stones().some(touches)) {
+      crashed = true
+      rest = 50
+    }
+  }
+  function again() {
+    way = 0
+    up = 0
+    rise = 0
+    crashed = false
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (crashed) {
+      rest -= 1
+      if (rest === 0) again()
+    } else {
+      step()
+      if (!crashed) step()
+    }
+    timer = setTimeout(tick, 33)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: half a second further.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (crashed) again()
+      for (let i = 0; i < 30 && !crashed; i++) step()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 33)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 80 44" role="img" aria-label="A rider made of pixels on a road, with stones to jump over">
+    <g shape-rendering="crispEdges">
+      <rect width="80" height="44" fill="#96c3f0" />
+      <path fill="#78af5f" [d]="hills()" />
+      <rect y="38" width="80" height="6" fill="#5a5f69" />
+      <path fill="#c8cdd2" [d]="marks()" />
+      @for (x of stones(); track $index) {
+        <g [transform]="`translate(${x} 33)`">
+          <path fill="#96969b" [d]="light" />
+          <path fill="#3e3c46" [d]="dark" />
+        </g>
+      }
+      @for (i of both; track i) {
+        <g [transform]="`translate(10 ${top()})`" [opacity]="i === frame() ? 1 : 0">
+          @for (path of pictures[i]; track path.mark) {
+            <path [fill]="path.color" [d]="path.d" />
+          }
+        </g>
+      }
+    </g>
+    <path class="grid" style="stroke: #fff; opacity: 0.14" [d]="grid(0, 0, 80, 44)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="press()">Jump</button>
+    <button type="button" [aria-pressed]="helped ? 'true' : 'false'" (click)="helped = !helped">By itself</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ Math.floor(way / 10) }} m @if (crashed) {ouch!}</p>
+  <figcaption>
+    A square is a pixel. Press Run, and it jumps by itself. Press Jump, and from then on it's up to you. The stones get
+    faster and faster.
+  </figcaption>
+</figure>

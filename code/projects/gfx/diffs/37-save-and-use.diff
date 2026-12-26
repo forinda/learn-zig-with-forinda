@@ -1,0 +1,865 @@
+diff --git src/art.zig src/art.zig
+new file mode 100644
+--- /dev/null
++++ src/art.zig
+@@ -0,0 +1,208 @@
++//! Pixel art in a file: a small text that you can read, and change by hand.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const film_ = @import("film.zig");
++const Film = film_.Film;
++const Picture = @import("picture.zig").Picture;
++const sprite_ = @import("sprite.zig");
++const Palette = sprite_.Palette;
++
++pub const Art = struct {
++    film: Film,
++    palette: Palette,
++    /// Milliseconds for each frame.
++    each: u64 = 150,
++    loop: film_.Loop = .round,
++
++    /// What fits into the editor.
++    pub const max_width = 24;
++    pub const max_height = 16;
++    pub const max_frames = 8;
++    pub const max_colors = 8;
++
++    pub fn write(art: Art, out: *std.Io.Writer) !void {
++        try out.print("pixel art 1\nsize {d} {d}\n", .{ art.film.sheet.width, art.film.height });
++        try out.print("each {d}\nloop {s}\n", .{ art.each, @tagName(art.loop) });
++        for (art.palette.marks, art.palette.colors) |mark, color| try out.print("color {c} {f}\n", .{ mark, color });
++        try out.writeAll("rows\n");
++        for (0..art.film.count()) |i| {
++            if (i > 0) try out.writeAll("\n");
++            try art.film.frame(i).write(out);
++        }
++    }
++
++    /// Everything it returns is from `arena`. There's always room for `max_frames`.
++    pub fn parse(arena: std.mem.Allocator, text: []const u8) !Art {
++        // Empty lines don't count, and a line may also end as on Windows.
++        var lines = std.mem.tokenizeAny(u8, text, "\r\n");
++        if (!std.mem.eql(u8, lines.next() orelse "", "pixel art 1")) return error.NotPixelArt;
++
++        var art: Art = .{ .film = undefined, .palette = undefined };
++        var size: ?struct { u31, u31 } = null;
++        var marks: std.ArrayList(u8) = .empty;
++        var colors: std.ArrayList(Color) = .empty;
++        while (lines.next()) |line| {
++            var words = std.mem.tokenizeScalar(u8, line, ' ');
++            const name = std.meta.stringToEnum(enum { size, each, loop, color, rows }, words.next() orelse "") orelse
++                return error.UnknownWord;
++            switch (name) {
++                .size => size = .{ try number(words.next(), max_width), try number(words.next(), max_height) },
++                .each => art.each = try number(words.next(), 1000),
++                .loop => art.loop = std.meta.stringToEnum(film_.Loop, words.next() orelse "") orelse return error.UnknownLoop,
++                .color => {
++                    const mark = words.next() orelse return error.UnknownMark;
++                    const taken = std.mem.indexOfScalar(u8, marks.items, mark[0]) != null;
++                    if (mark.len != 1 or mark[0] == sprite_.clear or taken) return error.UnknownMark;
++                    if (marks.items.len == max_colors) return error.TooManyColors;
++                    try marks.append(arena, mark[0]);
++                    try colors.append(arena, try Color.parse(words.next() orelse ""));
++                },
++                .rows => break,
++            }
++        }
++        if (marks.items.len == 0) return error.NoColors;
++        art.palette = .{ .marks = marks.items, .colors = colors.items };
++
++        const width, const height = size orelse return error.NoSize;
++        art.film = try .init(arena, width, height, max_frames);
++        var row: usize = 0;
++        while (lines.next()) |line| : (row += 1) {
++            if (line.len != width) return error.RowsNotEquallyLong;
++            if (row == art.film.sheet.height) return error.TooManyRows;
++            for (line) |mark| if (mark != sprite_.clear and art.palette.colorOf(mark) == null) return error.UnknownMark;
++            @memcpy(art.film.sheet.marks[row * width ..][0..width], line);
++        }
++        if (row % height != 0) return error.RowsMissing;
++        return art;
++    }
++
++    /// From 1 to `most`.
++    fn number(word: ?[]const u8, most: u31) !u31 {
++        const some = std.fmt.parseInt(u31, word orelse "", 10) catch return error.NotANumber;
++        return if (some == 0 or some > most) error.NumberOutOfRange else some;
++    }
++
++    pub fn load(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, path: []const u8) !Art {
++        return parse(arena, try dir.readFileAlloc(io, path, arena, .limited(64 * 1024)));
++    }
++
++    /// First into a file beside it, which then takes the old one's place. So there's never half a drawing.
++    pub fn save(art: Art, gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, path: []const u8) !void {
++        var text: std.Io.Writer.Allocating = .init(gpa);
++        defer text.deinit();
++        try art.write(&text.writer);
++        const beside = try std.mem.concat(gpa, u8, &.{ path, ".tmp" });
++        defer gpa.free(beside);
++        try dir.writeFile(io, .{ .sub_path = beside, .data = text.written() });
++        try dir.rename(beside, dir, path, io);
++    }
++
++    /// All frames side by side, on `paper`. Each pixel gets `times` pixels wide and high.
++    pub fn picture(art: Art, gpa: std.mem.Allocator, times: u31, paper: Color) !Picture {
++        const width = art.film.sheet.width;
++        const frames: u31 = @intCast(art.film.count());
++        const all: Picture = try .init(gpa, width * frames * times, art.film.height * times, paper);
++        for (all.colors, 0..) |*color, i| {
++            const x = i % all.width / times;
++            const y = i / all.width / times;
++            const mark = art.film.frame(x / width).marks[y * width + x % width];
++            color.* = art.palette.colorOf(mark) orelse paper;
++        }
++        return all;
++    }
++};
++
++const small =
++    \\pixel art 1
++    \\size 3 2
++    \\each 80
++    \\loop back_and_forth
++    \\color r #d23c32
++    \\color w #f5f3ea
++    \\rows
++    \\r..
++    \\.w.
++    \\
++    \\.r.
++    \\..w
++    \\
++;
++
++test "from text to art, and back to the same text" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const art: Art = try .parse(arena.allocator(), small);
++    try std.testing.expectEqual(2, art.film.count());
++    try std.testing.expectEqualStrings(".r...w", art.film.frame(1).marks);
++    var out: std.Io.Writer.Allocating = .init(arena.allocator());
++    try art.write(&out.writer);
++    try std.testing.expectEqualStrings(small, out.written());
++}
++
++test "each mistake has a name" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const start = "pixel art 1\nsize 2 2\ncolor r #ff0000\nrows\n";
++    const rows = "rr\nrr\nrr\n" ++ "rr\nrr\nrr\n" ++ "rr\nrr\nrr\n" ++ "rr\nrr\nrr\n" ++ "rr\nrr\nrr\n" ++ "rr\nrr\n";
++    for ([_]struct { []const u8, anyerror }{
++        .{ "", error.NotPixelArt },
++        .{ "a letter to my aunt", error.NotPixelArt },
++        .{ "pixel art 1\nsize 2 2\nrows\n", error.NoColors },
++        .{ "pixel art 1\ncolor r #ff0000\nrows\n", error.NoSize },
++        .{ "pixel art 1\nsize 2\n", error.NotANumber },
++        .{ "pixel art 1\nsize 2 -2\n", error.NotANumber },
++        .{ "pixel art 1\nsize 2 5000000\n", error.NumberOutOfRange },
++        .{ "pixel art 1\ncolor r red\n", error.NotAColor },
++        .{ "pixel art 1\ncolor . #ff0000\n", error.UnknownMark },
++        .{ "pixel art 1\nsmell roses\n", error.UnknownWord },
++        .{ start ++ "rr\nr\n", error.RowsNotEquallyLong },
++        .{ start ++ "rr\nrx\n", error.UnknownMark },
++        .{ start ++ "rr\n", error.RowsMissing },
++        .{ start ++ rows, error.TooManyRows },
++    }) |case| try std.testing.expectError(case[1], Art.parse(arena.allocator(), case[0]));
++}
++
++test "saved and loaded, it's the same, and nothing is left beside it" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const art: Art = try .parse(arena.allocator(), small);
++    try art.save(std.testing.allocator, io, tmp.dir, "my.art");
++    const again: Art = try .load(arena.allocator(), io, tmp.dir, "my.art");
++    try std.testing.expectEqualStrings(art.film.sheet.marks, again.film.sheet.marks);
++    try std.testing.expectError(error.FileNotFound, tmp.dir.readFileAlloc(io, "my.art.tmp", arena.allocator(), .unlimited));
++}
++
++test "three times as large, and a pixel is a square" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const art: Art = try .parse(arena.allocator(), small);
++    const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++    const all = try art.picture(arena.allocator(), 3, white);
++    try std.testing.expectEqual(18, all.width);
++    try std.testing.expectEqual(6, all.height);
++    var red: usize = 0;
++    for (all.colors) |color| red += @intFromBool(color.r == 0xd2);
++    try std.testing.expectEqual(2 * 9, red);
++    try std.testing.expectEqual(white, all.at(.{ .x = 3, .y = 2 }).?.*);
++}
++
++test "the rider that comes with it is proper art" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const art: Art = try .parse(arena.allocator(), @embedFile("rider.art"));
++    try std.testing.expectEqual(2, art.film.count());
++}
+diff --git src/editor.zig src/editor.zig
+--- src/editor.zig
++++ src/editor.zig
+@@ -46,6 +46,10 @@ pub const Editor = struct {
+     history: History = .{},
+     /// The whole film as it was after the last step.
+     saved: []u8,
++    /// Whether something changed since it was saved, and whether `s` was pressed. Saving is up to someone else.
++    unsaved: bool = false,
++    save: bool = false,
++    message: []const u8 = "",
+     done: bool = false,
+ 
+     pub fn init(gpa: std.mem.Allocator, film: Film, palette: Palette) !Editor {
+@@ -82,19 +86,25 @@ pub const Editor = struct {
+                 const sheet = editor.film.sheet;
+                 if (c == 'u') editor.history.undo(sheet) else editor.history.redo(sheet);
+                 // Go to the frame where something changed, or you wouldn't see it.
+-                if (std.mem.findDiff(u8, editor.saved, sheet.marks)) |i| editor.show(i / editor.sprite.marks.len);
++                if (std.mem.findDiff(u8, editor.saved, sheet.marks)) |i| {
++                    editor.show(i / editor.sprite.marks.len);
++                    editor.unsaved = true;
++                }
+                 @memcpy(editor.saved, sheet.marks);
+                 return;
+             },
+             else => {},
+         }
+-        editor.act(key);
++        const asked = std.mem.eql(u8, editor.message, not_saved);
++        editor.message = "";
++        editor.act(key, asked);
+         // All that the pen does until it's lifted is one step.
+         if (!editor.pen_down) try editor.keep(gpa);
+     }
+ 
+     /// Whatever changed since the last step is a step.
+     fn keep(editor: *Editor, gpa: std.mem.Allocator) !void {
++        if (!std.mem.eql(u8, editor.saved, editor.film.sheet.marks)) editor.unsaved = true;
+         try editor.history.record(gpa, editor.saved, editor.film.sheet.marks);
+         @memcpy(editor.saved, editor.film.sheet.marks);
+     }
+@@ -108,7 +118,8 @@ pub const Editor = struct {
+         editor.shape = null;
+     }
+ 
+-    fn act(editor: *Editor, key: Key) void {
++    /// `asked`: the question was still there, so the second `q` means it.
++    fn act(editor: *Editor, key: Key, asked: bool) void {
+         switch (key) {
+             .left => editor.step(-1, 0),
+             .right => editor.step(1, 0),
+@@ -147,15 +158,27 @@ pub const Editor = struct {
+                     @memcpy(editor.sprite.marks, before.marks);
+                 },
+                 'o' => editor.onion = !editor.onion,
+-                't' => editor.loop = if (editor.loop == .round) .back_and_forth else .round,
+-                '+' => editor.each = @max(editor.each - 25, 25),
+-                '-' => editor.each = @min(editor.each + 25, 1000),
+-                'q', ctrl_c => editor.done = true,
++                't', '+', '-' => {
++                    switch (c) {
++                        't' => editor.loop = if (editor.loop == .round) .back_and_forth else .round,
++                        '+' => editor.each = @max(editor.each -| 25, 25),
++                        else => editor.each = @min(editor.each + 25, 1000),
++                    }
++                    editor.unsaved = true;
++                },
++                's' => editor.save = true,
++                'q' => if (!editor.unsaved or asked) {
++                    editor.done = true;
++                } else {
++                    editor.message = not_saved;
++                },
++                ctrl_c => editor.done = true,
+                 else => {},
+             },
+         }
+     }
+ 
++    const not_saved = "Not saved yet. s saves, and q once more quits without it.";
+     const ctrl_c = 3;
+ 
+     /// One pixel on, and never over the edge.
+@@ -210,9 +233,9 @@ pub const Editor = struct {
+ 
+         const running = editor.film.frame(film_.frameAt(editor.loop, editor.film.count(), editor.each, editor.now));
+         const side = 2 * @as(usize, sprite.width) + 5;
+-        for (0..sprite.height / 2) |line| for (0..sprite.width) |x| {
++        for (0..(sprite.height + 1) / 2) |line| for (0..sprite.width) |x| {
+             const above = running.marks[2 * line * sprite.width + x];
+-            const below = running.marks[(2 * line + 1) * sprite.width + x];
++            const below = if (2 * line + 1 < sprite.height) running.marks[(2 * line + 1) * sprite.width + x] else sprite_.clear;
+             screen.set(side + x, 1 + line, .{
+                 .top = editor.palette.colorOf(above) orelse chequers[0],
+                 .bottom = editor.palette.colorOf(below) orelse chequers[0],
+@@ -245,7 +268,11 @@ pub const Editor = struct {
+         screen.write(55, bottom, speed, dim, back);
+         screen.write(2, bottom + 1, "arrows move  space paints  p pen  l line  b box  c circle", dim, back);
+         screen.write(2, bottom + 2, "f fill  m mirror  i takes a colour  u undo  r redo  esc stops  q quits", dim, back);
+-        screen.write(2, bottom + 3, ", . frames  n next is a copy  o onion skin  t there and back  + - speed", dim, back);
++        screen.write(2, bottom + 3, ", . frames  n copy to next  o onion skin  t there and back  + - speed  s save", dim, back);
++        if (editor.message.len > 0) {
++            for (0..screen.width) |x| screen.set(x, bottom, .{ .top = back, .bottom = back });
++            screen.write(2, bottom, editor.message, bright, back);
++        }
+     }
+ 
+     /// Where nothing is painted, the frame before shines through a little.
+@@ -381,6 +408,21 @@ test "u goes to the frame where something changes" {
+     try expectTyped(" .> ,uuv ", "....\n.r..\n....\n");
+ }
+ 
++test "q asks first, if something isn't saved" {
++    const gpa = std.testing.allocator;
++    const film: Film = try .init(gpa, 4, 3, 2);
++    defer film.deinit(gpa);
++    for ([_]struct { []const u8, bool }{
++        .{ "q", true }, .{ ">>q", true }, .{ " q", false }, .{ " qq", true }, .{ " q>q", false }, .{ "tq", false },
++    }) |case| {
++        @memset(film.sheet.marks, sprite_.clear);
++        var editor: Editor = try .init(gpa, film, two);
++        defer editor.deinit(gpa);
++        for (case[0]) |c| try editor.press(gpa, keyOf(c));
++        try std.testing.expectEqual(case[1], editor.done);
++    }
++}
++
+ test "a key that moves the cursor changes only a few cells" {
+     const gpa = std.testing.allocator;
+     const film: Film = try .init(gpa, 16, 16, 2);
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,25 +1,24 @@
+-//! gfx: the mathematics of drawing and motion. Step 36: frames.
+-//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters, and `bird` starts
+-//! it with a bird that flaps its wings. `zig build run` shows its frames, and `zig build run -- move` lets it fly, until
+-//! you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 37: save and use, the last step of Pixel art.
++//! `zig build run -- draw my.art` opens a drawing, or starts one, in a window of at least 80 x 24 characters.
++//! `zig build run -- play my.art` rides through a small game with it, and without a file you get the rider that comes
++//! with it. `zig build run -- export my.art` makes a picture file, eight times as large. `zig build run -- move` rides by
++//! itself, until you press Ctrl+C, and `zig build run` shows what's in the rider's file.
+ 
+ const std = @import("std");
++const Art = @import("art.zig").Art;
+ const Color = @import("color.zig").Color;
+ const editor_ = @import("editor.zig");
+ const Editor = editor_.Editor;
+-const bird = @import("bird.zig");
+-const film_ = @import("film.zig");
+-const Film = film_.Film;
+ const half = @import("half.zig");
+ const keys_ = @import("keys.zig");
+ const Picture = @import("picture.zig").Picture;
+-const rider = @import("rider.zig");
++const ride_ = @import("ride.zig");
++const Ride = ride_.Ride;
+ const screen_ = @import("screen.zig");
+ const Screen = screen_.Screen;
+-const sprite_ = @import("sprite.zig");
+-const Sprite = sprite_.Sprite;
+ 
+ const sky: Color = .{ .r = 150, .g = 195, .b = 240 };
++const white: Color = .{ .r = 255, .g = 255, .b = 255 };
+ const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -28,37 +27,84 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const what = if (args.len == 2) args[1] else "";
+-    // Eight frames, and with `bird` the first three are drawn already.
+-    const film: Film = if (std.mem.eql(u8, what, "draw")) try .init(init.gpa, 16, 16, 8) else try bird.film(init.gpa, 8);
+-    defer film.deinit(init.gpa);
++    const Mode = enum { show, draw, play, @"export", move };
++    const mode = if (args.len < 2) Mode.show else std.meta.stringToEnum(Mode, args[1]) orelse
++        return out.writeAll("draw, play, export or move, and then a file\n");
++    const path: ?[]const u8 = if (args.len > 2) args[2] else null;
++
++    const rider = try Art.parse(init.arena.allocator(), @embedFile("rider.art"));
++    const art = if (path) |file| open(init, file) catch |e| switch (e) {
++        // For `draw`, a file that isn't there is a new drawing.
++        error.FileNotFound => if (mode == .draw) try blank(init.arena.allocator(), rider) else {
++            return out.print("there is no {s}\n", .{file});
++        },
++        else => return out.print("{s} is no pixel art: {t}\n", .{ file, e }),
++    } else rider;
++
+     const screen: Screen = try .init(init.gpa, 80, 24, black);
+     defer screen.deinit(init.gpa);
+-    if (std.mem.eql(u8, what, "move")) return move(init, out, film, screen);
+-    if (std.mem.eql(u8, what, "draw") or std.mem.eql(u8, what, "bird")) return edit(init, out, film, screen);
++    switch (mode) {
++        .show => try show(init, out, art),
++        .draw => try edit(init, out, art, path orelse "my.art", screen),
++        .play => try play(init, out, art, screen),
++        .@"export" => try exported(init, out, art, path orelse "rider.art"),
++        .move => try move(init, out, art, screen),
++    }
++}
+ 
+-    const picture: Picture = try .init(init.gpa, 3 * 16 + 4, 16, sky);
+-    defer picture.deinit(init.gpa);
+-    for (0..film.count()) |i| film.frame(i).stamp(bird.palette, picture, .{ .x = 18 * @as(i32, @intCast(i)), .y = 0 });
+-    try half.show(picture, out);
+-
+-    try out.writeAll("\nmilliseconds    ");
+-    for (0..9) |i| try out.print("{d:>5}", .{i * 100});
+-    for ([_]film_.Loop{ .round, .back_and_forth }) |loop| {
+-        try out.print("\n{s:<16}", .{@tagName(loop)});
+-        for (0..9) |i| try out.print("{d:>5}", .{film_.frameAt(loop, film.count(), 100, i * 100) + 1});
++fn open(init: std.process.Init, path: []const u8) !Art {
++    return .load(init.arena.allocator(), init.io, .cwd(), path);
++}
++
++/// Eight empty frames, with the rider's colours.
++fn blank(arena: std.mem.Allocator, rider: Art) !Art {
++    return .{ .film = try .init(arena, 18, 16, Art.max_frames), .palette = rider.palette };
++}
++
++fn show(init: std.process.Init, out: *std.Io.Writer, art: Art) !void {
++    var text: std.Io.Writer.Allocating = .init(init.gpa);
++    defer text.deinit();
++    try art.write(&text.writer);
++    var lines = std.mem.splitScalar(u8, text.written(), '\n');
++    for (0..16) |_| try out.print("{s}\n", .{lines.next().?});
++    try out.print("...\n\nthe file: {d} bytes\n\n", .{text.written().len});
++    for ([_]u31{ 1, 2 }) |times| {
++        const picture = try art.picture(init.gpa, times, sky);
++        defer picture.deinit(init.gpa);
++        try half.show(picture, out);
++        try out.print("{d} x {d}\n\n", .{ picture.width, picture.height });
+     }
+-    try out.writeAll("\n");
+ }
++
++/// Eight times as large, beside the drawing.
++fn exported(init: std.process.Init, out: *std.Io.Writer, art: Art, path: []const u8) !void {
++    const picture = try art.picture(init.gpa, 8, .{ .r = 255, .g = 255, .b = 255 });
++    defer picture.deinit(init.gpa);
++    const name = try std.fmt.allocPrint(init.arena.allocator(), "{s}.ppm", .{std.fs.path.stem(path)});
++    const file = try std.Io.Dir.cwd().createFile(init.io, name, .{});
++    defer file.close(init.io);
++    var buffer: [4096]u8 = undefined;
++    var writer = file.writer(init.io, &buffer);
++    try picture.save(&writer.interface);
++    try writer.interface.flush();
++    try out.print("{s}: {d} x {d}\n", .{ name, picture.width, picture.height });
++}
+ 
+-/// The editor, until you press q.
+-fn edit(init: std.process.Init, out: *std.Io.Writer, film: Film, screen: Screen) !void {
+-    var editor: Editor = try .init(init.gpa, film, bird.palette);
++/// The editor, until you press q. `s` saves.
++fn edit(init: std.process.Init, out: *std.Io.Writer, art: Art, path: []const u8, screen: Screen) !void {
++    var editor: Editor = try .init(init.gpa, art.film, art.palette);
+     defer editor.deinit(init.gpa);
++    editor.each = art.each;
++    editor.loop = art.loop;
++
+     const stdin: std.Io.File = .stdin();
+     const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("draw needs a terminal\n");
+     defer raw.leave(stdin);
+@@ -69,10 +115,15 @@ fn edit(init: std.process.Init, out: *std.Io.Writer, film: Film, screen: Screen)
+     const start: std.Io.Timestamp = .now(init.io, .awake);
+     while (!editor.done) {
+         var buffer: [16]keys_.Key = undefined;
+-        const pressed = try keys_.readKeys(stdin, &decoder, &buffer);
+-        for (pressed) |key| try editor.press(init.gpa, key);
+-        // Nothing after an Escape: it was the key itself, and not the start of an arrow.
+-        if (pressed.len == 0) for (decoder.flush(&buffer)) |key| try editor.press(init.gpa, key);
++        for (try keysNow(stdin, &decoder, &buffer)) |key| try editor.press(init.gpa, key);
++        if (editor.save) {
++            editor.save = false;
++            const now: Art = .{ .film = art.film, .palette = art.palette, .each = editor.each, .loop = editor.loop };
++            if (now.save(init.gpa, init.io, .cwd(), path)) |_| {
++                editor.unsaved = false;
++                editor.message = "Saved.";
++            } else |_| editor.message = "It can't be saved there.";
++        }
+         editor.now = @intCast(start.durationTo(.now(init.io, .awake)).toMilliseconds());
+         editor.draw(screen);
+         _ = try screen.flush(out);
+@@ -80,36 +131,96 @@ fn edit(init: std.process.Init, out: *std.Io.Writer, film: Film, screen: Screen)
+         try init.io.sleep(.fromMilliseconds(15), .awake);
+     }
+ }
++
++fn keysNow(stdin: std.Io.File, decoder: *keys_.KeyDecoder, buffer: []keys_.Key) ![]const keys_.Key {
++    const pressed = try keys_.readKeys(stdin, decoder, buffer);
++    // Nothing after an Escape: it was the key itself, and not the start of an arrow.
++    return if (pressed.len == 0) decoder.flush(buffer) else pressed;
++}
+ 
++/// The game, until you press q.
++fn play(init: std.process.Init, out: *std.Io.Writer, art: Art, screen: Screen) !void {
++    const stdin: std.Io.File = .stdin();
++    const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("play needs a terminal\n");
++    defer raw.leave(stdin);
++    try out.writeAll(screen_.enter);
++    defer out.writeAll(screen_.leave) catch {};
++    const picture: Picture = try .init(init.gpa, Ride.width, Ride.height, sky);
++    defer picture.deinit(init.gpa);
++
++    var decoder: keys_.KeyDecoder = .{};
++    var ride: Ride = .{};
++    var best: f32 = 0;
++    const start: std.Io.Timestamp = .now(init.io, .awake);
++    var steps: u64 = 0;
++    while (true) {
++        var buffer: [16]keys_.Key = undefined;
++        for (try keysNow(stdin, &decoder, &buffer)) |key| switch (key) {
++            .char => |c| switch (c) {
++                ' ' => if (ride.crashed) {
++                    ride = .{};
++                } else ride.jump(),
++                'q', 3 => return, // 3 is Ctrl+C
++                else => {},
++            },
++            else => {},
++        };
++        // As many steps as the clock says, however long the drawing takes.
++        const due = stepsSince(init.io, start);
++        while (steps < due) : (steps += 1) ride.update(art);
++        best = @max(best, ride.way);
++        try frame(init, out, art, ride, picture, screen, best);
++    }
++}
++
++fn stepsSince(io: std.Io, start: std.Io.Timestamp) u64 {
++    const passed: u64 = @intCast(start.durationTo(.now(io, .awake)).toMilliseconds());
++    return passed * Ride.steps_per_second / 1000;
++}
++
++fn frame(init: std.process.Init, out: *std.Io.Writer, art: Art, ride: Ride, picture: Picture, screen: Screen, best: f32) !void {
++    ride.draw(art, picture);
++    screen.clear(black);
++    screen.picture(0, 0, picture);
++    var buffer: [80]u8 = undefined;
++    // The bike is about 18 pixels long, and a real one not quite two metres.
++    const text = try std.fmt.bufPrint(&buffer, "{d:.0} m   best {d:.0} m   {s}", .{
++        ride.way / 10, best / 10, if (ride.crashed) "ouch! space: again   q: quit" else "space: jump   q: quit",
++    });
++    screen.write(2, 23, text, white, black);
++    _ = try screen.flush(out);
++    try out.flush();
++    try init.io.sleep(.fromMilliseconds(15), .awake);
++}
++
+-/// The bird flies across, over and over, until you press Ctrl+C.
+-fn move(init: std.process.Init, out: *std.Io.Writer, film: Film, screen: Screen) !void {
+-    const picture: Picture = try .init(init.gpa, 80, 40, sky);
++/// The same game, and it jumps by itself.
++fn move(init: std.process.Init, out: *std.Io.Writer, art: Art, screen: Screen) !void {
++    const picture: Picture = try .init(init.gpa, Ride.width, Ride.height, sky);
+     defer picture.deinit(init.gpa);
+     try out.writeAll("\x1b[2J");
++    var ride: Ride = .{};
+     const start: std.Io.Timestamp = .now(init.io, .awake);
++    var steps: u64 = 0;
+     while (true) {
+-        const now: u64 = @intCast(start.durationTo(.now(init.io, .awake)).toMilliseconds());
+-        @memset(picture.colors, sky);
+-        // Two clocks: one for the wings, and one for the way.
+-        const frame = film_.frameAt(.back_and_forth, film.count(), 90, now);
+-        const along: i32 = @intCast(now / 40 % (80 + 16));
+-        film.frame(frame).stamp(bird.palette, picture, .{ .x = along - 16, .y = 12 });
+-
+-        screen.clear(black);
+-        screen.picture(0, 0, picture);
+-        _ = try screen.flush(out);
+-        try out.flush();
+-        try init.io.sleep(.fromMilliseconds(20), .awake);
++        const due = stepsSince(init.io, start);
++        while (steps < due) : (steps += 1) {
++            ride.jumpByItself(art);
++            ride.update(art);
++        }
++        try frame(init, out, art, ride, picture, screen, ride.way);
+     }
+ }
+ 
+ test {
+     _ = @import("angle.zig");
++    _ = @import("art.zig");
+     _ = @import("ball.zig");
+-    _ = bird;
++    _ = @import("bird.zig");
+     _ = @import("blend.zig");
+     _ = @import("bounce.zig");
+     _ = @import("camera.zig");
+@@ -124,7 +235,7 @@ test {
+     _ = @import("geometry.zig");
+     _ = editor_;
+     _ = @import("fill.zig");
+-    _ = film_;
++    _ = @import("film.zig");
+     _ = half;
+     _ = @import("hills.zig");
+     _ = @import("history.zig");
+@@ -142,13 +253,14 @@ test {
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+     _ = @import("quaternion.zig");
++    _ = ride_;
+     _ = @import("rider.zig");
+     _ = @import("road.zig");
+     _ = @import("road3d.zig");
+     _ = screen_;
+     _ = @import("shapes.zig");
+     _ = @import("spring.zig");
+-    _ = sprite_;
++    _ = @import("sprite.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/ride.zig src/ride.zig
+new file mode 100644
+--- /dev/null
++++ src/ride.zig
+@@ -0,0 +1,197 @@
++//! A small game: a rider, a road, and stones to jump over. All lengths are in pixels.
++
++const std = @import("std");
++const Art = @import("art.zig").Art;
++const Color = @import("color.zig").Color;
++const film_ = @import("film.zig");
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++const Sprite = @import("sprite.zig").Sprite;
++const sprite_ = @import("sprite.zig");
++
++/// Whether two sprites share a pixel that's painted in both.
++pub fn touch(a: Sprite, at_a: Pixel, b: Sprite, at_b: Pixel) bool {
++    for (a.marks, 0..) |mark, i| {
++        if (mark == sprite_.clear) continue;
++        const x: i32 = @intCast(i % a.width);
++        const y: i32 = @intCast(i / a.width);
++        const other = b.at(.{ .x = at_a.x + x - at_b.x, .y = at_a.y + y - at_b.y }) orelse continue;
++        if (other.* != sprite_.clear) return true;
++    }
++    return false;
++}
++
++pub const Ride = struct {
++    /// How far it has gone, how high it is, and how fast it goes up.
++    way: f32 = 0,
++    up: f32 = 0,
++    rise: f32 = 0,
++    crashed: bool = false,
++
++    /// The game goes on in small steps, equally many on every computer.
++    pub const steps_per_second = 60;
++    const step = 1.0 / @as(f32, steps_per_second);
++    const pull = 178;
++    const jump_speed = 80;
++
++    pub fn jump(ride: *Ride) void {
++        if (ride.up == 0) ride.rise = jump_speed;
++    }
++
++    fn speed(ride: Ride) f32 {
++        return @min(45 + ride.way / 100, 90);
++    }
++
++    /// One step on. Nothing moves after a crash.
++    pub fn update(ride: *Ride, art: Art) void {
++        if (ride.crashed) return;
++        ride.way += ride.speed() * step;
++        ride.up += ride.rise * step;
++        ride.rise -= pull * step;
++        if (ride.up <= 0) {
++            ride.up = 0;
++            ride.rise = 0;
++        }
++        const rider = ride.frame(art);
++        var stones = ride.stonesAhead();
++        while (stones.next()) |x| {
++            if (touch(rider, ride.place(rider), stone, .{ .x = x, .y = ground - stone.height })) ride.crashed = true;
++        }
++    }
++
++    /// The pedals turn with the way and not with the clock: six pixels for each frame.
++    fn frame(ride: Ride, art: Art) Sprite {
++        return art.film.frame(film_.frameAt(art.loop, art.film.count(), 6, @intFromFloat(ride.way)));
++    }
++
++    fn place(ride: Ride, rider: Sprite) Pixel {
++        return .{ .x = 10, .y = ground - rider.height - @as(i32, @intFromFloat(@round(ride.up))) };
++    }
++
++    /// Jumps so that it's highest above the middle of a stone.
++    pub fn jumpByItself(ride: *Ride, art: Art) void {
++        const middle = 10 + @as(f32, @floatFromInt(art.film.sheet.width)) / 2;
++        var stones = ride.stonesAhead();
++        while (stones.next()) |x| {
++            const far = @as(f32, @floatFromInt(x)) + 4 - middle;
++            if (far > 0 and far <= ride.speed() * jump_speed / pull) ride.jump();
++        }
++    }
++
++    /// The stones that you can see, as columns on the screen.
++    const Stones = struct {
++        way: i32,
++        i: u32,
++
++        fn next(stones: *Stones) ?i32 {
++            while (true) : (stones.i += 1) {
++                const x = stoneAt(stones.i) - stones.way;
++                if (x >= width) return null;
++                if (x + stone.width <= 0) continue;
++                stones.i += 1;
++                return x;
++            }
++        }
++    };
++
++    fn stonesAhead(ride: Ride) Stones {
++        const way: i32 = @intFromFloat(ride.way);
++        return .{ .way = way, .i = @intCast(@divFloor(@max(way - 200, 0), gap)) };
++    }
++
++    /// Where stone `i` lies. It looks like chance, but it's the same each time.
++    fn stoneAt(i: u32) i32 {
++        var random: std.Random.DefaultPrng = .init(i);
++        return 100 + @as(i32, @intCast(i)) * gap + random.random().uintLessThan(u8, 35);
++    }
++
++    const gap = 95;
++
++    pub const width = 80;
++    pub const height = 44;
++    const ground = 38;
++
++    pub fn draw(ride: Ride, art: Art, picture: Picture) void {
++        for (picture.colors, 0..) |*color, i| {
++            const x: f32 = @floatFromInt(i % width);
++            const y: f32 = @floatFromInt(i / width);
++            // The hills are far away, so they go by more slowly.
++            const hill = 22 - 5 * @sin((x + ride.way / 4) / 11) - 2 * @sin((x + ride.way / 4) / 4.3);
++            color.* = if (y >= ground) road else if (y >= hill) meadow else sky;
++        }
++        // Marks on the road, 16 apart.
++        for (0..width) |x| {
++            const along = x + @as(usize, @intFromFloat(ride.way));
++            if (along % 16 < 6) picture.set(.{ .x = @intCast(x), .y = ground + 3 }, line);
++        }
++        var stones = ride.stonesAhead();
++        while (stones.next()) |x| stone.stamp(stone_colors, picture, .{ .x = x, .y = ground - stone.height });
++        const rider = ride.frame(art);
++        rider.stamp(art.palette, picture, ride.place(rider));
++    }
++};
++
++const sky: Color = .{ .r = 150, .g = 195, .b = 240 };
++const meadow: Color = .{ .r = 120, .g = 175, .b = 95 };
++const road: Color = .{ .r = 90, .g = 95, .b = 105 };
++const line: Color = .{ .r = 200, .g = 205, .b = 210 };
++
++var stone_marks = "..aaaa..".* ++ ".aabbbb.".* ++ "aabbbbbb".* ++ "abbbbbbb".* ++ "bbbbbbbb".*;
++const stone: Sprite = .{ .width = 8, .height = 5, .marks = &stone_marks };
++const stone_colors: sprite_.Palette = .{
++    .marks = "ab",
++    .colors = &.{ .{ .r = 150, .g = 150, .b = 155 }, .{ .r = 62, .g = 60, .b = 70 } },
++};
++
++fn testRider(arena: std.mem.Allocator) !Art {
++    return .parse(arena, @embedFile("rider.art"));
++}
++
++test "sprites touch only where both are painted" {
++    var a = "r..r".*;
++    const corners: Sprite = .{ .width = 2, .height = 2, .marks = &a };
++    // The boxes overlap, but the painted corners don't.
++    try std.testing.expect(!touch(corners, .{ .x = 0, .y = 0 }, corners, .{ .x = 1, .y = 0 }));
++    try std.testing.expect(touch(corners, .{ .x = 0, .y = 0 }, corners, .{ .x = 1, .y = 1 }));
++    try std.testing.expect(!touch(corners, .{ .x = 0, .y = 0 }, corners, .{ .x = 9, .y = 0 }));
++}
++
++test "without a jump, the first stone ends it" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const art = try testRider(arena.allocator());
++    var ride: Ride = .{};
++    for (0..60 * 5) |_| ride.update(art);
++    try std.testing.expect(ride.crashed);
++    try std.testing.expect(ride.way > 60 and ride.way < 140);
++}
++
++test "with a jump at the right moment, it goes on for two minutes" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const art = try testRider(arena.allocator());
++    var ride: Ride = .{};
++    for (0..60 * 120) |_| {
++        ride.jumpByItself(art);
++        ride.update(art);
++        try std.testing.expect(ride.up >= 0);
++    }
++    try std.testing.expect(!ride.crashed);
++}
++
++test "nobody jumps in the air" {
++    var ride: Ride = .{ .up = 5, .rise = -10 };
++    ride.jump();
++    try std.testing.expectEqual(-10, ride.rise);
++}
+diff --git src/rider.art src/rider.art
+new file mode 100644
+--- /dev/null
++++ src/rider.art
+@@ -0,0 +1,45 @@
++pixel art 1
++size 18 16
++each 150
++loop round
++color k #23262f
++color o #f8682f
++color r #d23c32
++color s #e8b48c
++color b #2f6fe0
++color w #f5f3ea
++color g #8c93a3
++rows
++........ooo.......
++.......ooooo......
++.......osss.......
++.....bbb.s........
++....bbbbbb........
++....bwwbbssss.....
++....bbbb....s.....
++....kkk.....kk....
++....kkkrrrrrr.....
++..kkkskr...rkkkk..
++.k...rss..rrk...k.
++k...r..rsr.k.r...k
++k..grrrrrs.k..g..k
++k..g...kkk.k..g..k
++.k...k......k...k.
++..kkk........kkk..
++
++........ooo.......
++.......ooooo......
++.......osss.......
++.....bbb.s........
++....bbbbbb........
++....bwwbbssss.....
++....bbbb....s.....
++....kkk.....kk....
++....kkkrrrrrr.....
++..kkkskr...rkkkk..
++.k...rsss.r.k...k.
++k...r.kkkr.k.r...k
++k.ggrrrrr..k.gg..k
++k..........k.....k
++.k...k......k...k.
++..kkk........kkk..
