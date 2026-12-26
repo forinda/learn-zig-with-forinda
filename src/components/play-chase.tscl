@@ -1,0 +1,77 @@
+{{-- A hunter that can only turn so fast, and the circles where it can't reach you (the Bounce and chase page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  const STEP = 1 / 64
+  let speed = state(4)
+  let agility = state(1.5)
+  let x = state(1)
+  let y = state(3)
+  const radius = () => speed / agility
+  const hunt = () => {
+    let [hx, hy, looks] = [0, 0, 0]
+    const path = ['0,0']
+    for (let i = 1; i <= 12 / STEP; i++) {
+      const wanted = Math.atan2(y - hy, x - hx) - looks
+      const short = wanted - 2 * Math.PI * Math.round(wanted / (2 * Math.PI))
+      const most = agility * STEP
+      looks += Math.max(-most, Math.min(most, short))
+      hx += Math.cos(looks) * speed * STEP
+      hy += Math.sin(looks) * speed * STEP
+      path.push(hx.toFixed(2) + ',' + (-hy).toFixed(2))
+      if (Math.hypot(x - hx, y - hy) < 0.3)
+        return { path: path.join(' '), says: `caught after ${(i * STEP).toFixed(1)} s` }
+    }
+    return { path: path.join(' '), says: 'not caught in 12 s' }
+  }
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-7 -6.5 14 13"
+    role="img"
+    aria-label="A hunter's path from the middle to a target, and the two tightest circles it could go in at the start"
+  >
+    <path class="grid" [d]="grid(-7, -6.5, 14, 13)" />
+    <circle class="ring" cx="0" [cy]="-radius()" [r]="radius()" />
+    <circle class="ring" cx="0" [cy]="radius()" [r]="radius()" />
+    <polyline class="path" [points]="hunt().path" />
+    <path class="goal" [d]="'M' + (x - 0.25) + ' ' + (-y - 0.25) + 'l0.5 0.5m0 -0.5l-0.5 0.5'" />
+    <circle class="rider" r="0.18" cx="0" cy="0" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Speed
+      <input type="range" min="2" max="8" step="0.5" [value]="speed" (input)="speed = Number($event.target.value)" />
+      <output>{{ speed }}</output></label
+    >
+    <label
+      >Turns a second
+      <input
+        type="range"
+        min="1"
+        max="8"
+        step="0.25"
+        [value]="agility"
+        (input)="agility = Number($event.target.value)"
+      />
+      <output>{{ agility }}</output></label
+    >
+    <label
+      >Target: x
+      <input type="range" min="-6" max="6" step="0.5" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x }}</output></label
+    >
+    <label
+      >Target: y
+      <input type="range" min="-6" max="6" step="0.5" [value]="y" (input)="y = Number($event.target.value)" />
+      <output>{{ y }}</output></label
+    >
+  </div>
+  <p class="play-numbers">tightest circle: {{ radius().toFixed(2) }}, {{ hunt().says }}</p>
+  <figcaption>
+    The hunter starts at the dot, looking to the right, and wants to get to the cross. The turning is in radians. Put
+    the cross into one of the pale circles, and then outside.
+  </figcaption>
+</figure>
