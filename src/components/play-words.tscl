@@ -1,0 +1,97 @@
+{{-- 24 words with 8 numbers each, seen from the side where they differ most (the Eigenvectors page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { directions, words } from '~/words.ts'
+  const rows = words.map(([, numbers]) => numbers)
+  const middle = rows[0]!.map((_, i) => rows.reduce((sum, row) => sum + row[i]!, 0) / rows.length)
+  const [first, second] = directions(rows)
+  const along = (row: number[], v: number[]) => row.reduce((sum, n, i) => sum + (n - middle[i]!) * v[i]!, 0)
+  const from = rows.map((row) => [row[0]! - middle[0]!, middle[1]! - row[1]!] as const)
+  const to = rows.map((row) => [along(row, first), -along(row, second)] as const)
+  // The names of the nouns and of recover go to the left of their points, all others to the right.
+  const left = (i: number) => (i >= 8 && i < 16) || i === 19
+  // Names that would lie over each other move down.
+  const labels = (points: (readonly [number, number])[]) => {
+    const out: number[] = []
+    const order = points.map((_, i) => i).sort((a, b) => points[a]![1] - points[b]![1])
+    for (const [n, i] of order.entries()) {
+      let y = points[i]![1]
+      for (const j of order.slice(0, n)) {
+        if (left(i) === left(j) && Math.abs(points[i]![0] - points[j]![0]) < 0.4) y = Math.max(y, out[j]! + 0.14)
+      }
+      out[i] = y
+    }
+    return out
+  }
+  const [fromLabels, toLabels] = [labels(from), labels(to)]
+  let part = state(1)
+  let time = Math.PI
+  const mix = (a: number, b: number) => a + (b - a) * part
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // A moment's rest at both ends.
+    time += 0.03
+    part = Math.round(100 * Math.min(1, Math.max(0, 0.5 - 0.8 * Math.cos(time)))) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      part = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-1.6 -1.3 3.4 2.9"
+    role="img"
+    aria-label="24 words as points. In the end, words of the same kind lie together"
+  >
+    <path class="grid" [d]="grid(-1.6, -1.3, 3.4, 2.9, 0.5)" />
+    @for (word of words; track word[0]; let i = $index) {
+      <circle class="rider" r="0.025" [cx]="mix(from[i][0], to[i][0])" [cy]="mix(from[i][1], to[i][1])" />
+      <text
+        font-size="0.13"
+        fill="currentColor"
+        [text-anchor]="left(i) ? 'end' : 'start'"
+        [x]="mix(from[i][0], to[i][0]) + (left(i) ? -0.06 : 0.06)"
+        [y]="mix(fromLabels[i], toLabels[i]) + 0.04"
+      >
+        {{ word[0] }}
+      </text>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >View
+      <input type="range" min="0" max="1" step="0.01" [value]="part" (input)="part = Number($event.target.value)" />
+      <output>{{ Math.round(100 * part) + '%' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ part === 0 ? 'the first two of the 8 numbers' : part === 1 ? 'the two strongest directions' : 'on the way' }}
+  </p>
+  <figcaption>
+    A square is 0.5 wide and 0.5 high. Which words lie together at 100%? The network learned to name the kind of each
+    word. Nobody told it which numbers to use for that.
+  </figcaption>
+</figure>

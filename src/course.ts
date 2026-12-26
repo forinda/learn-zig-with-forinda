@@ -376,6 +376,7 @@ export const ai: Project[] = [
       'I can say what a matrix does to a space, join several into one, and tell when something gets lost',
       'I can work out a gradient, say which way it points, and walk downhill along it',
       'I can tell from how a curve bends how large a step downhill may be',
+      'I can find the directions in which data differs most, and look at many dimensions in a flat picture',
     ],
   },
 ]
