@@ -3,7 +3,7 @@ title: "The game loop"
 description: "Check your understanding of the game loop, fixed timesteps, the accumulator and its cap."
 group: "A terminal game"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 37-game-loop

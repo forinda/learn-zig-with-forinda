@@ -3,7 +3,7 @@ title: "Backpropagation"
 description: "Check your understanding of the chain rule through layers, slopes for weights and inputs, random starts, and checking gradients."
 group: "A neural network"
 order: 6
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 35
 step: 06-backpropagation

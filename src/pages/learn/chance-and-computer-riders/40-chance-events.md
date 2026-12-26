@@ -3,7 +3,7 @@ title: "Chance events"
 description: "Check your understanding of a chance per step, rates per race, measuring them, and the race's own random source."
 group: "Chance and computer riders"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 40-chance-events

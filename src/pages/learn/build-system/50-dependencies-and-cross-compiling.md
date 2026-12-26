@@ -3,7 +3,7 @@ title: "Dependencies and cross-compiling"
 description: "Check your understanding of packages, build.zig.zon, hashes and fingerprints, targets, and a release step."
 group: "The build system"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 50-deps-and-release

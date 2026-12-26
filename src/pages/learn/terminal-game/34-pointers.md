@@ -3,7 +3,7 @@ title: "Pointers"
 description: "Check your understanding of the kinds of pointer, const, slices as pointers, and [*]T."
 group: "A terminal game"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 34-pointers

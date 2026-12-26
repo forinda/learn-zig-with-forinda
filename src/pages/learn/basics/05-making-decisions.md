@@ -3,7 +3,7 @@ title: "Making decisions"
 description: "true and false, comparisons, and if, else if and else: climbs are slow, descents fast."
 group: "Basics"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 05-decisions

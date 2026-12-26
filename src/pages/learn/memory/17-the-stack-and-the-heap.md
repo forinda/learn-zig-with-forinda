@@ -3,7 +3,7 @@ title: "The stack and the heap"
 description: "Check your understanding of the stack, allocators, ownership and the leak report."
 group: "Memory"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 17-allocators

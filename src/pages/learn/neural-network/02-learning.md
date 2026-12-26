@@ -3,7 +3,7 @@ title: "Learning"
 description: "Check your understanding of the loss, derivatives, the chain rule, gradient descent, and what the rate does."
 group: "A neural network"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 02-learning

@@ -3,7 +3,7 @@ title: "Tagged unions"
 description: "Check your understanding of union(enum), switch with captures and returning a slice of a buffer."
 group: "Structure"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 13-tagged-unions

@@ -3,7 +3,7 @@ title: "Programs"
 description: "Check your understanding of freestanding Zig, linker scripts, naked entry points, ELF loading and memory-mapped devices."
 group: "An emulator and a kernel"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 02-programs

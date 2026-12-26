@@ -3,7 +3,7 @@ title: "Persistence"
 description: "Check your understanding of AOF and RDB, writing through to kv, encoding expiry, loading on startup, and appendfsync."
 group: "A Redis-compatible server"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 04-persistence

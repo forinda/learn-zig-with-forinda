@@ -3,7 +3,7 @@ title: "Prefix sums and sliding windows"
 description: "Check your understanding of prefix sums, the off-by-one, fixed windows and two pointers."
 group: "Data structures and algorithms"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 26-prefix-sums

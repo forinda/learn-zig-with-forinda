@@ -3,7 +3,7 @@ title: "Checking and running"
 description: "Check your understanding of type checking before running, names set on every path, and tree-walking evaluation."
 group: "An interpreter"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 03-evaluator

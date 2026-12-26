@@ -3,7 +3,7 @@ title: "Text on the road"
 description: "Text is bytes: characters, buffers and @memset, and the race drawn as a line of text."
 group: "Basics"
 order: 6
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 09-text-road

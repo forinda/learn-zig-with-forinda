@@ -3,7 +3,7 @@ title: "Structs"
 description: "Check your understanding of structs: fields, defaults, literals, methods and self."
 group: "Structure"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 10-structs

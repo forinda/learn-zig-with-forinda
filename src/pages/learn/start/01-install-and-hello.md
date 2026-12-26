@@ -3,7 +3,7 @@ title: "Install Zig and say hello"
 description: "Check your Zig install, make your first project, and print the game's name."
 group: "Start"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 01-hello

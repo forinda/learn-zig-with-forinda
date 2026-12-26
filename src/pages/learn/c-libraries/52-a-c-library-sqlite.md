@@ -3,7 +3,7 @@ title: "A C library: SQLite"
 description: "Check your understanding of building SQLite from source, SQL, and SQLite's prepare/bind/step/finalize API."
 group: "C libraries"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 52-sqlite

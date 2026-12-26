@@ -3,7 +3,7 @@ title: "A race type"
 description: "Check your understanding of structs of structs, init, *const self and testing well."
 group: "Structure"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 11-race

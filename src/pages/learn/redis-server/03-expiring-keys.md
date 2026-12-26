@@ -3,7 +3,7 @@ title: "Expiring keys"
 description: "Check your understanding of storing expiry as a moment, lazy and active expiry, and testable time."
 group: "A Redis-compatible server"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 03-expiry

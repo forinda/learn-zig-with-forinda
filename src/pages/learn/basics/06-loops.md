@@ -3,7 +3,7 @@ title: "Loops"
 description: "while and for: run the race second by second until the line, with a marker every kilometre."
 group: "Basics"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 06-loops

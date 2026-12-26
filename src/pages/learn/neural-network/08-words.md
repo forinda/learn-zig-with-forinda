@@ -3,7 +3,7 @@ title: "Words to learn from"
 description: "Check your understanding of parts of speech, a vocabulary, held-out data, conditional probability, and baselines."
 group: "A neural network"
 order: 8
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 08-corpus

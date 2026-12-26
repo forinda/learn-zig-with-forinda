@@ -3,7 +3,7 @@ title: "RESP"
 description: "Check your understanding of RESP's commands and replies, inline commands, and parsing lengths from strangers."
 group: "A Redis-compatible server"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 01-resp

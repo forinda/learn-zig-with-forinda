@@ -1,4 +1,3 @@
-@import docsLayout from '~/layouts/docs.tscl'
 @import learnProgress from '@clarusjs/theme-docs/learn-progress.tscl'
 @import { theme } from '~/nav.ts'
 {{-- Your progress through the course (the lessons' "leave" goes here): kept in this browser, never sent anywhere. --}}

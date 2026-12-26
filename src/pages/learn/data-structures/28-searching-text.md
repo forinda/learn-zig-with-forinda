@@ -3,7 +3,7 @@ title: "Searching text"
 description: "Check your understanding of text search, std.mem's searches, Horspool's skip table and word wrap."
 group: "Data structures and algorithms"
 order: 7
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 28-text-search

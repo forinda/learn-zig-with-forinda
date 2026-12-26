@@ -58,7 +58,7 @@ const mathsPage = (d: Data, issues: Issue[]) => {
 /** A lesson: checks understanding, in the lesson layout, one `##` step at a time, paired with a code step. */
 const lesson = (d: Data, issues: Issue[]) => {
   coursePage(d, issues)
-  if (d.layout !== '/src/layouts/lesson.tscl') issues.push({ message: 'Expected /src/layouts/lesson.tscl', path: ['layout'] })
+  if (d.layout !== '/src/layouts/lesson-layout.tscl') issues.push({ message: 'Expected /src/layouts/lesson-layout.tscl', path: ['layout'] })
   if (d.steps !== true) issues.push({ message: 'Expected true', path: ['steps'] })
   if (!Number.isInteger(d.minutes) || (d.minutes as number) <= 0) issues.push({ message: 'Expected a positive whole number', path: ['minutes'] })
   stepName(d, issues)

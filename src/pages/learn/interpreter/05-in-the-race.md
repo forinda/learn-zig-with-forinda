@@ -3,7 +3,7 @@ title: "In the race"
 description: "Check your understanding of embedding a language: a load-once API, converting types by name, and proving scripts match native code."
 group: "An interpreter"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 05-in-the-race

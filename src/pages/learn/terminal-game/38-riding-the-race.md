@@ -3,7 +3,7 @@ title: "Riding the race"
 description: "Check your understanding of effort and energy, state that changes per step, the HUD and keeping a game testable, then build a time trial."
 group: "A terminal game"
 order: 6
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 38-playable

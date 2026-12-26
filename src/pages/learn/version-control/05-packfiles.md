@@ -3,7 +3,7 @@ title: "Packfiles"
 description: "Check your understanding of packs, the .idx fan-out table, deltas and their chains, and packed-refs."
 group: "Version control"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 05-packfiles

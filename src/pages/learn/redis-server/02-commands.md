@@ -3,7 +3,7 @@ title: "Commands"
 description: "Check your understanding of the command table, arity, the shared store's lock, and Redis's numbers as text."
 group: "A Redis-compatible server"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 02-commands

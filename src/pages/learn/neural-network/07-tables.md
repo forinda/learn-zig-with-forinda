@@ -3,7 +3,7 @@ title: "Tables, as in pandas"
 description: "Check your understanding of columns, types from CSV, mean, median and spread, taking rows, and groups."
 group: "A neural network"
 order: 7
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 07-tables

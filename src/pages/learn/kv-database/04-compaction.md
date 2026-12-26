@@ -3,7 +3,7 @@ title: "Compaction"
 description: "Check your understanding of garbage in a log, rewriting live records, atomic renames and crashes during compaction."
 group: "A key-value database"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 04-compaction

@@ -3,7 +3,7 @@ title: "Sine and cosine"
 description: "Check your understanding of sine and cosine as a point on a circle, values worked out by hand, their squares, and points on any circle."
 group: "Angles"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 03-sine-and-cosine

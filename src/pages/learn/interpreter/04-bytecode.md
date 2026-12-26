@@ -3,7 +3,7 @@ title: "Bytecode"
 description: "Check your understanding of stack machines, compiling with patched jumps, short-circuit and/or, and differential testing."
 group: "An interpreter"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 04-bytecode

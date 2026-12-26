@@ -3,7 +3,7 @@ title: "Finding leaks"
 description: "Check your understanding of leak reports, arenas and choosing an allocator, then build a season that leaks nothing."
 group: "Memory"
 order: 6
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 21-leaks

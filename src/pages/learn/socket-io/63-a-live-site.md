@@ -3,7 +3,7 @@ title: "A live site"
 description: "Check your understanding of the official client, pushing what the server notices, text in the browser, integrity hashes, and what a production server adds."
 group: "Socket.IO and a web server"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 63-live-site

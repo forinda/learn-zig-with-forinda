@@ -3,7 +3,7 @@ title: "Build, run and test"
 description: "What build.zig describes, the run and test steps, and your first test."
 group: "Start"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 02-first-test

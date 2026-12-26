@@ -3,7 +3,7 @@ title: "Data-oriented design"
 description: "Check your understanding of cache lines, storing by rider or by field, when the layout matters, and vectors."
 group: "Shipping"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 66-data-oriented

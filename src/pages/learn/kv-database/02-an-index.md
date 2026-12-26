@@ -3,7 +3,7 @@ title: "An index"
 description: "Check your understanding of a hash index over a log, what it costs, and what a get does with it."
 group: "A key-value database"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 02-index

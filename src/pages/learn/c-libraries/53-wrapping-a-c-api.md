@@ -3,7 +3,7 @@ title: "Wrapping a C API"
 description: "Check your understanding of result codes as errors, lifetimes across the boundary, defer for C resources and bound parameters."
 group: "C libraries"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 53-wrapping-c

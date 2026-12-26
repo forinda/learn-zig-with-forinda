@@ -3,7 +3,7 @@ title: "A tagger"
 description: "Check your understanding of word vectors, windows, training word by word, learning curves, and similarity."
 group: "A neural network"
 order: 9
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 30
 step: 09-tagger

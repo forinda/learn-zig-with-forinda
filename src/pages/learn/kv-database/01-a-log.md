@@ -3,7 +3,7 @@ title: "A log"
 description: "Check your understanding of append-only logs, the record format, little-endian numbers, checksums and tombstones."
 group: "A key-value database"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 01-log

@@ -3,7 +3,7 @@ title: "Optionals"
 description: "Check your understanding of ?T, null, if captures, orelse, .? and optional pointers."
 group: "Structure"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 14-optionals

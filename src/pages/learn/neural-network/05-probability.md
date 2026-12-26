@@ -3,7 +3,7 @@ title: "Probability"
 description: "Check your understanding of softmax, exponentials and logarithms, cross-entropy, and what a guess costs."
 group: "A neural network"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 05-probability

@@ -3,7 +3,7 @@ title: "A broken lesson"
 description: "Breaks every lesson rule, so the rules can be seen to work."
 group: "Basics"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 5
 step: 99-missing
