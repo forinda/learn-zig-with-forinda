@@ -25,7 +25,7 @@
   const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
 
   // One timer at most: stopping clears it.
-  let timer
+  let timer: ReturnType<typeof setTimeout> | undefined
   function stop() {
     clearTimeout(timer)
     running = false
