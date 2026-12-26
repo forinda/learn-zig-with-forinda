@@ -101,10 +101,8 @@ Then add two operations of your own, `exp` and `divide`. For $\frac{a}{b}$, the 
 
 And one more thing: draw your graph. Write a function that prints a line for each node, with its operation, its size, and which nodes it came from. How many nodes does the network with three layers have? Does the number change if you give it more examples?
 
+If you'd like more: large networks run out of memory because of all the results that have to be kept. Here's a trick: in a chain of 100 operations, only keep every tenth result. On the way back, when you need one of those in between, calculate the ten again from the last one you kept. How much more work is that, and how much memory does it save? Which distance is best for a chain of $n$? It's called checkpointing, and nearly every large model is trained with it.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Large networks run out of memory because of all the results that have to be kept. Here's a trick: in a chain of 100 operations, only keep every tenth result. On the way back, when you need one of those in between, calculate the ten again from the last one you kept. How much more work is that, and how much memory does it save? Which distance is best for a chain of $n$? It's called checkpointing, and nearly every large model is trained with it.

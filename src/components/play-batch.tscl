@@ -1,0 +1,88 @@
+{{-- The slope from all rows, and what small batches say it is (the Batches and Adam page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const MOST = 120
+  const draw = chance(19)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+  // What 256 rows say, for each of the batches: a batch of 8 takes the first 8 of them.
+  const rows = Array.from({ length: MOST }, () =>
+    Array.from({ length: 256 }, () => [3 + 4 * normal(), 1.5 + 4 * normal()] as const),
+  )
+  let power = state(2)
+  let shown = state(40)
+  const size = () => 2 ** power
+  const batches = () =>
+    rows
+      .slice(0, shown)
+      .map(
+        (row) =>
+          row.slice(0, size()).reduce((sum, [x, y]) => [sum[0]! + x / size(), sum[1]! + y / size()], [0, 0]) as [
+            number,
+            number,
+          ],
+      )
+  const off = () =>
+    Math.sqrt(batches().reduce((sum, [x, y]) => sum + (x - 3) ** 2 + (y - 1.5) ** 2, 0) / Math.max(1, shown) / 2)
+  const wrong = () => batches().filter(([x, y]) => 3 * x + 1.5 * y < 0).length
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (shown >= MOST) {
+      shown = 0
+      power = power >= 8 ? 0 : power + 1
+    } else shown += 2
+    timer = setTimeout(tick, shown >= MOST ? 1200 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = MOST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-9 -7 18 14" role="img" aria-label="Many thin arrows from the middle, spread around one thick arrow">
+    <path class="grid" [d]="grid(-9, -7, 18, 14)" />
+    @for (one of batches(); track $index) {
+      <path class="ring" [d]="'M0 0L' + one[0].toFixed(2) + ' ' + (-one[1]).toFixed(2)" />
+    }
+    <path class="path" d="M0 0L3 -1.5" />
+    <circle class="rider" r="0.2" cx="3" cy="-1.5" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Rows
+      <input type="range" min="0" max="8" step="1" [value]="power" (input)="power = Number($event.target.value)" />
+      <output>{{ size() }}</output></label
+    >
+    <label
+      >Batches
+      <input type="range" min="0" max="120" step="2" [value]="shown" (input)="shown = Number($event.target.value)" />
+      <output>{{ shown }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">off by about {{ off().toFixed(2) }}, and {{ wrong() }} of {{ shown }} point uphill</p>
+  <figcaption>
+    A square is a slope of 1 in each direction. Orange is the slope from all rows, and each thin line is the same slope
+    from a small batch. How many rows do you need until no batch points uphill any more?
+  </figcaption>
+</figure>
