@@ -1,0 +1,68 @@
+{{-- A spring's way to its goal over two seconds (the Springs page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  let stiffness = state(100)
+  let braking = state(4)
+  // The same equal steps as in the Zig program.
+  const STEP = 1 / 128
+  const way = () => {
+    let at = 0
+    let speed = 0
+    const places = [0]
+    for (let i = 0; i < 256; i++) {
+      speed += (stiffness * (1 - at) - braking * speed) * STEP
+      at += speed * STEP
+      places.push(at)
+    }
+    return places
+  }
+  // Two seconds are 10 squares, and the goal is 3 squares up.
+  const line = () =>
+    way()
+      .map((at, i) => ((i / 256) * 10).toFixed(2) + ',' + (-at * 3).toFixed(3))
+      .join(' ')
+  const past = () => Math.max(0, Math.max(...way()) - 1) * 100
+  const settled = () => {
+    const last = way().findLastIndex((at) => Math.abs(at - 1) > 0.01)
+    return last === 256 ? 'not settled after 2 s' : `settled after ${((last + 1) * STEP).toFixed(2)} s`
+  }
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -6.4 11.2 7"
+    role="img"
+    aria-label="A curve with time across: the spring starts at the bottom left and goes to its goal, a blue line"
+  >
+    <path class="grid" [d]="grid(-0.6, -6.4, 11.2, 7)" />
+    <path class="ring" d="M-0.4 0H10.4M0 0.4V-6.2" />
+    <path class="goal" d="M0 -3H10.4" />
+    <polyline class="path" [points]="line()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Stiffness
+      <input
+        type="range"
+        min="25"
+        max="225"
+        step="5"
+        [value]="stiffness"
+        (input)="stiffness = Number($event.target.value)"
+      />
+      <output>{{ stiffness }}</output></label
+    >
+    <label
+      >Braking
+      <input type="range" min="0" max="60" step="1" [value]="braking" (input)="braking = Number($event.target.value)" />
+      <output>{{ braking }}</output></label
+    >
+    <button type="button" (click)="braking = Math.ceil(2 * Math.sqrt(stiffness))">Just right</button>
+  </div>
+  <p class="play-numbers">{{ past().toFixed(0) }} % past the goal, {{ settled() }}</p>
+  <figcaption>
+    A square is 0.2 seconds across, and the blue line is the goal. Take the braking up slowly from 0. Where does it stop
+    going past, and what happens after that?
+  </figcaption>
+</figure>
