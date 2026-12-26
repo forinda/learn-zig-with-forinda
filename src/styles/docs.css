@@ -619,6 +619,13 @@ figure.diagram svg {
   min-width: 0;
   accent-color: var(--accent);
 }
+/* A fixed width: when the number beside a slider gets longer, the slider mustn't get shorter under the pointer. */
+.play-controls output {
+  flex: none;
+  width: 4.5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .play-controls button {
   min-height: 2.5rem;
   padding: 0 0.9rem;
@@ -637,6 +644,12 @@ figure.diagram svg {
   margin: 0.75rem 0 0;
   font-family: var(--mono);
   font-size: 0.875rem;
+}
+/* On a phone the numbers may wrap: room for both lines, so the page below doesn't jump. */
+@media (max-width: 640px) {
+  .play-numbers {
+    min-height: 2lh;
+  }
 }
 .play figcaption {
   margin-top: 0.25rem;
