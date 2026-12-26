@@ -1,0 +1,413 @@
+diff --git src/chart.zig src/chart.zig
+new file mode 100644
+--- /dev/null
++++ src/chart.zig
+@@ -0,0 +1,206 @@
++//! Charts made of characters: thin lines in braille dots, bars in eighths, and an axis with round numbers.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const dots_ = @import("dots.zig");
++const Dots = dots_.Dots;
++const palette = @import("palette.zig");
++const Depth = palette.Depth;
++const Pixel = @import("picture.zig").Pixel;
++
++/// The last so many numbers. A new one takes the place of the oldest.
++pub fn Ring(comptime size: usize) type {
++    return struct {
++        numbers: [size]f32 = undefined,
++        /// How many have come in all.
++        count: usize = 0,
++
++        const Self = @This();
++
++        pub fn push(ring: *Self, number: f32) void {
++            ring.numbers[ring.count % size] = number;
++            ring.count += 1;
++        }
++
++        /// From the oldest to the newest, into `buffer`.
++        pub fn all(ring: Self, buffer: *[size]f32) []f32 {
++            const len = @min(ring.count, size);
++            for (buffer[0..len], ring.count - len..) |*number, i| number.* = ring.numbers[i % size];
++            return buffer[0..len];
++        }
++    };
++}
++
++/// From where to where a chart goes, and where its lines are.
++pub const Axis = struct {
++    low: f32,
++    high: f32,
++    step: f32,
++
++    /// Round numbers around all of these, with about so many steps.
++    pub fn of(numbers: []const f32, steps: f32) Axis {
++        if (numbers.len == 0) return .{ .low = 0, .high = 1, .step = 1 };
++        var low = std.mem.min(f32, numbers);
++        var high = std.mem.max(f32, numbers);
++        // All the same: a line across the middle.
++        if (high - low < 1e-6 * @max(@abs(high), 1)) {
++            low -= 1;
++            high += 1;
++        }
++        const step = round((high - low) / steps);
++        return .{ .low = step * @floor(low / step), .high = step * @ceil(high / step), .step = step };
++    }
++
++    /// The next larger one of 1, 2, 5, 10, 20, 50 and so on, or of 0.5, 0.2, 0.1.
++    fn round(rough: f32) f32 {
++        const ten = std.math.pow(f32, 10, @floor(@log10(rough)));
++        for ([_]f32{ 1, 2, 5 }) |some| if (some * ten >= rough * 0.999) return some * ten;
++        return 10 * ten;
++    }
++
++    /// Where on the axis: 0 at the bottom and 1 at the top.
++    pub fn part(axis: Axis, number: f32) f32 {
++        return (number - axis.low) / (axis.high - axis.low);
++    }
++
++    /// How many digits behind the point the numbers need.
++    fn digits(axis: Axis) usize {
++        return @intFromFloat(@max(-@floor(@log10(axis.step * 1.001)), 0));
++    }
++};
++
++pub const Size = struct { columns: usize, lines: usize };
++
++/// A line through all numbers, with the newest at the right edge. `room` is how many fit across.
++pub fn line(
++    gpa: std.mem.Allocator,
++    out: *std.Io.Writer,
++    depth: Depth,
++    size: Size,
++    axis: Axis,
++    numbers: []const f32,
++    room: usize,
++) !void {
++    const dots: Dots = try .init(gpa, size.columns, size.lines);
++    defer dots.deinit(gpa);
++    const wide: f32 = @floatFromInt(2 * size.columns - 1);
++    const high: f32 = @floatFromInt(4 * size.lines - 1);
++    var before: ?Pixel = null;
++    for (numbers, 0..) |number, i| {
++        const back: f32 = @floatFromInt(numbers.len - 1 - i);
++        const here: Pixel = .{
++            .x = @intFromFloat(@round(wide - back * wide / @as(f32, @floatFromInt(@max(room, 2) - 1)))),
++            .y = @intFromFloat(@round(high - high * std.math.clamp(axis.part(number), 0, 1))),
++        };
++        dots.line(before orelse here, here);
++        before = here;
++    }
++
++    for (0..size.lines) |y| {
++        // Is there a round number that belongs to this line?
++        var tick = axis.step * @ceil(axis.low / axis.step - 0.001);
++        const label = while (tick <= axis.high + axis.step / 1000) : (tick += axis.step) {
++            const row: usize = @intFromFloat(@round(high - high * std.math.clamp(axis.part(tick), 0, 1)));
++            if (row / 4 == y) break tick;
++        } else null;
++        if (label) |some| {
++            // Adding up steps doesn't always give exactly 0, and "-0.00" looks odd.
++            const clean = if (@abs(some) < axis.step / 2) 0 else some;
++            try out.print("{d:>7.[1]} ┤", .{ clean, axis.digits() });
++        } else try out.writeAll("        │");
++        try palette.change(out, depth, .text, .{ .r = 0, .g = 205, .b = 205 });
++        for (dots.cells[y * size.columns ..][0..size.columns]) |cell| try out.writeAll(&dots_.character(cell));
++        try palette.reset(out, depth);
++        try out.writeByte('\n');
++    }
++}
++
++const blocks = [_][]const u8{ " ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" };
++
++/// Bars side by side, each so many characters wide. `most` reaches to the top.
++pub fn bars(
++    out: *std.Io.Writer,
++    depth: Depth,
++    colors: []const Color,
++    lines: usize,
++    wide: usize,
++    most: f32,
++    numbers: []const f32,
++) !void {
++    for (0..lines) |y| {
++        const below = 8 * (lines - 1 - y); // eighths under this line
++        for (numbers, 0..) |number, i| {
++            const all: f32 = @floatFromInt(8 * lines);
++            const eighths: usize = @intFromFloat(@round(std.math.clamp(number / most, 0, 1) * all));
++            try palette.change(out, depth, .text, colors[i % colors.len]);
++            for (0..wide) |_| try out.writeAll(blocks[@min(eighths -| below, 8)]);
++            try palette.reset(out, depth);
++            try out.writeByte(' ');
++        }
++        try out.writeByte('\n');
++    }
++}
++
++/// The smallest chart of all: one character for each number.
++pub fn spark(out: *std.Io.Writer, numbers: []const f32) !void {
++    if (numbers.len == 0) return;
++    const low = std.mem.min(f32, numbers);
++    const high = std.mem.max(f32, numbers);
++    for (numbers) |number| {
++        const part = if (high > low) (number - low) / (high - low) else 0.5;
++        try out.writeAll(blocks[1 + @as(usize, @intFromFloat(@round(7 * part)))]);
++    }
++}
++
++test "a ring keeps the last ones, in order" {
++    var ring: Ring(4) = .{};
++    var buffer: [4]f32 = undefined;
++    try std.testing.expectEqual(0, ring.all(&buffer).len);
++    for (0..3) |i| ring.push(@floatFromInt(i));
++    try std.testing.expectEqualSlices(f32, &.{ 0, 1, 2 }, ring.all(&buffer));
++    for (3..10) |i| ring.push(@floatFromInt(i));
++    try std.testing.expectEqualSlices(f32, &.{ 6, 7, 8, 9 }, ring.all(&buffer));
++}
++
++test "round numbers on the axis" {
++    const Case = struct { numbers: []const f32, low: f32, high: f32, step: f32 };
++    for ([_]Case{
++        .{ .numbers = &.{ 3, 97 }, .low = 0, .high = 100, .step = 20 },
++        .{ .numbers = &.{ 0.12, 0.31 }, .low = 0.1, .high = 0.35, .step = 0.05 },
++        .{ .numbers = &.{ -7, 12 }, .low = -10, .high = 15, .step = 5 },
++        .{ .numbers = &.{ 5, 5, 5 }, .low = 4, .high = 6, .step = 0.5 },
++        .{ .numbers = &.{}, .low = 0, .high = 1, .step = 1 },
++    }) |case| {
++        const axis: Axis = .of(case.numbers, 5);
++        try std.testing.expectApproxEqAbs(case.low, axis.low, 1e-5);
++        try std.testing.expectApproxEqAbs(case.high, axis.high, 1e-5);
++        try std.testing.expectApproxEqAbs(case.step, axis.step, 1e-5);
++    }
++}
++
++test "a line that rises, with its numbers" {
++    var text: std.Io.Writer.Allocating = .init(std.testing.allocator);
++    defer text.deinit();
++    try line(std.testing.allocator, &text.writer, .none, .{ .columns = 4, .lines = 2 }, .of(&.{ 0, 10 }, 1), &.{ 0, 10 }, 2);
++    try std.testing.expectEqualStrings("     10 ┤⠀⠀⡠⠊\n      0 ┤⡠⠊⠀⠀\n", text.written());
++}
++
++test "bars and sparks" {
++    var text: std.Io.Writer.Allocating = .init(std.testing.allocator);
++    defer text.deinit();
++    try bars(&text.writer, .none, &.{.{ .r = 0, .g = 0, .b = 0 }}, 2, 1, 16, &.{ 0, 4, 8, 13, 16, 99 });
++    try std.testing.expectEqualStrings("      ▅ █ █ \n  ▄ █ █ █ █ \n", text.written());
++    text.clearRetainingCapacity();
++    try spark(&text.writer, &.{ 1, 2, 4, 8 });
++    try std.testing.expectEqualStrings("▁▂▄█", text.written());
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,21 @@
+-//! gfx: the mathematics of drawing and motion. Step 48: progress bars.
+-//! `zig build run` shows a few bars. `zig build run -- sum big.iso` works out the SHA-256 sum of a file, and shows how far
+-//! it is. `zig build run -- move` pretends to work, over and over, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 49: animated charts.
++//! `zig build run` shows three kinds of charts. `seq 100 | zig build run -- line` draws the numbers of another program while
++//! they come, one in each line. `zig build run -- move` runs until you press Ctrl+C.
+ 
+ const std = @import("std");
++const chart = @import("chart.zig");
++const Axis = chart.Axis;
++const Color = @import("color.zig").Color;
++const ease = @import("ease.zig");
+ const palette = @import("palette.zig");
+ const Depth = palette.Depth;
+-const progress_ = @import("progress.zig");
+-const Progress = progress_.Progress;
++
++const colors = [_]Color{
++    .{ .r = 0, .g = 205, .b = 205 }, .{ .r = 205, .g = 205, .b = 0 }, .{ .r = 205, .g = 0, .b = 205 },
++    .{ .r = 0, .g = 205, .b = 0 },   .{ .r = 92, .g = 92, .b = 255 },
++};
++/// How many numbers fit into a chart that runs.
++const room = 60;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -16,86 +25,96 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, sum, move };
++    const Mode = enum { all, line, move };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("sum and a file, or move\n");
+-    const depth: Depth = .find(try file.isTty(init.io), init.environ_map);
++        return out.writeAll("line or move\n");
++    const terminal = try file.isTty(init.io);
++    const depth: Depth = .find(terminal, init.environ_map);
+     switch (mode) {
+-        .all => for ([_]f32{ 0, 0.01, 0.42, 0.423, 0.995, 1 }) |part| {
+-            try progress_.bar(out, part, 30);
+-            try out.print("▏{d:>5.1}%\n", .{100 * part});
+-        },
+-        .sum => {
+-            if (args.len < 3) return out.writeAll("sum of which file?\n");
+-            sum(init, out, args[2]) catch |e| try out.print("{s} can't be read: {t}\n", .{ args[2], e });
+-        },
++        .all => try all(init.gpa, out, depth),
++        .line => try live(init, out, depth, terminal),
+         .move => try move(init, out, depth),
+     }
+ }
+ 
+-/// The sum goes to stdout, and how far it is to stderr. So `sum big.iso > sums.txt` still shows the bar.
+-fn sum(init: std.process.Init, out: *std.Io.Writer, path: []const u8) !void {
+-    const io = init.io;
+-    var small: [1024]u8 = undefined;
+-    const stderr: std.Io.File = .stderr();
+-    var screen: std.Io.File.Writer = .init(stderr, io, &small);
+-    const err = &screen.interface;
+-    const terminal = try stderr.isTty(io);
+-    const depth: Depth = .find(terminal, init.environ_map);
+-
+-    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+-    defer file.close(io);
+-    var reader = file.reader(io, &.{});
+-    const chunk = try init.arena.allocator().alloc(u8, 1 << 20);
+-    var hash: std.crypto.hash.sha2.Sha256 = .init(.{});
++fn all(gpa: std.mem.Allocator, out: *std.Io.Writer, depth: Depth) !void {
++    // How warm it is in each month, and how much it rains. Made up, for a town somewhere in the middle of Europe.
++    const warm = [_]f32{ -0.3, 0.9, 4.8, 9.1, 13.6, 17.1, 18.9, 18.4, 14.1, 9.3, 4.1, 0.9 };
++    const rain = [_]f32{ 48, 46, 61, 56, 107, 121, 119, 116, 78, 67, 58, 59 };
++    try chart.line(gpa, out, depth, .{ .columns = 48, .lines = 9 }, .of(&warm, 5), &warm, warm.len);
++    try out.writeAll("\n");
++    try chart.bars(out, depth, colors[0..1], 5, 3, 125, &rain);
++    try out.writeAll(" J   F   M   A   M   J   J   A   S   O   N   D\n\nwarm ");
++    try chart.spark(out, &warm);
++    try out.writeAll("  rain ");
++    try chart.spark(out, &rain);
++    try out.writeAll("\n");
++}
+ 
+-    var progress: Progress = .{ .total = try file.length(io) };
+-    var last: std.Io.Timestamp = .now(io, .awake);
+-    var since: u64 = 0; // bytes since the last time it was drawn
+-    while (true) {
+-        const count = try reader.interface.readSliceShort(chunk);
+-        hash.update(chunk[0..count]);
+-        since += count;
+-        // Drawing takes time as well. Twenty times a second is enough.
+-        const now: std.Io.Timestamp = .now(io, .awake);
+-        const passed = last.durationTo(now).toMilliseconds();
+-        if (passed < 50 and count == chunk.len) continue;
+-        progress.add(since, @as(f32, @floatFromInt(passed)) / 1000);
+-        since = 0;
+-        last = now;
+-        if (terminal) try progress.draw(err, depth) else try progress.note(err);
+-        try err.flush();
+-        if (count < chunk.len) break;
++/// Numbers from another program, one in each line. In a terminal the chart follows them, and in a file there's only the
++/// last one.
++fn live(init: std.process.Init, out: *std.Io.Writer, depth: Depth, terminal: bool) !void {
++    var buffer: [4096]u8 = undefined;
++    var stdin = std.Io.File.stdin().readerStreaming(init.io, &buffer);
++    var ring: chart.Ring(room) = .{};
++    const size: chart.Size = .{ .columns = 60, .lines = 12 };
++    while (try stdin.interface.takeDelimiter('\n')) |text| {
++        // What isn't a number is skipped. There's often a heading.
++        const number = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " \t\r")) catch continue;
++        if (!std.math.isFinite(number)) continue;
++        if (terminal and ring.count > 0) try out.print("\x1b[{d}A", .{size.lines + 1});
++        ring.push(number);
++        if (terminal) try show(init.gpa, out, depth, size, ring);
+     }
+-    if (terminal) try err.writeAll("\n");
+-    try err.flush();
+-    try out.print("{x}  {s}\n", .{ &hash.finalResult(), path });
++    if (!terminal) try show(init.gpa, out, depth, size, ring);
+ }
++
++fn show(gpa: std.mem.Allocator, out: *std.Io.Writer, depth: Depth, size: chart.Size, ring: chart.Ring(room)) !void {
++    var buffer: [room]f32 = undefined;
++    const numbers = ring.all(&buffer);
++    try chart.line(gpa, out, depth, size, .of(numbers, 5), numbers, room);
++    if (numbers.len > 0) try out.print("{d} numbers, the last one is {d}", .{ ring.count, numbers[numbers.len - 1] });
++    try out.writeAll(if (depth == .none) "\n" else "\x1b[K\n");
++    try out.flush();
++}
+ 
+-/// A job whose speed goes up and down, and one whose length nobody knows.
++/// A line whose axis glides to its new numbers, and bars that glide to their new heights.
+ fn move(init: std.process.Init, out: *std.Io.Writer, depth: Depth) !void {
+-    const step = 0.04;
+-    while (true) {
+-        var progress: Progress = .{ .total = 50_000_000 };
+-        var time: f32 = 0;
+-        while (progress.done < progress.total) : (time += step) {
+-            const speed = 6_000_000 + 5_000_000 * @sin(time * 1.3);
+-            progress.add(@intFromFloat(speed * step), step);
+-            try progress.draw(out, depth);
+-            try out.flush();
+-            try init.io.sleep(.fromMilliseconds(40), .awake);
+-        }
++    const step = 0.05;
++    var random: std.Random.DefaultPrng = .init(49);
++    var ring: chart.Ring(room) = .{};
++    var axis: Axis = .{ .low = 0, .high = 1, .step = 1 };
++    var heights: [5]f32 = @splat(0);
++    var goals: [5]f32 = @splat(0);
++    try out.writeAll("\x1b[2J");
++    var time: f32 = 0;
++    while (true) : (time += step) {
++        // Quiet for a while, and then wild.
++        const wild: f32 = if (@mod(time, 12) < 6) 10 else 60;
++        ring.push(50 + wild * @sin(time * 2.2) + wild * 0.3 * (random.random().float(f32) - 0.5));
++        var buffer: [room]f32 = undefined;
++        const numbers = ring.all(&buffer);
++        const goal: Axis = .of(numbers, 5);
++        const part = ease.approach(step, 0.2);
++        axis = .{ .low = ease.mix(axis.low, goal.low, part), .high = ease.mix(axis.high, goal.high, part), .step = goal.step };
++
++        // New goals every two seconds.
++        if (@mod(time, 2) < step) for (&goals) |*some| {
++            some.* = random.random().float(f32);
++        };
++        for (&heights, goals) |*height, some| height.* = ease.mix(height.*, some, part);
++
++        try out.writeAll("\x1b[H");
++        try chart.line(init.gpa, out, depth, .{ .columns = 60, .lines = 12 }, axis, numbers, room);
+         try out.writeAll("\n");
+-        time = 0;
+-        while (time < 3) : (time += step) {
+-            try out.print("\r{s} tidying up\x1b[K", .{progress_.spinner(time)});
+-            try out.flush();
+-            try init.io.sleep(.fromMilliseconds(40), .awake);
+-        }
+-        try out.writeAll("\r✓ all done\x1b[K\n");
++        try chart.bars(out, depth, &colors, 6, 6, 1, &heights);
++        try out.flush();
++        try init.io.sleep(.fromMilliseconds(50), .awake);
+     }
+ }
+@@ -111,6 +130,7 @@ test {
+     _ = @import("bounce.zig");
+     _ = @import("camera.zig");
+     _ = @import("canvas.zig");
++    _ = chart;
+     _ = @import("chase.zig");
+     _ = @import("circle.zig");
+     _ = @import("coins.zig");
+@@ -120,7 +140,7 @@ test {
+     _ = @import("direction.zig");
+     _ = @import("donut.zig");
+     _ = @import("dots.zig");
+-    _ = @import("ease.zig");
++    _ = ease;
+     _ = @import("edges.zig");
+     _ = @import("editor.zig");
+     _ = @import("few.zig");
+@@ -147,7 +167,7 @@ test {
+     _ = @import("picture.zig");
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+-    _ = progress_;
++    _ = @import("progress.zig");
+     _ = @import("quaternion.zig");
+     _ = @import("resize.zig");
+     _ = @import("ride.zig");

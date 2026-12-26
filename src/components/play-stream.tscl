@@ -1,0 +1,75 @@
+{{-- A ring of the last 24 numbers, and the chart that's drawn from it (the Animated charts page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { chance } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const size = 24
+  const next = chance(49)
+  const number = (i: number) => 5 + 3.4 * Math.sin(i / 3.5) + 1.2 * (next() - 0.5)
+  let count = state(30)
+  let ring = state(
+    Array.from({ length: 30 }, (_, i) => number(i)).reduce<number[]>((all, some, i) => {
+      all[i % size] = some
+      return all
+    }, []),
+  )
+  let running = state(false)
+
+  function push() {
+    const at = count % size
+    const some = number(count)
+    ring = ring.map((old, i) => (i === at ? some : old))
+    count += 1
+  }
+  const bars = () => ring.map((some, i) => `M${i + 0.1} 10v${(-some).toFixed(2)}h.8V10z`)
+  const line = () =>
+    Array.from({ length: size }, (_, i) => ring[(count + i) % size]!)
+      .map((some, i) => `${i === 0 ? 'M' : 'L'}${i + 0.5} ${(24 - some).toFixed(2)}`)
+      .join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    push()
+    timer = setTimeout(tick, 250)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: one number at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      push()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 250)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 24 24" role="img" aria-label="Above, the places of a ring with a mark. Below, the chart">
+    <path class="grid" [d]="grid(0, 0, 24, 10) + grid(0, 14, 24, 10)" />
+    @for (bar of bars(); track $index; let i = $index) {
+      <path [fill]="i === (count - 1) % size ? '#f8682f' : '#2f6fe0'" [d]="bar" />
+    }
+    <path fill="#f8682f" [d]="`M${((count - 1) % size) + 0.5} 10.4l.6 1.1h-1.2z`" />
+    <path fill="none" stroke="#2f6fe0" stroke-width="0.25" [d]="line()" />
+    <circle r="0.4" fill="#f8682f" cx="23.5" [cy]="24 - ring[(count - 1) % size]!" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="push()">Next</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">number {{ count }} went to place {{ (count - 1) % size }}</p>
+  <figcaption>
+    A square is one place wide. Above is the ring as it lies in memory, with the newest number in orange. Only one place
+    changes each time. Below is the chart, from the oldest to the newest.
+  </figcaption>
+</figure>

@@ -354,6 +354,7 @@ export const maths: Project[] = [
       'I can draw thin lines and photos in a terminal, with eight dots in each character',
       'I can use colours in every terminal, and my program is just as clear without them',
       'I can show how far a long job is and how long it still takes, in a terminal and in a log',
+      'I can draw charts in a terminal that follow running numbers and have an axis you can read',
     ],
   },
 ]
