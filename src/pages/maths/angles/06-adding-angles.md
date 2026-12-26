@@ -160,19 +160,11 @@ The tests check the sum of angles for 576 pairs, against `pointAt`, which knows 
 
 <<< @/code/projects/gfx/steps/06-adding-angles/src/turn.zig#test
 
-The project's files:
+`turn.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/06-adding-angles`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/06-adding-angles/src/turn.zig [turn.zig]
 <<< @/code/projects/gfx/steps/06-adding-angles/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/06-adding-angles/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

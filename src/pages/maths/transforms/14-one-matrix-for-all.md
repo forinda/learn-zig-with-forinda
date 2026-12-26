@@ -132,27 +132,11 @@ Change the order of two lines and look at what happens. You learn more from that
 
 <<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/place.zig#test
 
-The project's files:
+`place.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/14-one-matrix-for-all`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/place.zig [place.zig]
 <<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/table.zig [table.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/matrix.zig [matrix.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/hit.zig [hit.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/triangle.zig [triangle.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/cube.zig [cube.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/ball.zig [ball.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/14-one-matrix-for-all/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

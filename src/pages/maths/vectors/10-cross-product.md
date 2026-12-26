@@ -155,23 +155,14 @@ zig build run -- move   # Ctrl+C stops it
 
 <<< @/code/projects/gfx/steps/10-cross-product/src/cube.zig#test
 
-The project's files:
+`cube.zig` and `triangle.zig` are new in this step, and `ball.zig`, `vector.zig` and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/10-cross-product`.
 
 ::: code-group
-<<< @/code/projects/gfx/steps/10-cross-product/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/triangle.zig [triangle.zig]
 <<< @/code/projects/gfx/steps/10-cross-product/src/cube.zig [cube.zig]
+<<< @/code/projects/gfx/steps/10-cross-product/src/triangle.zig [triangle.zig]
 <<< @/code/projects/gfx/steps/10-cross-product/src/ball.zig [ball.zig]
+<<< @/code/projects/gfx/steps/10-cross-product/src/vector.zig [vector.zig]
 <<< @/code/projects/gfx/steps/10-cross-product/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/10-cross-product/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

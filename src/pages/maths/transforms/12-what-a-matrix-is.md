@@ -154,25 +154,11 @@ zig build run -- move   # Ctrl+C stops it
 
 What has this to do with drawing? Next, a column isn't a drink but an **arrow**, and the matrix moves a whole picture.
 
-The project's files:
+`table.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/12-what-a-matrix-is`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/table.zig [table.zig]
 <<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/hit.zig [hit.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/triangle.zig [triangle.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/cube.zig [cube.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/ball.zig [ball.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/12-what-a-matrix-is/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

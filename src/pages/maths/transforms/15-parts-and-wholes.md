@@ -114,28 +114,11 @@ The bicycle stays in the middle of the picture, and the posts come towards you. 
 
 <<< @/code/projects/gfx/steps/15-parts-and-wholes/src/part.zig#test
 
-The project's files:
+`part.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/15-parts-and-wholes`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/15-parts-and-wholes/src/part.zig [part.zig]
 <<< @/code/projects/gfx/steps/15-parts-and-wholes/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/place.zig [place.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/table.zig [table.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/matrix.zig [matrix.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/hit.zig [hit.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/triangle.zig [triangle.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/cube.zig [cube.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/ball.zig [ball.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/15-parts-and-wholes/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

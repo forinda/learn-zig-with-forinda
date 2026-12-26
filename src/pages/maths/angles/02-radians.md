@@ -106,14 +106,11 @@ Look at the second row: 1 radian rolls the wheel 0.340 m, its own radius.
 
 <<< @/code/projects/gfx/steps/02-radians/src/angle.zig#test
 
-The project's files:
+`angle.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/02-radians`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/02-radians/src/angle.zig [angle.zig]
 <<< @/code/projects/gfx/steps/02-radians/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/02-radians/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/02-radians/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/02-radians/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

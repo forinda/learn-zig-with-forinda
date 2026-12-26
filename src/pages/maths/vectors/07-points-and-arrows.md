@@ -144,20 +144,11 @@ zig build run -- move   # Ctrl+C stops it
 Zig has vectors built in, too. `@Vector(2, f32)` can be added with a plain `+`, and the processor may do both additions at once. You
 get to use them when there are thousands of arrows. For now a struct with an `x` and a `y` is easier to read.
 
-The project's files:
+`vector.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/07-points-and-arrows`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/07-points-and-arrows/src/vector.zig [vector.zig]
 <<< @/code/projects/gfx/steps/07-points-and-arrows/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/07-points-and-arrows/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

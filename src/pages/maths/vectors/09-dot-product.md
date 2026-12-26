@@ -168,21 +168,12 @@ hundreds of pairs. You can read it the same way: how much does the input point i
 
 <<< @/code/projects/gfx/steps/09-dot-product/src/vector.zig#dot-test
 
-The project's files:
+`ball.zig` is new in this step, and `vector.zig` and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/09-dot-product`.
 
 ::: code-group
-<<< @/code/projects/gfx/steps/09-dot-product/src/vector.zig [vector.zig]
 <<< @/code/projects/gfx/steps/09-dot-product/src/ball.zig [ball.zig]
+<<< @/code/projects/gfx/steps/09-dot-product/src/vector.zig [vector.zig]
 <<< @/code/projects/gfx/steps/09-dot-product/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/09-dot-product/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

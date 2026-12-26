@@ -154,17 +154,11 @@ quarter, it would show:
 
 <<< @/code/projects/gfx/steps/04-which-way/src/direction.zig#test
 
-The project's files:
+`direction.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/04-which-way`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/04-which-way/src/direction.zig [direction.zig]
 <<< @/code/projects/gfx/steps/04-which-way/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/04-which-way/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/04-which-way/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/04-which-way/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/04-which-way/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/04-which-way/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/04-which-way/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

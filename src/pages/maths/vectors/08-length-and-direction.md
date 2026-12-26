@@ -136,20 +136,11 @@ itself at the end, not a sum that comes close to it.
 
 In 3D there's one more number, and the length is $\sqrt{x^2 + y^2 + z^2}$. Everything else on this page stays the same.
 
-The project's files:
+`vector.zig` and `main.zig` changed in this step. The other files are the same as before. All of them are in `code/projects/gfx/steps/08-length-and-direction`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/08-length-and-direction/src/vector.zig [vector.zig]
 <<< @/code/projects/gfx/steps/08-length-and-direction/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/08-length-and-direction/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding

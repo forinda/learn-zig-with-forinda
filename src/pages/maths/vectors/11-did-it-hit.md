@@ -139,24 +139,11 @@ This ball moves only 0.2 in each frame, so checking where it is now is enough.
 
 <<< @/code/projects/gfx/steps/11-did-it-hit/src/hit.zig#test
 
-The project's files:
+`hit.zig` is new in this step, and `main.zig` changed. The other files are the same as before. All of them are in `code/projects/gfx/steps/11-did-it-hit`.
 
 ::: code-group
 <<< @/code/projects/gfx/steps/11-did-it-hit/src/hit.zig [hit.zig]
 <<< @/code/projects/gfx/steps/11-did-it-hit/src/main.zig [main.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/vector.zig [vector.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/triangle.zig [triangle.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/cube.zig [cube.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/ball.zig [ball.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/turn.zig [turn.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/wave.zig [wave.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/canvas.zig [canvas.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/direction.zig [direction.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/circle.zig [circle.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/angle.zig [angle.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/src/geometry.zig [geometry.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/build.zig [build.zig]
-<<< @/code/projects/gfx/steps/11-did-it-hit/build.zig.zon [build.zig.zon]
 :::
 
 ::: tip Check your understanding
