@@ -26,7 +26,8 @@
   let running = state(false)
 
   const at = () => path[path.length - 1]
-  const loss = ({ w, b }) => rides.reduce((sum, [x, y]) => sum + (w * x + b - y) ** 2, 0) / rides.length
+  const loss = ({ w, b }: { w: number; b: number }) =>
+    rides.reduce((sum, [x, y]) => sum + (w * x + b - y) ** 2, 0) / rides.length
   const lost = () => loss(at()) > 1e4
   const over = () => lost() || path.length > LAST
   // The map shows w from -3 to 7 and b from -3 to 5; b runs up, SVG's y runs down.
@@ -44,7 +45,7 @@
     path = [...path, { w: w - rate * sw, b: b - rate * sb }]
   }
   // One timer at most: stopping clears it, so Run, Stop, Run doesn't leave two.
-  let timer
+  let timer: ReturnType<typeof setTimeout> | undefined
   function stop() {
     clearTimeout(timer)
     running = false
@@ -72,7 +73,7 @@
     stop()
     path = [{ w: 0, b: 0 }]
   }
-  function setRate(event) {
+  function setRate(event: Event & { target: HTMLInputElement }) {
     rate = Number(event.target.value)
     reset()
   }
