@@ -1,0 +1,110 @@
+{{-- A colour picture and the three layers it is made of (the Photos page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { address, make, type Rgb } from '~/photo.ts'
+  import { names, scenes } from '~/scene.ts'
+  let which = state(0)
+  let red = state(100)
+  let green = state(100)
+  let blue = state(100)
+  let time = 0
+  const scene = () => scenes[which]!
+  const pixel = (x: number, y: number) => scene().data.slice(3 * (32 * y + x), 3 * (32 * y + x) + 3) as unknown as Rgb
+  const mixed = derived(() =>
+    address(
+      make(32, 32, (x, y) => {
+        const [r, g, b] = pixel(x, y)
+        return [(r * red) / 100, (g * green) / 100, (b * blue) / 100]
+      }),
+    ),
+  )
+  const layers = derived(() =>
+    [0, 1, 2].map((k) =>
+      address(
+        make(32, 32, (x, y) => {
+          const v = pixel(x, y)[k]!
+          return [k === 0 ? v : 0, k === 1 ? v : 0, k === 2 ? v : 0]
+        }),
+      ),
+    ),
+  )
+  const middle = () => pixel(16, 18).join(', ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time++
+    const part = (from: number) => Math.max(0, Math.min(100, 5 * (time - from)))
+    ;[red, green, blue] = [part(0), part(20), part(40)]
+    if (time >= 90) {
+      time = 0
+      which = (which + 1) % scenes.length
+    }
+    timer = setTimeout(tick, 70)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ;[red, green, blue] = [100, 100, 100]
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 43.5 32"
+    role="img"
+    aria-label="A small colour picture, and next to it the same in red, in green and in blue"
+  >
+    <foreignObject width="32" height="32"><img class="pixels" alt="" [src]="mixed" /></foreignObject>
+    <path class="grid" style="stroke: #fff" [d]="grid(0, 0, 32, 32)" />
+    @for (layer of layers; track $index; let k = $index) {
+      <foreignObject x="33.5" [y]="11 * k" width="10" height="10"
+        ><img class="pixels" alt="" [src]="layer"
+      /></foreignObject>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Picture
+      <input type="range" min="0" max="3" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ names[which] }}</output></label
+    >
+    <label
+      >Red
+      <input type="range" min="0" max="100" step="5" [value]="red" (input)="red = Number($event.target.value)" />
+      <output>{{ red + '%' }}</output></label
+    >
+    <label
+      >Green
+      <input type="range" min="0" max="100" step="5" [value]="green" (input)="green = Number($event.target.value)" />
+      <output>{{ green + '%' }}</output></label
+    >
+    <label
+      >Blue
+      <input type="range" min="0" max="100" step="5" [value]="blue" (input)="blue = Number($event.target.value)" />
+      <output>{{ blue + '%' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">the pixel in row 18, column 16 has {{ middle() }}</p>
+  <figcaption>
+    A square is a pixel. On the right are the three layers, and on the left all of them together, as much of each as you
+    like. Which layer shows the sky best? And which one could the ship do without?
+  </figcaption>
+</figure>

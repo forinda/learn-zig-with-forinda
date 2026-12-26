@@ -425,12 +425,13 @@ export const ai: Project[] = [
     slug: 'images',
     code: 'ai',
     title: 'Images',
-    summary: 'Networks that see: pictures as numbers, a plain network that reads digits, and filters that find the same thing everywhere.',
+    summary: 'Networks that see: pictures as numbers, a plain network that reads digits, filters that find the same thing everywhere, and a deeper network for colour photos.',
     buildsOn: ['basics', 'structure', 'file-io'],
     competencies: [
       'I can read a file of pictures by its description, and say what a network gets to see of them',
       'I can train a network on tens of thousands of pictures, keep it in a file, and say what its result is worth',
       'I can build a network with filters and pooling, count its weights, and test whether it copes with pictures that move',
+      'I can train a deeper network with filters on colour photos, make more examples out of the ones I have, and share the work among threads',
     ],
   },
 ]
