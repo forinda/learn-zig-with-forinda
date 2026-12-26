@@ -1,0 +1,100 @@
+{{-- A curve with the line and the parabola that fit it at a point (the Curvature page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const functions = [
+    {
+      name: 'eˣ − 2x',
+      at: (x: number) => Math.exp(x) - 2 * x,
+      slope: (x: number) => Math.exp(x) - 2,
+      bend: (x: number) => Math.exp(x),
+    },
+    {
+      name: 'x³/4 − 2x',
+      at: (x: number) => x ** 3 / 4 - 2 * x,
+      slope: (x: number) => 0.75 * x * x - 2,
+      bend: (x: number) => 1.5 * x,
+    },
+  ]
+  let which = state(0)
+  let x = state(1)
+  let h = state(1)
+  let time = 0
+  const here = () => functions[which]!
+  const line = (d: number) => here().at(x) + here().slope(x) * d
+  const parabola = (d: number) => line(d) + (here().bend(x) * d * d) / 2
+  const trace = (at: (x: number) => number) =>
+    Array.from({ length: 161 }, (_, i) => {
+      const n = -4 + i / 20
+      return n.toFixed(2) + ',' + (-Math.max(-20, Math.min(20, at(n)))).toFixed(3)
+    }).join(' ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.03
+    x = Math.round(150 * Math.sin(time)) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      x = 1.5
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-4 -6 8 9"
+    role="img"
+    aria-label="A curve, a thin straight line and an orange parabola that both touch it at the same point"
+  >
+    <path class="grid" [d]="grid(-4, -6, 8, 9)" />
+    <path class="ring" d="M-4 0H4M0 -6V3" />
+    <polyline class="goal" [points]="trace(here().at)" />
+    <polyline class="ring" [points]="trace((n) => line(n - x))" />
+    <polyline class="path" [points]="trace((n) => parabola(n - x))" />
+    <circle class="rider" r="0.13" [cx]="x" [cy]="-here().at(x)" />
+    <path class="ring" [d]="'M' + (x + h) + ' -6V3'" />
+  </svg>
+  <div class="play-controls">
+    @for (f of functions; track f.name; let i = $index) {
+      <button type="button" [aria-pressed]="which === i" (click)="which = i">{{ f.name }}</button>
+    }
+    <label
+      >x
+      <input type="range" min="-1.5" max="1.5" step="0.01" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <label
+      >h
+      <input type="range" min="-1.5" max="1.5" step="0.05" [value]="h" (input)="h = Number($event.target.value)" />
+      <output>{{ h.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    bend {{ here().bend(x).toFixed(2) }}. At x + h, the line is off by
+    {{ Math.abs(line(h) - here().at(x + h)).toFixed(3) }}, the parabola by
+    {{ Math.abs(parabola(h) - here().at(x + h)).toFixed(3) }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. The curve is blue, the thin line has its slope, and the orange parabola its bend as
+    well. The upright line stands at x + h. Where is the bend below 0, and what does the parabola do there?
+  </figcaption>
+</figure>

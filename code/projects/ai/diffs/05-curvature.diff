@@ -1,0 +1,367 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,14 +1,11 @@
+-//! ai: artificial intelligence from the ground up. Step 4: many slopes at once, and the way downhill.
+-//! `zig build run` prints numbers. `zig build run -- slices`, `around` and `valley` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 5: how a curve bends, and how large a step may be.
++//! `zig build run` prints numbers. `zig build run -- touch`, `series` and `rate` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const gradient = @import("gradient.zig");
+-const Point = gradient.Point;
++const taylor = @import("taylor.zig");
++const Value = taylor.Value;
+ const Plot = @import("plot.zig").Plot;
+ 
+-/// A character is twice as high as it's wide, so this window doesn't squeeze what's in it.
+-const window: @import("plot.zig").Window = .{ .left = -6, .right = 6 };
+-
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+@@ -16,143 +13,123 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, slices, around, valley };
++    const Mode = enum { all, touch, series, rate };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("slices, around or valley\n");
++        return out.writeAll("touch, series or rate\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     switch (mode) {
+         .all => try all(out),
+-        .slices => try slices(init.io, out),
+-        .around => try around(init.io, out),
+-        .valley => try valley(init.io, out),
++        .touch => try touch(init.io, out),
++        .series => try series(init.io, out),
++        .rate => try rates(init.io, out),
+     }
+ }
+ 
+ fn all(out: *std.Io.Writer) !void {
+-    try out.writeAll("x^2 + xy + 2y^2       by rules        measured\n");
+-    for ([_]Point{ .{ 2, 1 }, .{ -3, 1 }, .{ 0, 0 } }) |p| {
+-        const rules = gradient.gradient(gradient.bowl, p);
+-        const measured = gradient.measured(gradient.bowl, p, 1e-5);
+-        try out.print("at {d:>2}, {d}         {d:>6.2} {d:>6.2}   {d:>6.2} {d:>6.2}\n", .{ p[0], p[1], rules[0], rules[1], tidy(measured[0]), tidy(measured[1]) });
++    const here = Value.exp(.variable(0));
++    try out.writeAll("e^x near 0      real       line   parabola\n");
++    for ([_]f64{ 1, 0.5, 0.1, 0.01 }) |h| {
++        try out.print("{d:>10} {d:>9.6}  {d:>9.6}  {d:>9.6}\n", .{ h, @exp(h), taylor.line(here, h), taylor.parabola(here, h) });
+     }
+ 
+-    const slopes = gradient.gradient(gradient.bowl, .{ 2, 1 });
+-    try out.writeAll("\nat 2, 1, towards   it's this steep\n");
+-    for ([_]f64{ 0, 30, 50.2, 90, 140.2, 230.2 }) |degrees| {
+-        const steep = gradient.towards(slopes, degrees);
+-        try out.print("{d:>13} deg   {d:>8.2}\n", .{ degrees, if (@abs(steep) < 0.005) 0 else steep });
+-    }
++    try out.writeAll("\nparts   e^1 from its series\n");
++    for ([_]usize{ 1, 2, 3, 4, 5, 8, 12, 18 }) |parts| try out.print("{d:>5}   {d:.12}\n", .{ parts, taylor.exp(1, parts) });
+ 
+-    try out.writeAll("\nx^2/10 + y^2 from 5, 1    after 10 steps    after 50 steps\n");
+-    for ([_]f64{ 0.1, 0.5, 0.9, 1.05 }) |rate| {
+-        var p: Point = .{ 5, 1 };
++    try out.writeAll("\nx after 10 steps from 1    bend 1        bend 4\n");
++    for ([_]f64{ 0.1, 0.25, 0.45, 0.55, 1, 2.1 }) |rate| {
+         try out.print("rate {d:>4}          ", .{rate});
+-        for (1..51) |i| {
+-            p = gradient.step(gradient.valley, p, rate);
+-            if (i == 10 or i == 50) try out.print("  {d:>7.3} {d:>8.3}", .{ p[0], tidy(p[1]) });
++        for ([_]f64{ 1, 4 }) |bend| {
++            var x: f64 = 1;
++            for (0..10) |_| x -= rate * bend * x;
++            try out.print(" {d:>13.5}", .{x});
+         }
+         try out.writeAll("\n");
+     }
+-}
+-
+-/// Rounding leaves a tiny number where 0 belongs, and "-0.00" looks odd.
+-fn tidy(x: f64) f64 {
+-    return if (@abs(x) < 5e-4) 0 else x;
+-}
+ 
+-/// The land from above. Each letter is a height, from a at the bottom, and between two letters there's a line of the map.
+-fn map(land: gradient.Land) Plot {
+-    var plot: Plot = .{ .window = window };
+-    for (0..17) |l| for (0..49) |c| {
+-        const x = -6 + @as(f64, @floatFromInt(c)) / 4;
+-        const y = 4 - @as(f64, @floatFromInt(l)) / 2;
+-        const level = @min(@sqrt(gradient.height(land, .{ x, y })) * 1.5, 25);
+-        // Every second level is left empty, so the rings show.
+-        const letter: u8 = @intFromFloat(level);
+-        plot.cells[l][c] = if (letter % 2 == 0) 'a' + letter / 2 else ' ';
+-    };
+-    return plot;
++    try out.writeAll("\ndownhill on e^x - 2x from 2     rate 0.1        Newton\n");
++    var slow: f64 = 2;
++    var fast: f64 = 2;
++    for (1..7) |i| {
++        slow -= 0.1 * taylor.dip(.variable(slow)).slope;
++        fast = taylor.newton(taylor.dip, fast);
++        try out.print("step {d}                  {d:>14.10} {d:>14.10}\n", .{ i, slow, fast });
++    }
++    try out.print("ln 2                    {d:>14.10}\n", .{@log(@as(f64, 2))});
+ }
+ 
+-/// First only x moves, and then only y. The other number holds still, and what's left is an ordinary graph.
+-fn slices(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (0..2) |axis| for (0..121) |i| {
+-        var p: Point = .{ 1, 0.5 };
+-        p[axis] = 1.5 * @sin(@as(f64, @floatFromInt(i)) * std.math.tau / 120);
+-        const slopes = gradient.gradient(gradient.bowl, p);
++/// A point goes along e^x - 2x, with the line and the parabola that fit there.
++fn touch(io: std.Io, out: *std.Io.Writer) !void {
++    var time: f64 = 0;
++    while (true) : (time += 0.04) {
++        const x = 0.4 + 1.6 * @sin(time);
++        const here = taylor.dip(.variable(x));
+         var plot: Plot = .init(.{ .left = -3, .right = 3, .low = -1, .high = 7 });
+-        for (0..481) |j| {
+-            var q = p;
+-            q[axis] = -3 + @as(f64, @floatFromInt(j)) / 80;
+-            plot.dot(q[axis], gradient.height(gradient.bowl, q), '.');
++        for (0..481) |i| {
++            const h = -3 + @as(f64, @floatFromInt(i)) / 80 - x;
++            plot.dot(x + h, taylor.line(here, h), '.');
++            plot.dot(x + h, taylor.parabola(here, h), 'p');
++        }
++        for (0..481) |i| {
++            const other = -3 + @as(f64, @floatFromInt(i)) / 80;
++            plot.dot(other, taylor.at(taylor.dip, other), '*');
+         }
+-        const here = gradient.height(gradient.bowl, p);
+-        plot.straight(p[axis], here, slopes[axis], '*');
+-        plot.dot(p[axis], here, 'O');
++        plot.dot(x, here.y, 'O');
+         var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "only {s} moves: x {d:.2}, y {d:.2}, slope {d:.2}", .{
+-            if (axis == 0) "x" else "y", p[0], p[1], slopes[axis],
+-        }) catch unreachable);
+-        try pause(io, out, 40);
+-    };
++        try show(out, plot, std.fmt.bufPrint(&name, "x {d:>5.2}   slope {d:>5.2}   bend {d:>5.2}", .{ x, here.slope, here.bend }) catch unreachable);
++        try pause(io, out, 50);
++    }
+ }
+ 
+-/// An arrow of length 2 goes round a place. How steep is it in that direction?
+-fn around(io: std.Io, out: *std.Io.Writer) !void {
+-    const p: Point = .{ 2, 1 };
+-    const slopes = gradient.gradient(gradient.bowl, p);
+-    const land = map(gradient.bowl);
+-    while (true) for (0..120) |i| {
+-        const degrees: f64 = @floatFromInt(3 * i);
+-        const angle = std.math.degreesToRadians(degrees);
+-        var plot = land;
+-        plot.between(p, .{ p[0] + 2 * @cos(angle), p[1] + 2 * @sin(angle) }, '*');
+-        plot.dot(p[0], p[1], 'O');
+-        var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "towards {d:>3} degrees: {d:>6.2}", .{
+-            degrees, gradient.towards(slopes, degrees),
+-        }) catch unreachable);
+-        try pause(io, out, 50);
++/// e^x, and its series with one more part each time.
++fn series(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for (1..13) |parts| {
++        var plot: Plot = .init(.{ .left = -5, .right = 3, .low = -3, .high = 9 });
++        for (0..513) |i| {
++            const x = -5 + @as(f64, @floatFromInt(i)) / 64;
++            plot.dot(x, @exp(x), '.');
++            plot.dot(x, taylor.exp(x, parts), '*');
++        }
++        var name: [32]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "{d} parts", .{parts}) catch unreachable);
++        try pause(io, out, 900);
+     };
+ }
+ 
+-/// Three walks downhill: slowly, fast from side to side, and to one of two hollows.
+-fn valley(io: std.Io, out: *std.Io.Writer) !void {
+-    const walks = [_]struct { gradient.Land, Point, f64 }{
+-        .{ gradient.valley, .{ 5, 2 }, 0.2 },
+-        .{ gradient.valley, .{ 5, 2 }, 0.95 },
+-        .{ gradient.hollows, .{ 0.2, 3 }, 0.1 },
+-        .{ gradient.hollows, .{ -0.2, 3 }, 0.1 },
+-    };
+-    while (true) for (walks) |walk| {
+-        const land, var p, const rate = walk;
+-        var plot = map(land);
+-        for (0..41) |i| {
+-            const next = gradient.step(land, p, rate);
+-            plot.dot(p[0], p[1], 'O');
+-            var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "rate {d}, step {d}: height {d:.3}", .{ rate, i, gradient.height(land, p) }) catch unreachable);
+-            plot.between(p, next, '*');
+-            p = next;
+-            try pause(io, out, 150);
++/// Downhill in the bowl x²/2, whose bend is 1, with four rates.
++fn rates(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for ([_]f64{ 0.3, 1, 1.8, 2.05 }) |rate| {
++        var plot: Plot = .init(.{ .left = -6, .right = 6, .low = -1, .high = 15 });
++        for (0..769) |i| {
++            const x = -6 + @as(f64, @floatFromInt(i)) / 64;
++            plot.dot(x, x * x / 2, '.');
++        }
++        var x: f64 = 4;
++        for (0..16) |i| {
++            plot.dot(x, x * x / 2, 'O');
++            var name: [64]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "rate {d}, step {d}: x {d:.3}", .{ rate, i, x }) catch unreachable);
++            const next = x - rate * x;
++            plot.between(.{ x, x * x / 2 }, .{ next, next * next / 2 }, '*');
++            x = next;
++            try pause(io, out, 300);
+         }
+         try pause(io, out, 1000);
+     };
+ }
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -166,10 +143,11 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+ test {
+-    _ = gradient;
++    _ = taylor;
+     _ = @import("agama.zig");
+     _ = @import("derivative.zig");
+     _ = @import("functions.zig");
++    _ = @import("gradient.zig");
+     _ = @import("matrix.zig");
+     _ = @import("plot.zig");
+ }
+diff --git src/taylor.zig src/taylor.zig
+new file mode 100644
+--- /dev/null
++++ src/taylor.zig
+@@ -0,0 +1,136 @@
++//! The slope of the slope, and what it's good for: a curve that stands in for another one, and the right size of a step.
++
++const std = @import("std");
++
++/// A number that knows its slope, and how fast that slope changes: its bend.
++pub const Value = struct {
++    y: f64,
++    slope: f64,
++    bend: f64,
++
++    pub fn variable(x: f64) Value {
++        return .{ .y = x, .slope = 1, .bend = 0 };
++    }
++
++    pub fn constant(c: f64) Value {
++        return .{ .y = c, .slope = 0, .bend = 0 };
++    }
++
++    pub fn plus(a: Value, b: Value) Value {
++        return .{ .y = a.y + b.y, .slope = a.slope + b.slope, .bend = a.bend + b.bend };
++    }
++
++    /// The product rule, and the product rule again for each of its two parts.
++    pub fn times(a: Value, b: Value) Value {
++        return .{
++            .y = a.y * b.y,
++            .slope = a.slope * b.y + a.y * b.slope,
++            .bend = a.bend * b.y + 2 * a.slope * b.slope + a.y * b.bend,
++        };
++    }
++
++    pub fn exp(u: Value) Value {
++        const y = @exp(u.y);
++        return .{ .y = y, .slope = y * u.slope, .bend = y * (u.slope * u.slope + u.bend) };
++    }
++};
++
++pub const Function = *const fn (Value) Value;
++
++/// The bend, measured: how far the middle is below the line between its two neighbours.
++pub fn measured(function: Function, x: f64, h: f64) f64 {
++    return (at(function, x + h) - 2 * at(function, x) + at(function, x - h)) / (h * h);
++}
++
++pub fn at(function: Function, x: f64) f64 {
++    return function(.variable(x)).y;
++}
++
++/// What the function is about `h` away from here, by the slope alone: a straight line.
++pub fn line(here: Value, h: f64) f64 {
++    return here.y + here.slope * h;
++}
++
++/// The same with the bend: a parabola.
++pub fn parabola(here: Value, h: f64) f64 {
++    return here.y + here.slope * h + here.bend * h * h / 2;
++}
++
++/// e to the power of x, with only plus, times and divided by. Each part is the last one, times x, divided by its number.
++pub fn exp(x: f64, parts: usize) f64 {
++    var part: f64 = 1;
++    var sum: f64 = 1;
++    for (1..parts) |i| {
++        part *= x / @as(f64, @floatFromInt(i));
++        sum += part;
++    }
++    return sum;
++}
++
++/// One step downhill whose size comes from the bend: straight to the lowest point of the parabola that fits here.
++pub fn newton(function: Function, x: f64) f64 {
++    const here = function(.variable(x));
++    return x - here.slope / here.bend;
++}
++
++/// e^x - 2x: a curve whose lowest point is at ln 2.
++pub fn dip(x: Value) Value {
++    return x.exp().plus(x.times(.constant(-2)));
++}
++
++pub fn cube(x: Value) Value {
++    return x.times(x).times(x);
++}
++
++test "the bend by the rules, on paper and measured" {
++    for ([_]f64{ -1, 0.5, 2 }) |x| {
++        try std.testing.expectApproxEqAbs(6 * x, cube(.variable(x)).bend, 1e-12);
++        try std.testing.expectApproxEqAbs(@exp(x), dip(.variable(x)).bend, 1e-12);
++        try std.testing.expectApproxEqAbs(measured(dip, x, 1e-3), dip(.variable(x)).bend, 1e-5);
++        // e^(x²) has the bend (4x² + 2) e^(x²).
++        const bell = Value.variable(x).times(.variable(x)).exp();
++        try std.testing.expectApproxEqRel((4 * x * x + 2) * @exp(x * x), bell.bend, 1e-12);
++    }
++}
++
++test "half as far: the line is off by a quarter, the parabola by an eighth" {
++    const here = Value.exp(.variable(1));
++    const wide = 0.01;
++    const lines = (at(Value.exp, 1 + wide) - line(here, wide)) / (at(Value.exp, 1 + wide / 2.0) - line(here, wide / 2.0));
++    const parabolas = (at(Value.exp, 1 + wide) - parabola(here, wide)) / (at(Value.exp, 1 + wide / 2.0) - parabola(here, wide / 2.0));
++    try std.testing.expectApproxEqAbs(4, lines, 0.05);
++    try std.testing.expectApproxEqAbs(8, parabolas, 0.05);
++}
++
++test "e to the power of x from its series" {
++    for ([_]f64{ -2, 0, 0.5, 1, 3 }) |x| try std.testing.expectApproxEqAbs(@exp(x), exp(x, 25), 1e-12);
++}
++
++test "on a x²/2, a rate under 2/a arrives and one above it flies away" {
++    for ([_]f64{ 1, 4, 10 }) |a| {
++        for ([_]f64{ 0.95, 1.05 }) |much| {
++            const rate = much * 2 / a;
++            var x: f64 = 1;
++            for (0..200) |_| x -= rate * a * x;
++            try std.testing.expectEqual(much < 1, @abs(x) < 1e-3);
++        }
++    }
++}
++
++test "Newton's steps find the lowest point fast" {
++    var x: f64 = 2;
++    for (0..7) |_| x = newton(dip, x);
++    try std.testing.expectApproxEqAbs(@as(f64, @log(2.0)), x, 1e-12);
++}

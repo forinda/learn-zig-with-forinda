@@ -1,0 +1,100 @@
+{{-- Steps downhill in a bowl, whose bend decides how large they may be (the Curvature page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const LAST = 20
+  let bend = state(1)
+  let rate = state(0.3)
+  let steps = state(LAST)
+  const height = (x: number) => (bend * x * x) / 2
+  const bowl = () =>
+    Array.from(
+      { length: 121 },
+      (_, i) => (-6 + i / 10).toFixed(1) + ',' + (-Math.min(height(-6 + i / 10), 40)).toFixed(3),
+    ).join(' ')
+  const path = () => {
+    const out = [4]
+    while (out.length <= steps && Math.abs(out.at(-1)!) < 100) out.push(out.at(-1)! * (1 - rate * bend))
+    return out
+  }
+  const factor = () => 1 - rate * bend
+  const says = () =>
+    Math.abs(factor()) > 1.0001
+      ? 'it flies away'
+      : Math.abs(factor()) > 0.9999
+        ? 'it jumps for ever'
+        : Math.abs(factor()) < 0.0001
+          ? 'there in one step'
+          : factor() < 0
+            ? 'it jumps across'
+            : 'it slides down'
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    steps = steps >= LAST ? 0 : steps + 1
+    timer = setTimeout(tick, steps >= LAST ? 1500 : 200)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      steps = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-6 -9 12 10" role="img" aria-label="A bowl, and a point that goes down in it step by step">
+    <path class="grid" [d]="grid(-6, -9, 12, 10)" />
+    <path class="ring" d="M-6 0H6M0 -9V1" />
+    <polyline class="goal" [points]="bowl()" />
+    <polyline
+      class="path"
+      [points]="
+        path()
+          .map((x) => x.toFixed(3) + ',' + (-height(x)).toFixed(3))
+          .join(' ')
+      "
+    />
+    @for (x of path(); track $index) {
+      <circle class="rider" r="0.1" [cx]="x" [cy]="-height(x)" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Bend
+      <input type="range" min="0.25" max="1" step="0.05" [value]="bend" (input)="bend = Number($event.target.value)" />
+      <output>{{ bend.toFixed(2) }}</output></label
+    >
+    <label
+      >Rate
+      <input type="range" min="0.1" max="3" step="0.05" [value]="rate" (input)="rate = Number($event.target.value)" />
+      <output>{{ rate.toFixed(2) }}</output></label
+    >
+    <label
+      >Steps
+      <input type="range" min="0" max="20" step="1" [value]="steps" (input)="steps = Number($event.target.value)" />
+      <output>{{ steps }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">each step makes x {{ factor().toFixed(2) }} times as large: {{ says() }}</p>
+  <figcaption>
+    A square is 1 wide and 1 high. The first step begins where x is 4. Find the rate that gets there in one step. Then
+    change the bend, and find it again. What does it have to do with the bend?
+  </figcaption>
+</figure>
