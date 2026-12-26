@@ -1,0 +1,106 @@
+{{-- The slope on its way back through a new network, on a scale of powers of ten (the Why it forgets page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const size = 16
+  let gain = state(1)
+  let seed = state(1)
+  let steps = state(14)
+  // A network with random weights reads 25 random words. Then a slope goes back through all of them.
+  const sizes = derived(() => {
+    const draw = chance(seed)
+    const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+    const row = (scale: number) => Array.from({ length: size }, () => scale * normal())
+    const own = Array.from({ length: size }, () => row(gain / Math.sqrt(size)))
+    const words = Array.from({ length: 25 }, () => row(1 / Math.sqrt(size)))
+    let memory = row(0)
+    const memories = words.map(
+      (word) =>
+        (memory = word.map((w, k) => Math.tanh(w + memory.reduce((sum, old, j) => sum + old * own[j]![k]!, 0)))),
+    )
+    let slope = row(1)
+    const start = Math.hypot(...slope)
+    return memories.reverse().map((now) => {
+      const long = Math.hypot(...slope) / start
+      const through = slope.map((s, k) => s * (1 - now[k]! ** 2))
+      slope = own.map((weights) => weights.reduce((sum, w, k) => sum + w * through[k]!, 0))
+      return long
+    })
+  })
+  const y = (value: number) => 17 - 2 * Math.max(-8, Math.min(8, Math.log10(value)))
+  const show = (value: number) => (value < 0.01 || value >= 1000 ? value.toExponential(1) : value.toFixed(2))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (steps < 24) steps++
+    else {
+      steps = 0
+      gain = gain >= 3 ? 0.5 : gain + 0.5
+    }
+    timer = setTimeout(tick, steps === 24 ? 1500 : 110)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      steps = 24
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 34"
+    role="img"
+    aria-label="Dots for the size of the slope, from the last word on the right back to the first on the left"
+  >
+    <path class="grid" [d]="grid(9, 1, 54, 32, 4)" />
+    <path class="path" d="M9 17h54" opacity="0.5" />
+    <text font-size="2.2" text-anchor="end" x="8" y="9.7">10000</text>
+    <text font-size="2.2" text-anchor="end" x="8" y="17.7">1</text>
+    <text font-size="2.2" text-anchor="end" x="8" y="25.7">0.0001</text>
+    @for (value of sizes; track $index; let n = $index) {
+      @if (n <= steps) {
+        <circle class="rider" [cx]="61.5 - 2.1 * n" [cy]="y(value)" r="0.9" />
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Weights
+      <input type="range" min="0.5" max="3" step="0.25" [value]="gain" (input)="gain = Number($event.target.value)" />
+      <output>{{ `× ${gain}` }}</output></label
+    >
+    <label
+      >Network
+      <input type="range" min="1" max="8" step="1" [value]="seed" (input)="seed = Number($event.target.value)" />
+      <output>{{ seed }}</output></label
+    >
+    <label
+      >Steps back
+      <input type="range" min="0" max="24" step="1" [value]="steps" (input)="steps = Number($event.target.value)" />
+      <output>{{ steps }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ steps }} steps back, {{ show(sizes[steps]!) }} of the slope is left</p>
+  <figcaption>
+    Each square up is a hundred times as much, and each square down is a hundredth. On the right is the last word. Try
+    several networks with the same size of weights. Can you find one that keeps its slope near 1 all the way?
+  </figcaption>
+</figure>
