@@ -439,11 +439,12 @@ export const ai: Project[] = [
     slug: 'words',
     code: 'ai',
     title: 'Words',
-    summary: 'How text becomes numbers: pieces that a program finds by itself, and a network that reads them one by one and remembers.',
+    summary: 'How text becomes numbers: pieces that a program finds by itself, and a network that reads them one by one and remembers, and why it still forgets.',
     buildsOn: ['basics', 'structure', 'memory'],
     competencies: [
       'I can build a tokenizer that learns its pieces from a text, and gets every text back byte for byte',
       'I can build a network that reads a text of any length into a memory, and send slopes back through time',
+      'I can explain why slopes fade or explode through time, measure how far back a network remembers, and clip its slopes',
     ],
   },
 ]
