@@ -1,0 +1,151 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,10 +1,10 @@
+-//! gfx: the mathematics of drawing and motion. Step 4: which way something is, and which way to turn.
++//! gfx: the mathematics of drawing and motion. Step 5: waves in time, and a picture that moves.
++//! `zig build run` prints a table and a picture; `zig build run -- move` lets the picture move for 6 seconds.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+-const direction = @import("direction.zig");
+-const geometry = @import("geometry.zig");
++const wave = @import("wave.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -12,47 +12,68 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
++    const args = try init.minimal.args.toSlice(init.arena.allocator());
++    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
++
+-    const bike: geometry.Point = .{ .x = 0, .y = 0 };
+-    const riders = [_]geometry.Point{ .{ .x = 3, .y = 4 }, .{ .x = -3, .y = 4 }, .{ .x = -3, .y = -4 }, .{ .x = 3, .y = -4 } };
+-    try out.writeAll("along    up   slope    atan   atan2\n");
+-    for (riders) |r| {
+-        const slope = r.y / r.x;
+-        const a = direction.towards(bike, r);
+-        try out.print("{d:>5} {d:>5}  {d:>6.2}  {d:>6.1}  {d:>6.1}\n", .{ r.x, r.y, slope, angle.degrees(std.math.atan(slope)), angle.degrees(a) });
++    const bob: wave.Wave = .{ .height = 2, .rate = 0.5 };
++    const ahead: wave.Wave = .{ .height = 2, .rate = 0.5, .start = angle.radians(90) };
++    const beat: wave.Wave = .{ .height = 1, .rate = 0.5 };
++    try out.writeAll("seconds    bob  ahead  light\n");
++    for ([_]f32{ 0, 0.25, 0.5, 1, 1.5, 2, 2.5 }) |t| {
++        const light = wave.between(20, 100, beat.at(t));
++        try out.print("{d:>7.2}  {d:>5.2}  {d:>5.2}  {d:>4.0}%\n", .{ t, tidy(bob.at(t)), tidy(ahead.at(t)), light });
+     }
+     try out.writeAll("\n");
++    try picture(0).write(out);
++}
+ 
+-    const target: geometry.Point = .{ .x = 2, .y = 1 };
++/// The sea at one moment. Every column is the same wave, but the further right, the later it is. The float in the
++/// middle is one of them.
++fn picture(seconds: f32) Canvas {
+     var canvas: Canvas = .{};
+-    var y: f32 = -5;
+-    while (y <= 5) : (y += 1) {
+-        var x: f32 = -5;
+-        while (x <= 5) : (x += 1) {
+-            const here: geometry.Point = .{ .x = x, .y = y };
+-            canvas.plot(here, direction.arrow(direction.towards(here, target)));
+-        }
++    for (0..Canvas.width) |column| {
++        const x = @as(f32, @floatFromInt(column)) / 2 - 5.5;
++        const water: wave.Wave = .{ .height = 3, .rate = 0.5, .start = -0.8 * x };
++        canvas.plot(.{ .x = x, .y = water.at(seconds) }, if (x == 0) 'O' else '~');
+     }
+-    canvas.plot(target, 'o');
+-    try canvas.write(out);
+-    try out.writeAll("\n");
++    return canvas;
++}
++
++/// Draws a picture 30 times a second, each one over the last.
++fn move(io: std.Io, out: *std.Io.Writer) !void {
++    for (0..180) |frame| {
++        // Up to the first line of the last picture, and clear from there down.
++        if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++        try picture(@as(f32, @floatFromInt(frame)) / 30).write(out);
++        try out.flush();
++        try io.sleep(.fromMilliseconds(33), .awake);
++    }
++}
++
++/// Rounding leaves numbers like -0.00000009 where the answer is 0: they'd print as -0.00.
++fn tidy(x: f32) f32 {
++    return if (@abs(x) < 0.005) 0 else x;
++}
+ 
+-    const facing = angle.radians(170);
+-    const wanted = angle.radians(-170);
+-    try out.print("170 to -170: subtract {d:.0}, turn {d:.0}\n", .{
+-        angle.degrees(wanted - facing), angle.degrees(direction.turn(facing, wanted)),
+-    });
++test "the sea moves right: half a second later, every crest is further along" {
++    // A quarter of a wave later, the column at x has the height the one a quarter of a wave to its left had.
++    const quarter = std.math.pi / 2.0 / 0.8;
++    const here: wave.Wave = .{ .height = 3, .rate = 0.5, .start = -0.8 * 2.0 };
++    const left: wave.Wave = .{ .height = 3, .rate = 0.5, .start = -0.8 * (2.0 - quarter) };
++    try std.testing.expectApproxEqAbs(left.at(0), here.at(0.5), 0.0001);
+ }
+ 
+ test {
+     _ = angle;
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+-    _ = direction;
+-    _ = geometry;
++    _ = @import("direction.zig");
++    _ = @import("geometry.zig");
++    _ = wave;
+ }
+diff --git src/wave.zig src/wave.zig
+new file mode 100644
+--- /dev/null
++++ src/wave.zig
+@@ -0,0 +1,47 @@
++//! Things that go up and down in time.
++
++const std = @import("std");
++
++/// A height that rises and falls, `rate` times a second, between `height` above 0 and `height` below it.
++pub const Wave = struct {
++    height: f32,
++    rate: f32,
++    /// How far into the wave it is at 0 seconds, in radians.
++    start: f32 = 0,
++
++    pub fn at(wave: Wave, seconds: f32) f32 {
++        return wave.height * @sin(2 * std.math.pi * wave.rate * seconds + wave.start);
++    }
++};
++
++/// Moves a sine, from -1 to 1, to the range from `low` to `high`.
++pub fn between(low: f32, high: f32, sine: f32) f32 {
++    return low + (high - low) * (sine + 1) / 2;
++}
++
++test "a wave repeats after 1 / rate seconds" {
++    const w: Wave = .{ .height = 3, .rate = 4, .start = 1 };
++    for (0..20) |i| {
++        const t = @as(f32, @floatFromInt(i)) * 0.03;
++        try std.testing.expectApproxEqAbs(w.at(t), w.at(t + 0.25), 0.0001);
++    }
++}
++
++test "the top comes after a quarter of a wave, and the bottom after three" {
++    const w: Wave = .{ .height = 3, .rate = 0.5 };
++    try std.testing.expectApproxEqAbs(0, w.at(0), 0.0001);
++    try std.testing.expectApproxEqAbs(3, w.at(0.5), 0.0001);
++    try std.testing.expectApproxEqAbs(-3, w.at(1.5), 0.0001);
++}
++
++test "between reaches both ends, and the middle" {
++    try std.testing.expectApproxEqAbs(20, between(20, 100, -1), 0.0001);
++    try std.testing.expectApproxEqAbs(60, between(20, 100, 0), 0.0001);
++    try std.testing.expectApproxEqAbs(100, between(20, 100, 1), 0.0001);
++}
