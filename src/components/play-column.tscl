@@ -1,0 +1,115 @@
+{{-- A column with a few flat sides, from above and from the front: one brightness for each side, or mixed between its
+     corners (the Light and shade page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { partFor } from '~/light.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let sides = state(8)
+  let sun = state(230)
+  let smooth = state(false)
+  let running = state(false)
+  const STRIPES = 48
+  type Place = [number, number]
+  const radians = (degrees: number) => (degrees * Math.PI) / 180
+  const corner = (i: number): Place => [
+    Math.cos(((i + 0.5) / sides) * 2 * Math.PI),
+    Math.sin(((i + 0.5) / sides) * 2 * Math.PI),
+  ]
+  const bright = (x: number, y: number) => {
+    const length = Math.hypot(x, y)
+    return 0.08 + 0.92 * Math.max(0, (x * Math.cos(radians(sun)) + y * Math.sin(radians(sun))) / length)
+  }
+  /** The column from the front, stripe by stripe. You stand at the bottom of the upper drawing. */
+  const stripes = () =>
+    Array.from({ length: STRIPES }, (_, k) => {
+      const x = ((k + 0.5) / STRIPES) * 2 - 1
+      for (let i = 0; i < sides; i++) {
+        const [a, b] = [corner(i), corner(i + 1)]
+        // Seen from the front, only the sides whose right corner comes second.
+        if (a[0] > x || b[0] < x) continue
+        const t = (x - a[0]) / (b[0] - a[0])
+        const out: Place = smooth ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : [a[0] + b[0], a[1] + b[1]]
+        const part = Math.round(partFor(bright(...out)) * 255)
+        return `rgb(${part} ${part} ${part})`
+      }
+      return 'transparent'
+    })
+  const outline = () =>
+    'M' +
+    Array.from({ length: sides }, (_, i) =>
+      corner(i)
+        .map((n, axis) => (axis === 0 ? n * 2 : -n * 2).toFixed(3))
+        .join(' '),
+    ).join('L') +
+    'Z'
+  /** The arrows that point straight out: one in the middle of each side, or one at each corner. */
+  const arrows = () =>
+    Array.from({ length: sides }, (_, i) => {
+      const [a, b] = [corner(i), corner(i + 1)]
+      const at: Place = smooth ? a : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+      const length = Math.hypot(...at)
+      const [x, y] = [at[0] / length, at[1] / length]
+      return `M${at[0] * 2} ${-at[1] * 2}L${at[0] * 2 + x * 0.7} ${-at[1] * 2 - y * 0.7}`
+    }).join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    sun = (sun + 2) % 360
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sun = (sun + 30) % 360
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-4 -4 8 11"
+    role="img"
+    aria-label="Above, a column with flat sides seen from above, with arrows pointing out of it and the sun going round. Below, the same column from the front, in stripes or smoothly shaded"
+  >
+    <path class="grid" [d]="grid(-4, -4, 8, 11)" />
+    <path class="ring" [d]="arrows()" />
+    <path class="path" [d]="outline()" />
+    <circle class="rider" r="0.3" [cx]="3.5 * Math.cos(radians(sun))" [cy]="-3.5 * Math.sin(radians(sun))" />
+    <g shape-rendering="crispEdges">
+      @for (color of stripes(); track $index; let i = $index) {
+        <rect [x]="-2 + (i * 4) / STRIPES" y="4" [width]="4 / STRIPES" height="2.5" [fill]="color" />
+      }
+    </g>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Sides
+      <input type="range" min="4" max="24" step="2" [value]="sides" (input)="sides = Number($event.target.value)" />
+      <output>{{ sides }}</output></label
+    >
+    <label
+      >Sun
+      <input type="range" min="0" max="359" [value]="sun" (input)="sun = Number($event.target.value)" />
+      <output>{{ sun }}°</output></label
+    >
+    <button type="button" [aria-pressed]="smooth" (click)="smooth = !smooth">Smooth</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    Above, the column from above, and the dot is the sun. A square is half as wide as the column's radius. Below, the
+    same column from the front. How many sides does it need until it looks round? And with Smooth?
+  </figcaption>
+</figure>
