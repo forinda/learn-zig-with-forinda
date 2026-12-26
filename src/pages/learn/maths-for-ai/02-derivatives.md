@@ -106,10 +106,8 @@ There's something nice about its slope: you can work it out from the result alon
 
 Tests first: the slope of `sigmoid` agrees with the measured one for many u from -10 to 10. The chain rule is in it: `sigmoid(3x)` is three times as steep at 0 as `sigmoid(x)`. And at u = 50 the slope is almost 0. What does that mean for a chain that goes through it?
 
+If you'd like more: write the way back from `sigmoid`, a function that gets y and gives x. Start at $y = 1 / (1 + e^{-x})$, and turn it round step by step until x stands alone. Then give it a slope, too. The page says how the slope of a mirror image comes about, with `ln`. Does it work here as well?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Write the way back from `sigmoid`: a function that gets y and gives x. You can find it like our `ln`, by halving. But there's also a formula, and you can work it out: start at $y = 1 / (1 + e^{-x})$, and turn it round step by step until x stands alone. Test that both ways agree. Then give it a slope, too. The page says how the slope of a mirror image comes about, with `ln`. Does it work here as well?

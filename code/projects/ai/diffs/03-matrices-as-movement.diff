@@ -1,0 +1,467 @@
+diff --git src/agama.zig src/agama.zig
+new file mode 100644
+--- /dev/null
++++ src/agama.zig
+@@ -0,0 +1,21 @@
++//! Agama, the course's lizard, as an outline: a list of corners.
++
++const Plot = @import("plot.zig").Plot;
++const Square = @import("matrix.zig").Square;
++
++const outline = [_][2]f64{
++    .{ 3.6, 0.6 },   .{ 3.2, 1.2 },  .{ 2.2, 1.3 },   .{ 1.6, 0.9 },   .{ 0.2, 1.1 },   .{ -1.4, 0.8 },
++    .{ -4.2, -0.4 }, .{ -1.4, 0.0 }, .{ -1.7, -1.3 }, .{ -1.0, -1.3 }, .{ -0.6, -0.1 }, .{ 0.9, 0.0 },
++    .{ 1.0, -1.3 },  .{ 1.7, -1.3 }, .{ 1.6, 0.1 },   .{ 2.6, 0.2 },
++};
++
++/// Moves the corners, and draws straight lines between them. A matrix keeps lines straight, so that's enough.
++pub fn draw(plot: *Plot, m: Square, char: u8) void {
++    for (outline, 0..) |corner, i| {
++        const a = m.move(corner);
++        const b = m.move(outline[(i + 1) % outline.len]);
++        plot.between(a, b, char);
++    }
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,17 @@
+-//! ai: artificial intelligence from the ground up. Step 2: derivatives, the slope of a curve at a single place.
+-//! `zig build run` prints measured slopes, and the same ones by the rules. `zig build run -- closer`, `tangent`, `area` and
+-//! `chain` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 3: matrices move whole spaces.
++//! `zig build run` prints numbers and pictures. `zig build run -- space`, `again`, `flatten` and `cube` move until you press
++//! Ctrl+C.
+ 
+ const std = @import("std");
+-const derivative = @import("derivative.zig");
+-const Value = derivative.Value;
++const agama = @import("agama.zig");
++const matrix = @import("matrix.zig");
++const Matrix = matrix.Matrix;
++const Square = matrix.Square;
+ const Plot = @import("plot.zig").Plot;
+ 
++/// A character is twice as high as it's wide, so this window doesn't squeeze what's in it.
++const window: @import("plot.zig").Window = .{ .left = -6, .right = 6 };
++
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+@@ -14,148 +19,173 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, closer, tangent, area, chain };
++    const Mode = enum { all, space, again, flatten, cube };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("closer, tangent, area or chain\n");
++        return out.writeAll("space, again, flatten or cube\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     switch (mode) {
+         .all => try all(out),
+-        .closer => try closer(init.io, out),
+-        .tangent => try tangent(init.io, out),
+-        .area => try area(init.io, out),
+-        .chain => try chain(init.io, out),
++        .space => try space(init.io, out),
++        .again => try again(init.io, out),
++        .flatten => try flatten(init.io, out),
++        .cube => try cube(init.io, out),
+     }
+ }
+ 
++const flat: Square = .{ .numbers = .{ .{ 1, 2 }, .{ 0.5, 1 } } };
++
+ fn all(out: *std.Io.Writer) !void {
+-    try out.writeAll("x^2 at 1:      h   slope\n");
+-    for ([_]f64{ 2, 1, 0.5, 0.1, 0.01, 0.001 }) |h| {
+-        try out.print("{d:>16} {d:>7.3}\n", .{ h, derivative.between(derivative.square, 1, h) });
++    var plot: Plot = .init(window);
++    agama.draw(&plot, matrix.same, '.');
++    agama.draw(&plot, matrix.turn(90), '#');
++    try out.writeAll("Agama, and turned by 90 degrees\n");
++    try plot.write(out);
++
++    const third = matrix.turn(30);
++    try out.writeAll("\nturned by 30 three times     turned by 90\n");
++    for (third.times(2, third).times(2, third).numbers, matrix.turn(90).numbers) |a, b| {
++        try out.print("{d:>8.3} {d:>8.3}          {d:>8.3} {d:>8.3}\n", .{ tidy(a[0]), tidy(a[1]), tidy(b[0]), tidy(b[1]) });
+     }
+-
+-    try out.writeAll("\nat x = 2        paper   by rules   measured\n");
+-    for (derivative.examples) |example| {
+-        try out.print("{s:<12} {d:>8.4} {d:>10.4} {d:>10.4}\n", .{
+-            example.name, example.paper(2), example.function(.variable(2)).slope, derivative.measured(example.function, 2, 1e-5),
+-        });
++
++    try out.writeAll("\nlonger by   10 times   50 times    100 times\n");
++    for ([_]f64{ 0.9, 1, 1.1 }) |longer| {
++        try out.print("{d:>9}", .{longer});
++        const once: Square = .{ .numbers = .{ .{ longer, 0 }, .{ 0, longer } } };
++        var m = matrix.same;
++        for (1..101) |i| {
++            m = once.times(2, m);
++            if (i == 10 or i == 50 or i == 100) try out.print(" {d:>10.5}", .{m.move(.{ 1, 0 })[0]});
++        }
++        try out.writeAll("\n");
+     }
+-
+-    try out.writeAll("\ne^x at 1:  h   off, one side   off, both sides\n");
+-    var h: f64 = 0.1;
+-    for (1..16) |digits| {
+-        try out.print("       1e-{d:<2} {e:>15.0} {e:>17.0}\n", .{
+-            digits, @abs(derivative.between(Value.exp, 1, h) - std.math.e), @abs(derivative.measured(Value.exp, 1, h) - std.math.e),
+-        });
+-        h /= 10;
++
++    try out.writeAll("\na flat matrix: every area gets ");
++    try out.print("{d} times as large\n", .{matrix.larger(flat)});
++    for ([_][2]f64{ .{ 2, 0 }, .{ 0, 1 }, .{ 4, -1 } }) |point| {
++        try out.print("{d:>3}, {d:>2} goes to {d}, {d}\n", .{ point[0], point[1], flat.move(point)[0], flat.move(point)[1] });
+     }
++    try out.print("a way back? {s}\n", .{if (matrix.back(flat) == null) "no" else "yes"});
++
++    const first: Matrix(3, 2) = .{ .numbers = .{ .{ 1, 1 }, .{ 1, -1 }, .{ 0, 2 } } }; // 2 numbers in, 3 out
++    const second: Matrix(1, 3) = .{ .numbers = .{.{ 1, 2, -1 }} }; // 3 in, 1 out: a neuron without its bias
++    const both = second.times(2, first); // so 2 in, 1 out
++    try out.print("\ntwo layers: {any}, then {any}\n", .{ first.move(.{ 3, 2 }), second.move(first.move(.{ 3, 2 })) });
++    try out.print("in one:     {any}, with the weights {any}\n", .{ both.move(.{ 3, 2 }), both.numbers[0] });
+ }
+ 
+-/// Two points on the graph of x², and the line through them. The second one comes closer and closer.
+-fn closer(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (0..90) |i| {
+-        const h = 1.5 * std.math.pow(f64, 0.94, @floatFromInt(i));
+-        const slope = derivative.between(derivative.square, 1, h);
+-        var plot: Plot = .init(.{ .left = -2, .right = 4, .low = -1, .high = 7 });
+-        plot.graph(plain(derivative.square), '.');
+-        plot.straight(1, 1, slope, '*');
+-        plot.dot(1, 1, 'O');
+-        plot.dot(1 + h, (1 + h) * (1 + h), 'O');
+-        try show(out, plot);
+-        try out.print("h {d:.4}   slope {d:.4}\x1b[K\n", .{ h, slope });
+-        try pause(io, out, if (i == 89) 1500 else 60);
+-    };
++/// Rounding leaves a tiny number where 0 belongs, and "-0.000" looks odd.
++fn tidy(x: f64) f64 {
++    return if (@abs(x) < 1e-9) 0 else x;
+ }
+-
+-/// A point goes along three graphs with the line that has its slope. The s are the slopes it has had so far: a graph too.
+-fn tangent(io: std.Io, out: *std.Io.Writer) !void {
+-    const functions = [_]*const fn (Value) Value{ derivative.square, derivative.hills, Value.exp };
+-    while (true) inline for (functions) |function| {
+-        for (0..121) |i| {
+-            const x = -3 + @as(f64, @floatFromInt(i)) / 20;
+-            const here = function(.variable(x));
+-            var plot: Plot = .init(.{});
+-            plot.graph(plain(function), '.');
+-            plot.straight(x, here.y, here.slope, '*');
+-            for (0..i + 1) |j| {
+-                const before = -3 + @as(f64, @floatFromInt(j)) / 20;
+-                plot.dot(before, function(.variable(before)).slope, 's');
+-            }
+-            plot.dot(x, here.y, 'O');
+-            try show(out, plot);
+-            try out.print("x {d:>5.2}   y {d:>5.2}   slope {d:>5.2}\x1b[K\n", .{ x, here.y, here.slope });
+-            try pause(io, out, 50);
++
++/// The squares of the paper, and Agama on it, go where a few matrices take them.
++fn space(io: std.Io, out: *std.Io.Writer) !void {
++    const kinds = [_]struct { []const u8, Square }{
++        .{ "a turn by 45 degrees", matrix.turn(45) },
++        .{ "wider and lower", .{ .numbers = .{ .{ 1.5, 0 }, .{ 0, 0.5 } } } },
++        .{ "a slant", .{ .numbers = .{ .{ 1, 1 }, .{ 0, 1 } } } },
++        .{ "a mirror", .{ .numbers = .{ .{ -1, 0 }, .{ 0, 1 } } } },
++        .{ "flat", flat },
++    };
++    while (true) for (kinds) |kind| {
++        const name, const goal = kind;
++        for (0..101) |i| {
++            // There, a moment's rest, and back.
++            const time = @as(f64, @floatFromInt(i)) / 100;
++            const m = matrix.part(goal, @min(1, 3 * @min(time, 1 - time)));
++            var plot: Plot = .init(window);
++            paper(&plot, m);
++            agama.draw(&plot, m, '#');
++            try show(out, plot, name);
++            try pause(io, out, 40);
+         }
+     };
+ }
+ 
+-/// A function for the plotter: only the number, without its slope.
+-fn plain(comptime function: *const fn (Value) Value) *const fn (f64) f64 {
+-    return struct {
+-        fn f(x: f64) f64 {
+-            return derivative.at(function, x);
++/// Every second line of the squared paper.
++fn paper(plot: *Plot, m: Square) void {
++    var at: f64 = -8;
++    while (at <= 8) : (at += 2) {
++        plot.between(m.move(.{ at, -8 }), m.move(.{ at, 8 }), '.');
++        plot.between(m.move(.{ -8, at }), m.move(.{ 8, at }), '.');
++    }
++}
++
++/// The same matrix again and again: a turn, and a little shorter, equally long or longer.
++fn again(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for ([_]f64{ 0.95, 1, 1.05 }) |longer| {
++        const once = matrix.turn(15).times(2, .{ .numbers = .{ .{ longer, 0 }, .{ 0, longer } } });
++        var plot: Plot = .init(window);
++        var point: [2]f64 = if (longer > 1) .{ 0.5, 0 } else .{ 3.5, 0 };
++        for (0..61) |i| {
++            plot.dot(point[0], point[1], 'o');
++            var name: [64]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "{d} times as long, {d} times over", .{ longer, i }) catch unreachable);
++            point = once.move(point);
++            try pause(io, out, 80);
+         }
+-    }.f;
++        try pause(io, out, 1000);
++    };
+ }
+ 
+-/// A rectangle, 3 by 2, whose sides both grow by h. The new area is two strips and a corner.
+-fn area(io: std.Io, out: *std.Io.Writer) !void {
++/// The space gets flat. A and B are two points, until they aren't.
++fn flatten(io: std.Io, out: *std.Io.Writer) !void {
+     var time: f64 = 0;
+-    while (true) : (time += 0.04) {
+-        const h = 0.75 * (1 + @cos(time)); // from 1.5 down to 0, and back
+-        const a = 8 * 3; // 8 characters or 4 lines are 1 long
+-        const b = 4 * 2;
+-        const wide: usize = @intFromFloat(@round(8 * h));
+-        const high: usize = @intFromFloat(@round(4 * h));
+-        try out.writeAll("\x1b[H");
+-        for (0..14) |l| {
+-            for (0..a + 12) |c| try out.writeByte(if (l < b and c < a) '#' //
+-                else if (l < b and c < a + wide) '1' //
+-                else if (l < b + high and c < a) '2' //
+-                else if (l < b + high and c < a + wide) '+' //
+-                else ' ');
+-            try out.writeAll("\x1b[K\n");
+-        }
+-        try out.print("h {d:.3}   strips {d:.3} + {d:.3}   corner {d:.3}\x1b[K\n", .{ h, 2 * h, 3 * h, h * h });
+-        try out.writeAll("for each h: 2 + 3, and the corner still ");
+-        try out.print("{d:.3}\x1b[K\n", .{h});
+-        try pause(io, out, 60);
++    while (true) : (time += 0.03) {
++        const m = matrix.part(flat, (1 - @cos(time)) / 2);
++        var plot: Plot = .init(window);
++        paper(&plot, m);
++        const a = m.move(.{ 2, 0 });
++        const b = m.move(.{ 0, 1 });
++        plot.dot(a[0], a[1], 'A');
++        plot.dot(b[0], b[1], 'B');
++        var name: [64]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "areas get {d:.2} times as large", .{matrix.larger(m)}) catch unreachable);
++        try pause(io, out, 40);
+     }
+ }
+ 
+-/// x moves to and fro. u moves twice as far, and y three times as far as u.
+-fn chain(io: std.Io, out: *std.Io.Writer) !void {
+-    var time: f64 = 0;
+-    while (true) : (time += 0.06) {
+-        const x = @sin(time);
+-        try out.writeAll("\x1b[H");
+-        for ([_]struct { u8, f64 }{ .{ 'x', x }, .{ 'u', 2 * x }, .{ 'y', 3 * (2 * x) } }) |row| {
+-            const name, const number = row;
+-            var track: [61]u8 = @splat('-');
+-            track[30] = '+';
+-            track[@intFromFloat(@round(30 + 5 * number))] = 'O';
+-            try out.print("{c} {s} {d:>5.2}\x1b[K\n\x1b[K\n", .{ name, track, number });
+-        }
+-        try pause(io, out, 50);
++/// A cube has corners of 3 numbers, and a picture has points of 2. A 2 x 3 matrix goes from one to the other.
++fn cube(io: std.Io, out: *std.Io.Writer) !void {
++    var degrees: f64 = 0;
++    while (true) : (degrees += 2) {
++        const camera = matrix.camera(degrees);
++        var plot: Plot = .init(window);
++        for (0..8) |i| for (0..3) |axis| {
++            // Each corner is three yes or no: right, up, near. An edge changes one of them.
++            const other = i ^ (@as(usize, 1) << @intCast(axis));
++            if (other > i) plot.between(camera.move(corner(i)), camera.move(corner(other)), '#');
++        };
++        try show(out, plot, "a cube in space, on flat paper");
++        try pause(io, out, 40);
+     }
+ }
++
++fn corner(number: usize) [3]f64 {
++    var out: [3]f64 = undefined;
++    for (&out, 0..) |*side, axis| side.* = if (number >> @intCast(axis) & 1 == 1) 2 else -2;
++    return out;
++}
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+-fn show(out: *std.Io.Writer, plot: Plot) !void {
+-    try out.writeAll("\x1b[H");
++fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
++    try out.print("\x1b[H{s}\x1b[K\n", .{name});
+     for (plot.cells) |cells| try out.print("{s}\x1b[K\n", .{&cells});
+ }
+ 
+@@ -165,7 +195,9 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+ test {
+-    _ = derivative;
++    _ = agama;
++    _ = matrix;
++    _ = @import("derivative.zig");
+     _ = @import("functions.zig");
+     _ = @import("plot.zig");
+ }
+diff --git src/matrix.zig src/matrix.zig
+new file mode 100644
+--- /dev/null
++++ src/matrix.zig
+@@ -0,0 +1,121 @@
++//! Matrices whose shape is part of their type, and what they do to a space.
++
++const std = @import("std");
++
++/// So many rows and columns. It takes a list of `columns` numbers to one of `rows` numbers.
++pub fn Matrix(comptime rows: usize, comptime columns: usize) type {
++    return struct {
++        numbers: [rows][columns]f64,
++
++        const Self = @This();
++
++        /// First `b`, and then `a`. The middle must fit: `b` has as many rows as `a` has columns.
++        pub fn times(a: Self, comptime wide: usize, b: Matrix(columns, wide)) Matrix(rows, wide) {
++            var out: Matrix(rows, wide) = undefined;
++            for (&out.numbers, a.numbers) |*row, from| {
++                for (row, 0..) |*number, c| {
++                    number.* = 0;
++                    for (from, b.numbers) |weight, other| number.* += weight * other[c];
++                }
++            }
++            return out;
++        }
++
++        /// Where a point goes.
++        pub fn move(a: Self, point: [columns]f64) [rows]f64 {
++            var out: [rows]f64 = @splat(0);
++            for (&out, a.numbers) |*sum, row| {
++                for (row, point) |weight, number| sum.* += weight * number;
++            }
++            return out;
++        }
++    };
++}
++
++pub const Square = Matrix(2, 2);
++
++pub const same: Square = .{ .numbers = .{ .{ 1, 0 }, .{ 0, 1 } } };
++
++pub fn turn(degrees: f64) Square {
++    const angle = std.math.degreesToRadians(degrees);
++    return .{ .numbers = .{ .{ @cos(angle), -@sin(angle) }, .{ @sin(angle), @cos(angle) } } };
++}
++
++/// How many times larger every area gets. 0: everything ends on a line, or in a point.
++pub fn larger(m: Square) f64 {
++    const n = m.numbers;
++    return n[0][0] * n[1][1] - n[0][1] * n[1][0];
++}
++
++/// The matrix that brings every point back. There's none if the space is flat now.
++pub fn back(m: Square) ?Square {
++    const area = larger(m);
++    if (@abs(area) < 1e-12) return null;
++    const n = m.numbers;
++    return .{ .numbers = .{ .{ n[1][1] / area, -n[0][1] / area }, .{ -n[1][0] / area, n[0][0] / area } } };
++}
++
++/// Part of the way from doing nothing to `m`: 0 is nothing, 1 is all of it.
++pub fn part(m: Square, much: f64) Square {
++    var out = same;
++    for (&out.numbers, m.numbers) |*row, goals| {
++        for (row, goals) |*number, goal| number.* += (goal - number.*) * much;
++    }
++    return out;
++}
++
++/// From space to a flat picture: 3 numbers in, 2 out. The camera goes round by `degrees` and looks down a little.
++pub fn camera(degrees: f64) Matrix(2, 3) {
++    const round = std.math.degreesToRadians(degrees);
++    const down = std.math.degreesToRadians(25.0);
++    return .{ .numbers = .{
++        .{ @cos(round), 0, @sin(round) },
++        .{ @sin(round) * @sin(down), @cos(down), -@cos(round) * @sin(down) },
++    } };
++}
++
++fn expectClose(expected: anytype, actual: @TypeOf(expected)) !void {
++    for (expected.numbers, actual.numbers) |e, a| {
++        for (e, a) |x, y| try std.testing.expectApproxEqAbs(x, y, 1e-12);
++    }
++}
++
++test "a turn by 30 degrees, three times, is one by 90" {
++    try expectClose(turn(90), turn(30).times(2, turn(30)).times(2, turn(30)));
++}
++
++test "multiplying first and moving first give the same point" {
++    const a: Matrix(3, 2) = .{ .numbers = .{ .{ 1, 3 }, .{ 2, 1 }, .{ 0, 2 } } };
++    const b: Matrix(2, 4) = .{ .numbers = .{ .{ 1, 0, -2, 5 }, .{ 0.5, 1, 3, -1 } } };
++    const point = [_]f64{ 1, -2, 3, 0.25 };
++    const both = a.times(4, b).move(point);
++    for (both, a.move(b.move(point))) |x, y| try std.testing.expectApproxEqAbs(x, y, 1e-12);
++}
++
++test "there and back" {
++    const slant: Square = .{ .numbers = .{ .{ 1, 0.5 }, .{ 0, 2 } } };
++    for ([_]Square{ turn(77), slant, turn(20).times(2, slant) }) |m| try expectClose(same, back(m).?.times(2, m));
++}
++
++test "flat: two points in one place, and no way back" {
++    const flat: Square = .{ .numbers = .{ .{ 1, 2 }, .{ 0.5, 1 } } };
++    try std.testing.expectEqual(0, larger(flat));
++    try std.testing.expectEqual(flat.move(.{ 2, 0 }), flat.move(.{ 0, 1 }));
++    try std.testing.expectEqual(null, back(flat));
++}
++
++test "the middle stays, and halfway stays halfway" {
++    const m = turn(33).times(2, .{ .numbers = .{ .{ 2, 1 }, .{ 0, 1 } } });
++    try std.testing.expectEqual([_]f64{ 0, 0 }, m.move(.{ 0, 0 }));
++    const a = m.move(.{ 1, 3 });
++    const b = m.move(.{ 5, -1 });
++    for (m.move(.{ 3, 1 }), a, b) |middle, x, y| try std.testing.expectApproxEqAbs((x + y) / 2, middle, 1e-12);
++}
+diff --git src/plot.zig src/plot.zig
+--- src/plot.zig
++++ src/plot.zig
+@@ -53,6 +53,14 @@ pub const Plot = struct {
+         }
+     }
+ 
++    /// A line from one place to another.
++    pub fn between(plot: *Plot, a: [2]f64, b: [2]f64, char: u8) void {
++        for (0..129) |i| {
++            const part = @as(f64, @floatFromInt(i)) / 128;
++            plot.dot(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, char);
++        }
++    }
++
+     pub fn write(plot: Plot, out: *std.Io.Writer) !void {
+         for (plot.cells) |cells| try out.print("{s}\n", .{std.mem.trimEnd(u8, &cells, " ")});
+     }
+@@ -78,6 +86,12 @@ test "a straight line through a place" {
+     for (plot.cells[6]) |cell| try std.testing.expectEqual('*', cell);
+ }
+ 
++test "a line between two places, also straight up" {
++    var plot: Plot = .init(.{});
++    plot.between(.{ 1, -4 }, .{ 1, 4 }, '*');
++    for (plot.cells) |cells| try std.testing.expectEqual('*', cells[30]);
++}
++
+ fn log(x: f64) f64 {
+     return @log(x);
+ }
