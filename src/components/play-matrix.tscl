@@ -2,6 +2,7 @@
      Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   // The corners of an F, 1.5 wide and 2 tall.
   const F = [
     [0, 0],
@@ -38,6 +39,7 @@
     role="img"
     aria-label="Two blue arrows from the middle, a pale F as drawn, and an orange F where the matrix puts it"
   >
+    <path class="grid" [d]="grid(-6, -4.6, 12, 9.2)" />
     <path class="ring" d="M-5.8 0H5.8M0 -4.4V4.4" />
     <polygon class="ring" [points]="drawn" />
     <polygon class="path" [points]="outline(ax, ay, ux, uy)" />

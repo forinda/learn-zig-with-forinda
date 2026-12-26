@@ -2,6 +2,7 @@
      Waves page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   import { browser, onDispose } from 'clarusjs/runtime'
   const SECONDS = 4
   const SCALE = 2 // how wide a second is
@@ -57,6 +58,7 @@
     role="img"
     aria-label="A wave over four seconds, a plain wave behind it, and a float at the left that goes up and down with it"
   >
+    <path class="grid" [d]="grid(-1.2, -2.2, 9.4, 4.4)" />
     <path class="ring" d="M-1.1 0H8.1M0 -2.1V2.1M2 -0.1V0.1M4 -0.1V0.1M6 -0.1V0.1M8 -0.1V0.1" />
     <polyline class="goal" [points]="plain" />
     <polyline class="path" [points]="line(height, rate, start)" />

@@ -1,6 +1,7 @@
 {{-- Adding two arrows: one after the other, in either order (the Points and arrows page). Styled in docs.css. --}}
 
 <script lang="ts">
+  import { grid } from '~/grid.ts'
   let ax = state(3)
   let ay = state(1)
   let bx = state(-1)
@@ -13,6 +14,7 @@
     role="img"
     aria-label="An orange arrow and a blue arrow, one after the other in both orders, and the point where both ways end"
   >
+    <path class="grid" [d]="grid(-6.4, -4.4, 12.8, 8.8)" />
     <path class="ring" d="M-6.2 0H6.2M0 -4.2V4.2" />
     <path class="ring" [d]="'M0 0L' + (ax + bx) + ' ' + -(ay + by)" />
     <path class="goal" [d]="'M0 0l' + bx + ' ' + -by + 'M' + ax + ' ' + -ay + 'l' + bx + ' ' + -by" />
