@@ -1,0 +1,92 @@
+{{-- 400 payments, a few of them fraud, and what a model says about each (the Precision and recall page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const ALL = 400
+  const draw = chance(17)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+  // Whether it's fraud follows from one number, so that a higher share only adds some.
+  const payments = Array.from({ length: ALL }, () => ({ luck: draw(), noise: normal() }))
+  let rare = state(3)
+  let line = state(1.5)
+  let shown = state(ALL)
+  const seen = () =>
+    payments.slice(0, shown).map(({ luck, noise }) => {
+      const fraud = 100 * luck < rare
+      const flagged = noise + (fraud ? 3 : 0) > line
+      return fraud ? (flagged ? 'caught' : 'missed') : flagged ? 'alarm' : 'quiet'
+    })
+  const count = (kind: string) => seen().filter((one) => one === kind).length
+  const percent = (part: number, all: number) => (all ? ((100 * part) / all).toFixed(1) + '%' : '-')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    shown = shown >= ALL ? 0 : shown + 2
+    timer = setTimeout(tick, shown >= ALL ? 2500 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = ALL
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.2 -0.2 25.4 16.4"
+    role="img"
+    aria-label="A field of 400 payments: a few orange, some of them only a ring, and some blue"
+  >
+    <path class="grid" [d]="grid(0, 0, 25, 16)" />
+    @for (kind of seen(); track $index; let i = $index) {
+      @if (kind !== 'quiet') {
+        <circle
+          [class]="kind === 'caught' ? 'rider' : kind === 'missed' ? 'path' : 'dot'"
+          r="0.36"
+          [cx]="(i % 25) + 0.5"
+          [cy]="Math.floor(i / 25) + 0.5"
+        />
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Fraud
+      <input type="range" min="0" max="50" step="1" [value]="rare" (input)="rare = Number($event.target.value)" />
+      <output>{{ rare + '%' }}</output></label
+    >
+    <label
+      >Line
+      <input type="range" min="-1" max="5" step="0.1" [value]="line" (input)="line = Number($event.target.value)" />
+      <output>{{ line.toFixed(1) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    caught {{ count('caught') }}, missed {{ count('missed') }}, alarms {{ count('alarm') }}. Right:
+    {{ percent(count('caught') + count('quiet'), shown) }}, always "no":
+    {{ percent(count('alarm') + count('quiet'), shown) }}
+  </p>
+  <figcaption>
+    Each square is one payment. Full orange is a fraud that was caught, an orange ring one that was missed, and blue a
+    false alarm. An empty square was good, and the model said so. Put the line at 5: what's the share of right answers
+    then?
+  </figcaption>
+</figure>
