@@ -17,7 +17,8 @@ export default defineConfig({
       components: { footer: '/src/parts/course-footer.tscl' },
       llms: {
         title: 'Zero to Hero in Zig',
-        summary: 'A course from zero programming to confident Zig 0.17, building a terminal cycling race: basics, memory, data structures, simulation, AI, file I/O, the build system, C libraries and networking.',
+        summary:
+          'A course from zero programming to confident Zig 0.17, building a terminal cycling race: basics, memory, data structures, simulation, AI, file I/O, the build system, C libraries and networking.',
         site: 'https://tutme.forinda.org',
       },
     }),
@@ -44,28 +45,41 @@ export default defineConfig({
           ['script', { type: 'module', src: '/code-output.js' }],
           // Google tag (gtag.js): Google Analytics.
           ['script', { async: true, src: 'https://www.googletagmanager.com/gtag/js?id=G-RV6YZYYD1F' }],
-          ['script', {}, "window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\ngtag('config', 'G-RV6YZYYD1F');"],
+          [
+            'script',
+            {},
+            "window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\ngtag('config', 'G-RV6YZYYD1F');",
+          ],
+          // Google Tag Manager, for tags added without a deploy. Its <noscript> iframe is left out: it needs to sit
+          // right after <body>, which the head takes no tags for, and it only covers browsers with no JavaScript.
+          [
+            'script',
+            {},
+            "(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','GTM-TPGQSGN7');",
+          ],
         ],
       },
       // Markdown pages (src/pages/**/*.md), in the docs layout (lessons pick the lesson layout in frontmatter).
-      sources: [markdown({
-        layout: '/src/layouts/docs-layout.tscl',
-        // ::: tip / ::: warning blocks and > [!NOTE] alerts.
-        container: { tag: 'callout', from: '@clarusjs/theme-docs/callout.tscl' },
-        // Line numbers on code blocks (not on shell commands: those are copied, not referred to by line).
-        lineNumbers: true,
-        // A copy button on every code block: readers copy the code into their own project.
-        copy: { tag: 'copy', from: '@clarusjs/theme-docs/copy.tscl' },
-        // ::: code-group blocks: several files (or versions) as tabs, so long pages stay short.
-        codeGroups: { tag: 'code-tabs', from: '@clarusjs/theme-docs/code-tabs.tscl' },
-        // ::: quiz blocks in lessons render through the theme's quiz (its options are an island).
-        quiz: { tag: 'quiz', from: '@clarusjs/theme-docs/quiz.tscl' },
-        // Formulas between $ and $$ become MathML when the site is built: no script in the browser
-        // (tests/formulas.test.ts finds the ones that don't compile).
-        use: [[texmath, { engine: temml }]],
-        // Every page's frontmatter is checked (src/schemas.ts); lessons need their step, minutes and competency.
-        schema: schemas,
-      })],
+      sources: [
+        markdown({
+          layout: '/src/layouts/docs-layout.tscl',
+          // ::: tip / ::: warning blocks and > [!NOTE] alerts.
+          container: { tag: 'callout', from: '@clarusjs/theme-docs/callout.tscl' },
+          // Line numbers on code blocks (not on shell commands: those are copied, not referred to by line).
+          lineNumbers: true,
+          // A copy button on every code block: readers copy the code into their own project.
+          copy: { tag: 'copy', from: '@clarusjs/theme-docs/copy.tscl' },
+          // ::: code-group blocks: several files (or versions) as tabs, so long pages stay short.
+          codeGroups: { tag: 'code-tabs', from: '@clarusjs/theme-docs/code-tabs.tscl' },
+          // ::: quiz blocks in lessons render through the theme's quiz (its options are an island).
+          quiz: { tag: 'quiz', from: '@clarusjs/theme-docs/quiz.tscl' },
+          // Formulas between $ and $$ become MathML when the site is built: no script in the browser
+          // (tests/formulas.test.ts finds the ones that don't compile).
+          use: [[texmath, { engine: temml }]],
+          // Every page's frontmatter is checked (src/schemas.ts); lessons need their step, minutes and competency.
+          schema: schemas,
+        }),
+      ],
     }),
     // vite dev only: a button on each page (Alt+Shift+D) with its components, islands, routes and diagnostics.
     clarusjsDevtools(),
