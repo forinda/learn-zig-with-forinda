@@ -1,0 +1,101 @@
+{{-- Counting the coins in a photo, by a cut or by their outlines (the Shapes and counting page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, at, blobs, coinPhoto, edges, follow, grayNumbers, grow, make, shrink } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const [width, height] = [80, 60]
+  const photo = coinPhoto(width, height)
+  const gray = grayNumbers(photo)
+  const outline = grow(follow(edges(photo, 2).ridges, width, 0.15, 0.4), width)
+  let outlines = state(false)
+  let cut = state(90)
+  let filled = state(0)
+  let running = state(false)
+
+  const mask = () => (outlines ? outline.map((is) => !is) : gray.map((n) => n > cut))
+  const things = () => {
+    const clean = grow(shrink(mask(), width), width)
+    const at_edge = (i: number) => i < width || i >= width * (height - 1) || i % width === 0 || i % width === width - 1
+    return blobs(clean, width).filter((blob) => !blob.some(at_edge))
+  }
+  const middle = (blob: number[]) => ({
+    x: blob.reduce((sum, i) => sum + (i % width), 0) / blob.length + 0.5,
+    y: blob.reduce((sum, i) => sum + Math.floor(i / width), 0) / blob.length + 0.5,
+  })
+  const shown = () => {
+    const on = mask()
+    const done = new Set(things().slice(0, filled).flat())
+    return address(
+      make(width, height, (x, y) => {
+        const i = y * width + x
+        if (done.has(i)) return at(photo, x, y)
+        // The outlines are white, and so is what's brighter than the cut.
+        return on[i] !== outlines ? [235, 235, 235] : [20, 24, 32]
+      }),
+    )
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    const count = things().length
+    filled = filled >= count ? 0 : filled + 1
+    timer = setTimeout(tick, filled >= count ? 1500 : 350)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: all of them at once.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      filled = things().length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 100)
+  }
+  function change(to: boolean) {
+    outlines = to
+    filled = 0
+  }
+  function cutAt(some: number) {
+    cut = some
+    change(false)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 80 60" role="img" aria-label="Coins in black and white, counted one after another">
+    <foreignObject width="80" height="60"><img class="pixels" alt="" [src]="shown()" /></foreignObject>
+    <path class="grid" style="stroke: #888; opacity: 0.25" [d]="grid(0, 0, 80, 60, 5)" />
+    @for (blob of things().slice(0, filled); track $index; let i = $index) {
+      <circle r="3" fill="#2f6fe0" [cx]="middle(blob).x" [cy]="middle(blob).y" />
+      <text font-size="4" fill="#fff" text-anchor="middle" [x]="middle(blob).x" [y]="middle(blob).y + 1.4">
+        {{ i + 1 }}
+      </text>
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="outlines ? 'false' : 'true'" (click)="change(false)">Cut</button>
+    <button type="button" [aria-pressed]="outlines ? 'true' : 'false'" (click)="change(true)">Outlines</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Cut
+      <input type="range" min="60" max="200" step="5" [value]="cut" (input)="cutAt(Number($event.target.value))" />
+      <output>{{ cut }}</output></label
+    >
+  </div>
+  <p class="play-numbers">{{ things().length }} things, and there are 10 coins</p>
+  <figcaption>
+    A square is five pixels wide. Press Run to count. One cut gives ten. What does the dark coin on the right look like
+    there? Then try Outlines.
+  </figcaption>
+</figure>
