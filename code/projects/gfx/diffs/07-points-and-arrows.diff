@@ -1,0 +1,156 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,13 +1,21 @@
+-//! gfx: the mathematics of drawing and motion. Step 6: adding angles, and a ship that turns.
+-//! `zig build run` prints the ship twice; `zig build run -- move` spins it for 6 seconds.
++//! gfx: the mathematics of drawing and motion. Step 7: places and arrows, and a boat in a current.
++//! `zig build run` prints the numbers and the way the boat took; `zig build run -- move` lets it cross in 5 seconds.
+ 
+ const std = @import("std");
+-const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+ const geometry = @import("geometry.zig");
+-const turn = @import("turn.zig");
++const vector = @import("vector.zig");
++const Arrow = vector.Arrow;
+ const Point = geometry.Point;
+ 
++const start: Point = .{ .x = -4, .y = -5 };
++/// Each second the boat goes 2 up by its own power, and the river takes it 1.6 to the right.
++const engine: Arrow = .{ .x = 0, .y = 2 };
++const river: Arrow = .{ .x = 1.6, .y = 0 };
++const motion = engine.plus(river);
++
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+@@ -17,61 +25,52 @@ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    for ([_]f32{ 0, 60 }) |d| {
+-        try out.print("{d} degrees\n", .{d});
+-        try picture(angle.radians(d)).write(out);
+-    }
+-
+-    // One degree at a time, each turn starting from the last answer. A whole turn is 360 of them.
+-    var p: Point = .{ .x = 4, .y = 0 };
+-    var count: u32 = 0;
+-    for ([_]u32{ 360, 36_000, 3_600_000 }) |total| {
+-        while (count < total) : (count += 1) p = turn.turned(p, angle.radians(1));
+-        try out.print("after {d:>7} small turns: {d:.4}, {d:.4}\n", .{ total, p.x, p.y });
++    const here: Point = .{ .x = -4, .y = -2 };
++    const there: Point = .{ .x = 2, .y = 1 };
++    const way = vector.way(here, there);
++    try out.print("the way there: {d}, {d}\n", .{ way.x, way.y });
++    for ([_]f32{ 0, 0.25, 0.5, 1, 1.5 }) |part| {
++        const p = vector.moved(here, way.times(part));
++        try out.print("{d:>4} of it: at {d}, {d}\n", .{ part, p.x, p.y });
+     }
+-}
+-
+-/// A ship that points right, as four corners.
+-const ship = [_]Point{ .{ .x = 5, .y = 0 }, .{ .x = -3, .y = 3 }, .{ .x = -1, .y = 0 }, .{ .x = -3, .y = -3 } };
+ 
+-/// The ship turned by `a`: turn the corners, and then draw the edges between them.
+-fn picture(a: f32) Canvas {
+     var canvas: Canvas = .{};
+-    for (ship, 0..) |corner, i| {
+-        const from = turn.turned(corner, a);
+-        const to = turn.turned(ship[(i + 1) % ship.len], a);
+-        for (0..40) |k| {
+-            const part = @as(f32, @floatFromInt(k)) / 40;
+-            canvas.plot(.{ .x = from.x + (to.x - from.x) * part, .y = from.y + (to.y - from.y) * part }, '#');
+-        }
++    for (0..11) |half| {
++        const seconds = @as(f32, @floatFromInt(half)) / 2;
++        canvas.plot(vector.moved(start, engine.times(seconds)), '.'); // without the river
++        canvas.plot(vector.moved(start, motion.times(seconds)), '*');
+     }
+-    canvas.plot(turn.turned(ship[0], a), '@');
+-    return canvas;
++    try out.writeAll("\n");
++    try canvas.write(out);
+ }
+ 
+-/// Spins the ship 3 times in 6 seconds, 30 pictures a second, each one over the last.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    for (0..181) |frame| {
++    const frame_seconds = 1.0 / 30.0;
++    var boat = start;
++    for (0..151) |frame| {
++        var canvas: Canvas = .{};
++        canvas.plot(boat, 'B');
+         if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+-        // Always from the ship as it was drawn, by the whole angle so far: nothing can add up.
+-        try picture(angle.radians(@floatFromInt(frame * 6))).write(out);
++        try canvas.write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
++        boat = vector.moved(boat, motion.times(frame_seconds));
+     }
+ }
+ 
+ test {
+-    _ = angle;
++    _ = @import("angle.zig");
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+     _ = @import("direction.zig");
+     _ = geometry;
+-    _ = turn;
++    _ = @import("turn.zig");
++    _ = vector;
+     _ = @import("wave.zig");
+ }
+diff --git src/vector.zig src/vector.zig
+new file mode 100644
+--- /dev/null
++++ src/vector.zig
+@@ -0,0 +1,51 @@
++//! Arrows: how far and which way, from anywhere.
++
++const std = @import("std");
++const Point = @import("geometry.zig").Point;
++
++/// A vector: so far across and so far up. It says how to go, not where you are.
++pub const Arrow = struct {
++    x: f32,
++    y: f32,
++
++    /// First one, then the other.
++    pub fn plus(a: Arrow, b: Arrow) Arrow {
++        return .{ .x = a.x + b.x, .y = a.y + b.y };
++    }
++
++    /// `k` times as long. A negative `k` turns it round.
++    pub fn times(a: Arrow, k: f32) Arrow {
++        return .{ .x = a.x * k, .y = a.y * k };
++    }
++};
++
++/// The arrow that takes you from one place to another: `to - from`.
++pub fn way(from: Point, to: Point) Arrow {
++    return .{ .x = to.x - from.x, .y = to.y - from.y };
++}
++
++/// Where you are after you follow an arrow.
++pub fn moved(p: Point, by: Arrow) Point {
++    return .{ .x = p.x + by.x, .y = p.y + by.y };
++}
++
++test "following the way there takes you there, and back again" {
++    const here: Point = .{ .x = -4, .y = -2 };
++    const there: Point = .{ .x = 2, .y = 1 };
++    try std.testing.expectEqual(there, moved(here, way(here, there)));
++    try std.testing.expectEqual(here, moved(there, way(here, there).times(-1)));
++    try std.testing.expectEqual(Point{ .x = -1, .y = -0.5 }, moved(here, way(here, there).times(0.5)));
++}
++
++test "the order of two arrows doesn't matter" {
++    const a: Arrow = .{ .x = 3, .y = 1 };
++    const b: Arrow = .{ .x = -1, .y = 2 };
++    try std.testing.expectEqual(Arrow{ .x = 2, .y = 3 }, a.plus(b));
++    try std.testing.expectEqual(a.plus(b), b.plus(a));
++}
