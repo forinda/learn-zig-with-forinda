@@ -1,0 +1,44 @@
+{{-- An arrow, and the arrow of length 1 that points the same way (the Length and direction page). Styled in docs.css. --}}
+
+<script lang="ts">
+  let across = state(3)
+  let up = state(2)
+  const len = () => Math.hypot(across, up)
+  // No length, no direction: the short arrow stays in the middle, and the numbers say why.
+  const ux = () => (len() === 0 ? 0 : across / len())
+  const uy = () => (len() === 0 ? 0 : up / len())
+  const numbers = () =>
+    len() === 0
+      ? 'length 0: it points nowhere'
+      : `length ${len().toFixed(2)}, direction (${ux().toFixed(2)}, ${uy().toFixed(2)})`
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-4.6 -3.6 9.2 7.2"
+    role="img"
+    aria-label="An arrow from the middle, a circle of radius 1, and the arrow of length 1 that points the same way"
+  >
+    <path class="ring" d="M-4.4 0H4.4M0 -3.4V3.4" />
+    <circle class="ring" r="1" />
+    <path class="goal" [d]="'M0 0L' + across + ' ' + -up" />
+    <path class="path" [d]="'M0 0L' + ux() + ' ' + -uy()" />
+    <circle class="rider" r="0.12" [cx]="ux()" [cy]="-uy()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Across
+      <input type="range" min="-4" max="4" step="1" [value]="across" (input)="across = Number($event.target.value)" />
+      <output>{{ across }}</output></label
+    >
+    <label
+      >Up <input type="range" min="-3" max="3" step="1" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+  </div>
+  <p class="play-numbers">{{ numbers() }}</p>
+  <figcaption>
+    Blue is the arrow. Orange points the same way and is 1 long, so it always ends on the circle. Try 1, 1. Then try 0,
+    0.
+  </figcaption>
+</figure>
