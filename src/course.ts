@@ -343,6 +343,16 @@ export const maths: Project[] = [
       "I can count the things in a photo, and say where they are and what my program can't do",
     ],
   },
+  {
+    slug: 'terminal',
+    code: 'gfx',
+    title: 'Terminal',
+    summary: 'Letters, dots, colours, progress bars and charts that move, and at the end an app in the terminal that you really use.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      "I can draw a photo and a turning shape with letters, bright where there's light",
+    ],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */
