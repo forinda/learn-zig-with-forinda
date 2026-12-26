@@ -1,0 +1,84 @@
+{{-- A small network learns a picture of coins (the dashboard page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { painter } from '~/painter.ts'
+  import { address, average, coinPhoto } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const goal = coinPhoto(80, 60, 0)
+  const small = average(goal, 32, 24)
+  const rates = [0.003, 0.01, 0.03, 0.1, 0.3]
+  let net = painter(small)
+  let rate = state(2)
+  let rounds = state(0)
+  let wrong = state<number | undefined>(undefined)
+  let shown = state(address(net.paint(40, 30)))
+  let running = state(false)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function learn(count: number) {
+    for (let i = 0; i < count && !Number.isNaN(wrong); i++) {
+      wrong = net.learn(rates[rate]!)
+      rounds++
+    }
+    shown = address(net.paint(40, 30))
+  }
+  function again() {
+    net = painter(small)
+    rounds = 0
+    wrong = undefined
+    shown = address(net.paint(40, 30))
+  }
+  function tick() {
+    // It stays for a moment when it's done or broken, and then a new one starts.
+    if (rounds >= 600 || Number.isNaN(wrong)) again()
+    learn(1)
+    timer = setTimeout(tick, rounds >= 600 || Number.isNaN(wrong) ? 2500 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a few rounds at once.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (rounds >= 600 || Number.isNaN(wrong)) again()
+      learn(50)
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 164 60" role="img" aria-label="Coins on a table, and next to it how a network paints them">
+    <foreignObject width="80" height="60"><img class="pixels" alt="" [src]="address(goal)" /></foreignObject>
+    <foreignObject x="84" width="80" height="60"><img class="pixels" alt="" [src]="shown" /></foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.12" [d]="grid(0, 0, 80, 60, 10)" />
+    <path class="grid" style="stroke: #fff; opacity: 0.12" transform="translate(84)" [d]="grid(0, 0, 80, 60, 10)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+    <button type="button" (click)="again()">Again</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Rate
+      <input type="range" min="0" max="4" [value]="rate" (input)="rate = Number($event.target.value)" />
+      <output>{{ rates[rate] }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    round {{ rounds }}, wrong {{ wrong === undefined ? '?' : Number.isNaN(wrong) ? 'broken' : wrong.toFixed(5) }}
+  </p>
+  <figcaption>
+    On the left is the goal, and on the right is what the network paints. A square is 10 pixels of the goal wide. Press
+    Run, and change the rate while it learns.
+  </figcaption>
+</figure>

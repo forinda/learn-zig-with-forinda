@@ -356,6 +356,7 @@ export const maths: Project[] = [
       'I can show how far a long job is and how long it still takes, in a terminal and in a log',
       'I can draw charts in a terminal that follow running numbers and have an axis you can read',
       'I can split a terminal window into panels that fit at every size, and steer them with the keys',
+      'I can build an app for the terminal that works and draws at the same time, and leaves the terminal in order even after a crash',
     ],
   },
 ]

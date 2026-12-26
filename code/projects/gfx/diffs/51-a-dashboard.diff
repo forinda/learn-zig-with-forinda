@@ -1,0 +1,1089 @@
+diff --git src/chart.zig src/chart.zig
+--- src/chart.zig
++++ src/chart.zig
+@@ -39,6 +39,17 @@ pub const Axis = struct {
+     low: f32,
+     high: f32,
+     step: f32,
++    /// The same way up means ten times as much, and not the same amount more. `low` and `high` are then logarithms.
++    tens: bool = false,
++
++    /// For the logarithms of numbers, as in `@log10(number)`.
++    pub fn ofTens(logarithms: []const f32) Axis {
++        if (logarithms.len == 0) return .{ .low = -1, .high = 0, .step = 1, .tens = true };
++        const low = std.mem.min(f32, logarithms);
++        const high = std.mem.max(f32, logarithms);
++        const more = @max(0.05, (1 - (high - low)) / 2);
++        return .{ .low = low - more, .high = high + more, .step = 1, .tens = true };
++    }
+ 
+     /// Round numbers around all of these, with about so many steps.
+     pub fn of(numbers: []const f32, steps: f32) Axis {
+@@ -69,6 +80,7 @@ pub const Axis = struct {
+     /// What's on the left of line `y` of so many: a round number, if there's one here, and then the axis.
+     pub fn label(axis: Axis, buffer: *[32]u8, y: usize, lines: usize) []const u8 {
+         const high: f32 = @floatFromInt(4 * lines - 1);
++        if (axis.tens) return axis.labelOfTens(buffer, y, high);
+         var tick = axis.step * @ceil(axis.low / axis.step - 0.001);
+         while (tick <= axis.high + axis.step / 1000) : (tick += axis.step) {
+             const row: usize = @intFromFloat(@round(high - high * std.math.clamp(axis.part(tick), 0, 1)));
+@@ -80,6 +92,23 @@ pub const Axis = struct {
+         return "        │";
+     }
+ 
++    /// 0.01, 0.1, 1 and so on, and if there's room for them, 0.02 and 0.05 too.
++    fn labelOfTens(axis: Axis, buffer: *[32]u8, y: usize, high: f32) []const u8 {
++        for ([_]f32{ 1, 2, 5 }) |some| {
++            if (some > 1 and axis.high - axis.low > 2.5) break;
++            var ten = @floor(axis.low);
++            while (ten <= axis.high) : (ten += 1) {
++                const part_ = axis.part(ten + @log10(some));
++                if (part_ < 0 or part_ > 1) continue;
++                const row: usize = @intFromFloat(@round(high - high * part_));
++                if (row / 4 != y) continue;
++                const digits_: usize = @intFromFloat(@max(-ten, 0));
++                return std.fmt.bufPrint(buffer, "{d:>7.[1]} ┤", .{ some * std.math.pow(f32, 10, ten), digits_ }) catch break;
++            }
++        }
++        return "        │";
++    }
++
+     /// How many digits behind the point the numbers need.
+     fn digits(axis: Axis) usize {
+         return @intFromFloat(@max(-@floor(@log10(axis.step * 1.001)), 0));
+diff --git src/dashboard.zig src/dashboard.zig
+new file mode 100644
+--- /dev/null
++++ src/dashboard.zig
+@@ -0,0 +1,377 @@
++//! Watch a network while it learns, or the log of any other program.
++
++const std = @import("std");
++const chart = @import("chart.zig");
++const Follow = @import("follow.zig").Follow;
++const numberIn = @import("follow.zig").numberIn;
++const Key = @import("keys.zig").Key;
++const painter_ = @import("painter.zig");
++const Painter = painter_.Painter;
++const panel = @import("panel.zig");
++const Area = panel.Area;
++const Picture = @import("picture.zig").Picture;
++const progress = @import("progress.zig");
++const Record = @import("record.zig").Record;
++const resize = @import("resize.zig");
++const Screen = @import("screen.zig").Screen;
++
++const look: panel.Look = .{};
++
++/// Where each panel is. What matters most stays longest: the chart.
++pub const Layout = struct {
++    goal: ?Area = null,
++    painting: ?Area = null,
++    chart: Area,
++    state: ?Area = null,
++    help: Area,
++
++    pub fn of(width: usize, height: usize, pictures: bool) Layout {
++        const rest, const help = (Area{ .width = width, .height = height }).footer(1);
++        var layout: Layout = .{ .chart = rest, .help = help };
++        if (pictures and height >= 18) {
++            const above, layout.chart = rest.split(.down, 2, .{ 3, 2 });
++            if (width >= 50) {
++                layout.goal, layout.painting = above.split(.across, 2, .{ 1, 1 });
++            } else layout.painting = above;
++        }
++        if (width >= 60) {
++            layout.chart, layout.state = layout.chart.split(.across, 2, .{ 3, 2 });
++        } else if (layout.chart.height >= 12) {
++            layout.chart, layout.state = layout.chart.footer(7);
++        }
++        return layout;
++    }
++};
++
++/// The whole record in an area. With `tens`, each way up is ten times as much.
++fn curve(gpa: std.mem.Allocator, screen: Screen, area: Area, record: *const Record, tens: bool) !void {
++    var buffer: [256]f32 = undefined;
++    const numbers = buffer[0..record.len];
++    @memcpy(numbers, record.all());
++    // There's no logarithm of 0, or of anything below it.
++    const can = numbers.len > 0 and std.mem.min(f32, numbers) > 0;
++    if (tens and can) for (numbers) |*n| {
++        n.* = @log10(n.*);
++    };
++    const axis: chart.Axis = if (tens and can) .ofTens(numbers) else .of(numbers, 4);
++    try panel.plot(gpa, screen, area, axis, numbers, numbers.len, look);
++}
++
++pub const Training = struct {
++    gpa: std.mem.Allocator,
++    photos: []const Picture,
++    which: usize = 0,
++    random: *std.Random.DefaultPrng,
++    painter: Painter,
++    lesson: painter_.Lesson,
++    record: Record = .{},
++    rounds: progress.Progress = .{ .total = 5000 },
++    rate: usize = 2,
++    paused: bool = false,
++    broken: bool = false,
++    tens: bool = true,
++    done: bool = false,
++
++    const rates = [_]f32{ 0.003, 0.01, 0.03, 0.1, 0.3 };
++    /// How long it learns between two pictures. The rest of the time is for drawing, and for the other programs.
++    const work_ms = 20;
++
++    pub fn init(gpa: std.mem.Allocator, photos: []const Picture, random: *std.Random.DefaultPrng) !Training {
++        const goal = try small(gpa, photos[0]);
++        errdefer goal.deinit(gpa);
++        return .{
++            .gpa = gpa,
++            .photos = photos,
++            .random = random,
++            .painter = .init(random.random()),
++            .lesson = try .init(gpa, goal, random.random()),
++        };
++    }
++
++    pub fn deinit(training: *Training) void {
++        training.lesson.goal.deinit(training.gpa);
++        training.lesson.deinit(training.gpa);
++    }
++
++    /// The network only ever sees this: a picture with at most 32 pixels on each side.
++    fn small(gpa: std.mem.Allocator, photo: Picture) !Picture {
++        const width, const height = fit(photo, 32, 32);
++        return resize.average(gpa, photo, width, height);
++    }
++
++    pub fn press(training: *Training, key: Key) !void {
++        switch (key) {
++            .up => training.rate = @min(training.rate + 1, rates.len - 1),
++            .down => training.rate -|= 1,
++            .char => |c| switch (c) {
++                'q', 0x03 => training.done = true,
++                ' ' => training.paused = !training.paused,
++                'l' => training.tens = !training.tens,
++                'r' => training.again(),
++                'n' => {
++                    const next = (training.which + 1) % training.photos.len;
++                    const goal = try small(training.gpa, training.photos[next]);
++                    errdefer goal.deinit(training.gpa);
++                    const lesson: painter_.Lesson = try .init(training.gpa, goal, training.random.random());
++                    training.deinit();
++                    training.lesson = lesson;
++                    training.which = next;
++                    training.again();
++                },
++                else => {},
++            },
++            else => {},
++        }
++    }
++
++    /// A new network that knows nothing.
++    fn again(training: *Training) void {
++        training.painter = .init(training.random.random());
++        training.lesson.at = 0;
++        training.lesson.sum = 0;
++        training.record = .{};
++        training.rounds = .{ .total = training.rounds.total };
++        training.broken = false;
++        training.paused = false;
++    }
++
++    /// Learns for a moment, and stops in time for the next frame.
++    pub fn step(training: *Training, io: std.Io, seconds: f32) !void {
++        const start: std.Io.Timestamp = .now(io, .awake);
++        const before = training.rounds.done;
++        while (training.learning()) {
++            training.round();
++            if (start.durationTo(.now(io, .awake)).toMilliseconds() >= work_ms) break;
++        }
++        const count: f32 = @floatFromInt(training.rounds.done - before);
++        if (count > 0) training.rounds.speed.add(count, seconds);
++    }
++
++    fn learning(training: Training) bool {
++        return !training.paused and !training.broken and training.rounds.done < training.rounds.total;
++    }
++
++    /// Each pixel once.
++    pub fn round(training: *Training) void {
++        const wrong = while (true) {
++            if (training.lesson.step(&training.painter, rates[training.rate])) |wrong| break wrong;
++        };
++        training.record.push(wrong);
++        training.rounds.done += 1;
++        // The weights have grown beyond all numbers, and there's no way back.
++        if (!std.math.isFinite(wrong)) training.broken = true;
++    }
++
++    pub fn draw(training: *Training, screen: Screen) !void {
++        screen.clear(look.behind);
++        const layout: Layout = .of(screen.width, screen.height, true);
++        const photo = training.photos[training.which];
++        if (layout.goal) |area| {
++            const inside = panel.border(screen, area, " the goal ", false, look);
++            try show(training.gpa, screen, inside, photo, null);
++        }
++        if (layout.painting) |area| {
++            const inside = panel.border(screen, area, " what the network paints ", true, look);
++            try show(training.gpa, screen, inside, photo, training.painter);
++        }
++        const title = if (training.tens) " how wrong, in tens " else " how wrong ";
++        try curve(training.gpa, screen, panel.border(screen, layout.chart, title, false, look), &training.record, training.tens);
++        if (layout.state) |area| try training.state(screen, area);
++        panel.write(screen, layout.help, 0, "space pause  up/down rate  n next  r again  l scale  q quit", look.dim, look);
++    }
++
++    fn state(training: *Training, screen: Screen, area: Area) !void {
++        const rounds = &training.rounds;
++        const word = if (training.broken)
++            " broken "
++        else if (training.paused)
++            " paused "
++        else if (rounds.done == rounds.total)
++            " done "
++        else
++            " learning ";
++        const inside = panel.border(screen, area, word, training.broken, look);
++        var buffer: [512]u8 = undefined;
++        var out: std.Io.Writer = .fixed(&buffer);
++        try progress.bar(&out, rounds.part(), @min(inside.width -| 5, 60));
++        try out.print(" {d:>3}%\n", .{@as(u32, @intFromFloat(100 * rounds.part()))});
++        try out.print("wrong  {d:.5}\n", .{training.record.last orelse 0});
++        try out.print("rate   {d}\n", .{rates[training.rate]});
++        try out.print("round  {d} of {d}\n", .{ rounds.done, rounds.total });
++        if (training.broken) {
++            try out.writeAll("lower the rate, then press r");
++        } else if (rounds.speed.now) |speed| try out.print("speed  {d:.0} a second\n", .{speed});
++        if (!training.broken) if (rounds.left()) |left| {
++            try out.writeAll("left   ");
++            try progress.duration(&out, left);
++        };
++        lines(screen, inside, out.buffered());
++    }
++};
++
++/// A photo, or how the network paints it. It can answer for any place, so its painting is as sharp as you like.
++fn show(gpa: std.mem.Allocator, screen: Screen, area: Area, photo: Picture, painter: ?Painter) !void {
++    if (area.width < 2 or area.height < 1) return;
++    // `@min` with 24 gives a type that ends at 31, and twice as much wouldn't fit. So double it first.
++    const width, const height = fit(photo, @min(area.width, 64), @min(2 * area.height, 48));
++    const picture: Picture = if (painter) |some| blk: {
++        const picture: Picture = try .init(gpa, width, height, look.behind);
++        some.paint(picture);
++        break :blk picture;
++    } else try resize.average(gpa, photo, width, height);
++    defer picture.deinit(gpa);
++    screen.picture(area.column + (area.width - width) / 2, area.line + (area.height - height / 2) / 2, picture);
++}
++
++/// The largest size with the same shape that fits. Its height is even, since a line has two pixels.
++fn fit(photo: Picture, width: usize, height: usize) [2]u31 {
++    const wide: f32 = @floatFromInt(photo.width);
++    const high: f32 = @floatFromInt(photo.height);
++    const times = @min(@as(f32, @floatFromInt(width)) / wide, @as(f32, @floatFromInt(height)) / high);
++    return .{
++        @intFromFloat(@max(@floor(wide * times + 0.01), 1)),
++        2 * @as(u31, @intFromFloat(@max(@floor(high * times / 2 + 0.01), 1))),
++    };
++}
++
++fn lines(screen: Screen, area: Area, text: []const u8) void {
++    var each = std.mem.splitScalar(u8, text, '\n');
++    var i: usize = 0;
++    while (each.next()) |line| : (i += 1) panel.write(screen, area, i, line, look.text, look);
++}
++
++/// The numbers in a log that another program is writing.
++pub const Watching = struct {
++    gpa: std.mem.Allocator,
++    name: []const u8,
++    word: ?[]const u8,
++    follow: Follow,
++    record: Record = .{},
++    least: f32 = std.math.inf(f32),
++    most: f32 = -std.math.inf(f32),
++    /// Seconds since the last number came.
++    quiet: f32 = 0,
++    paused: bool = false,
++    tens: bool = false,
++    done: bool = false,
++
++    pub fn press(watching: *Watching, key: Key) !void {
++        if (key == .char) switch (key.char) {
++            'q', 0x03 => watching.done = true,
++            ' ' => watching.paused = !watching.paused,
++            'l' => watching.tens = !watching.tens,
++            else => {},
++        };
++    }
++
++    pub fn step(watching: *Watching, io: std.Io, seconds: f32) !void {
++        watching.quiet += seconds;
++        if (watching.paused) return;
++        var buffer: [65536]u8 = undefined;
++        // An old log can be long. Read it in a few frames, and not all in one.
++        for (0..8) |_| {
++            const new = try watching.follow.read(io, &buffer);
++            if (new.again) {
++                watching.record = .{};
++                watching.least = std.math.inf(f32);
++                watching.most = -std.math.inf(f32);
++            }
++            if (new.text.len == 0) return;
++            var each = std.mem.splitScalar(u8, new.text, '\n');
++            while (each.next()) |line| {
++                const number = numberIn(line, watching.word) orelse continue;
++                watching.record.push(number);
++                watching.quiet = 0;
++                if (!std.math.isFinite(number)) continue;
++                watching.least = @min(watching.least, number);
++                watching.most = @max(watching.most, number);
++            }
++        }
++    }
++
++    pub fn draw(watching: *Watching, screen: Screen) !void {
++        screen.clear(look.behind);
++        const layout: Layout = .of(screen.width, screen.height, false);
++        try curve(watching.gpa, screen, panel.border(screen, layout.chart, watching.name, true, look), &watching.record, watching.tens);
++        if (layout.state) |area| {
++            const inside = panel.border(screen, area, if (watching.paused) " paused " else " watching ", false, look);
++            var buffer: [512]u8 = undefined;
++            var out: std.Io.Writer = .fixed(&buffer);
++            if (watching.record.last) |last| {
++                try out.print("newest  {d:.5}\nleast   {d:.5}\nmost    {d:.5}\n", .{ last, watching.least, watching.most });
++                try out.print("count   {d}\nquiet   ", .{watching.record.count});
++                try progress.duration(&out, watching.quiet);
++            } else try out.writeAll("no number yet");
++            lines(screen, inside, out.buffered());
++        }
++        panel.write(screen, layout.help, 0, "space pause  l scale  q quit", look.dim, look);
++    }
++};
++
++test "the panels fill the window at every size" {
++    for (1..120) |width| for (1..50) |height| for ([_]bool{ false, true }) |pictures| {
++        const layout: Layout = .of(width, height, pictures);
++        var filled: usize = 0;
++        for ([_]?Area{ layout.goal, layout.painting, layout.chart, layout.state, layout.help }) |some| {
++            const area = some orelse continue;
++            try std.testing.expect(area.column + area.width <= width and area.line + area.height <= height);
++            filled += area.width * area.height;
++        }
++        try std.testing.expectEqual(width * height, filled);
++    };
++}
++
++const coins = @import("coins.zig");
++const Color = @import("color.zig").Color;
++
++test "every key at every size, and nothing crashes or leaks" {
++    const gpa = std.testing.allocator;
++    const photo = try coins.photo(gpa, 1, 0);
++    defer photo.deinit(gpa);
++    const tall: Picture = try .init(gpa, 3, 40, .{ .r = 200, .g = 0, .b = 0 });
++    defer tall.deinit(gpa);
++    var random: std.Random.DefaultPrng = .init(51);
++    var training: Training = try .init(gpa, &.{ photo, tall }, &random);
++    defer training.deinit();
++    const keys = [_]Key{ .up, .{ .char = 'n' }, .{ .char = 'l' }, .down, .{ .char = ' ' }, .{ .char = 'r' }, .escape };
++    for ([_]usize{ 1, 7, 30, 55, 80, 200 }) |width| for ([_]usize{ 1, 2, 9, 18, 24, 70 }, 0..) |height, i| {
++        const screen: Screen = try .init(gpa, width, height, look.behind);
++        defer screen.deinit(gpa);
++        try training.press(keys[i]);
++        training.round();
++        try training.draw(screen);
++    };
++    try training.press(.{ .char = 0x03 });
++    try std.testing.expect(training.done);
++}
++
++test "a rate that's too high breaks it, and r repairs it" {
++    const gpa = std.testing.allocator;
++    const photo = try coins.photo(gpa, 1, 0);
++    defer photo.deinit(gpa);
++    var random: std.Random.DefaultPrng = .init(51);
++    var training: Training = try .init(gpa, &.{photo}, &random);
++    defer training.deinit();
++    training.rate = Training.rates.len - 1;
++    for (0..5) |_| if (!training.broken) training.round();
++    try std.testing.expect(training.broken);
++    const screen: Screen = try .init(gpa, 80, 24, look.behind);
++    defer screen.deinit(gpa);
++    try training.draw(screen);
++    training.rate = 2;
++    try training.press(.{ .char = 'r' });
++    training.round();
++    try std.testing.expect(!training.broken);
++}
+diff --git src/follow.zig src/follow.zig
+new file mode 100644
+--- /dev/null
++++ src/follow.zig
+@@ -0,0 +1,82 @@
++//! Follows a file that another program is still writing.
++
++const std = @import("std");
++
++/// The number after `word`, or without a word the last one in the line.
++pub fn numberIn(line: []const u8, word: ?[]const u8) ?f32 {
++    var parts = std.mem.tokenizeAny(u8, line, " \t\r,;:=|()[]{}\"%");
++    var found: ?f32 = null;
++    var next = word == null;
++    while (parts.next()) |part| {
++        if (word) |some| if (std.mem.eql(u8, part, some)) {
++            next = true;
++            continue;
++        };
++        if (!next) continue;
++        found = std.fmt.parseFloat(f32, part) catch continue;
++        if (word != null) return found;
++    }
++    return found;
++}
++
++pub const Follow = struct {
++    file: std.Io.File,
++    /// Up to here, all lines have been read.
++    at: u64 = 0,
++
++    pub const Lines = struct {
++        text: []const u8,
++        /// The file has become shorter: someone has started it again.
++        again: bool = false,
++    };
++
++    /// The whole lines that have come since the last time, as far as they fit. A line that isn't finished yet waits.
++    pub fn read(follow: *Follow, io: std.Io, buffer: []u8) !Lines {
++        const again = try follow.file.length(io) < follow.at;
++        if (again) follow.at = 0;
++        const text = buffer[0..try follow.file.readPositionalAll(io, buffer, follow.at)];
++        const end = if (std.mem.lastIndexOfScalar(u8, text, '\n')) |i| i + 1 else
++            // A line that's longer than the whole buffer can't be a number. Go on after it.
++            if (text.len == buffer.len) text.len else 0;
++        follow.at += end;
++        return .{ .text = text[0..end], .again = again };
++    }
++};
++
++test "which number?" {
++    const line = "step 120: loss 0.0312, w 2.013, b=4.5";
++    try std.testing.expectEqual(0.0312, numberIn(line, "loss"));
++    try std.testing.expectEqual(4.5, numberIn(line, null));
++    try std.testing.expectEqual(120, numberIn(line, "step"));
++    try std.testing.expectEqual(null, numberIn(line, "speed"));
++    try std.testing.expectEqual(null, numberIn("Training starts.", null));
++    try std.testing.expect(std.math.isNan(numberIn("loss: nan", "loss").?));
++}
++
++test "half a line waits until the rest comes, and a shorter file starts again" {
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const file = try tmp.dir.createFile(io, "log", .{ .read = true });
++    defer file.close(io);
++    var follow: Follow = .{ .file = file };
++    var buffer: [64]u8 = undefined;
++
++    try file.writePositionalAll(io, "loss 1\nloss 0.", 0);
++    try std.testing.expectEqualStrings("loss 1\n", (try follow.read(io, &buffer)).text);
++    try std.testing.expectEqualStrings("", (try follow.read(io, &buffer)).text);
++    try file.writePositionalAll(io, "5\n", 14);
++    try std.testing.expectEqualStrings("loss 0.5\n", (try follow.read(io, &buffer)).text);
++
++    try file.setLength(io, 0);
++    try file.writePositionalAll(io, "loss 9\n", 0);
++    const lines = try follow.read(io, &buffer);
++    try std.testing.expect(lines.again);
++    try std.testing.expectEqualStrings("loss 9\n", lines.text);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,18 +1,22 @@
+-//! gfx: the mathematics of drawing and motion. Step 50: panels and keys.
+-//! `zig build run` prints the app in a large and in a small window. `zig build run -- app` runs it: tab goes to the next
+-//! panel, the arrows change something in it, and q quits. `zig build run -- move` lets the window grow and shrink, until
+-//! you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 51: a dashboard.
++//! `zig build run` prints the dashboard after 300 rounds of learning. `zig build run -- train` lets you watch and steer it,
++//! and `train photo.ppm` learns a picture of your own. `watch some.log loss` follows the log of any other program. `move`
++//! runs without keys, until you press Ctrl+C, and `crash` shows that your terminal survives a mistake in the program.
+ 
+ const std = @import("std");
++const bird = @import("bird.zig");
++const coins = @import("coins.zig");
+ const Color = @import("color.zig").Color;
++const dashboard = @import("dashboard.zig");
+ const keys_ = @import("keys.zig");
+ const palette = @import("palette.zig");
++const photo_ = @import("photo.zig");
++const Picture = @import("picture.zig").Picture;
+ const screen_ = @import("screen.zig");
+ const Screen = screen_.Screen;
+-const Waves = @import("waves.zig").Waves;
+ const window = @import("window.zig");
+ 
+-const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const dark: Color = .{ .r = 16, .g = 20, .b = 24 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -21,92 +25,173 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, app, move };
++    const arena = init.arena.allocator();
++    const args = try init.minimal.args.toSlice(arena);
++    const Mode = enum { all, train, watch, move, crash };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("app or move\n");
++        return out.writeAll("train [photo.ppm], watch <log> [word], move or crash\n");
+     const depth: palette.Depth = .find(try file.isTty(init.io), init.environ_map);
++
++    if (mode == .watch) {
++        if (args.len < 3) return out.writeAll("watch which file?\n");
++        const log = std.Io.Dir.cwd().openFile(init.io, args[2], .{}) catch |err|
++            return out.print("can't open {s}: {t}\n", .{ args[2], err });
++        defer log.close(init.io);
++        var watching: dashboard.Watching = .{
++            .gpa = init.gpa,
++            .name = std.Io.Dir.path.basename(args[2]),
++            .word = if (args.len > 3) args[3] else null,
++            .follow = .{ .file = log },
++        };
++        return run(init, out, file, depth, &watching);
++    }
++
++    var photos: std.ArrayList(Picture) = .empty;
++    if (mode == .train and args.len > 2) {
++        const bytes = std.Io.Dir.cwd().readFileAlloc(init.io, args[2], arena, .limited(64 << 20)) catch |err|
++            return out.print("can't read {s}: {t}\n", .{ args[2], err });
++        try photos.append(arena, photo_.read(arena, bytes) catch |err|
++            return out.print("{s} isn't a photo I can read: {t}\n", .{ args[2], err }));
++    }
++    try photos.append(arena, try coins.photo(arena, 2, 0));
++    const sky: Picture = try .init(arena, 16, 16, .{ .r = 150, .g = 200, .b = 240 });
++    const film = try bird.film(arena, 3);
++    film.frame(0).stamp(bird.palette, sky, .{ .x = 0, .y = 0 });
++    try photos.append(arena, sky);
++
++    var random: std.Random.DefaultPrng = .init(51);
++    var training: dashboard.Training = try .init(init.gpa, photos.items, &random);
++    defer training.deinit();
+     switch (mode) {
+-        .all => for ([_]window.Size{ .{ .columns = 72, .lines = 18 }, .{ .columns = 40, .lines = 10 } }) |size| {
+-            const screen: Screen = try .init(init.gpa, size.columns, size.lines, black);
++        .all => {
++            const screen: Screen = try .init(init.gpa, 80, 24, dark);
+             defer screen.deinit(init.gpa);
+-            var waves: Waves = .{};
+-            for (0..120) |_| waves.step(0.04);
+-            try waves.draw(init.gpa, screen);
++            for (0..300) |_| training.round();
++            try training.draw(screen);
+             try screen.print(out);
+         },
+-        .app => try app(init, out, file, depth),
+-        .move => try move(init, out, depth),
++        .move => try move(init, out, depth, &training),
++        .crash => {
++            var crashing: Crashing = .{ .training = &training };
++            try run(init, out, file, depth, &crashing);
++        },
++        else => try run(init, out, file, depth, &training),
+     }
+ }
+ 
+-/// The app, until you press q. Each frame: is the window another one? Which keys? What's new? And only that is sent.
+-fn app(init: std.process.Init, out: *std.Io.Writer, file: std.Io.File, depth: palette.Depth) !void {
++/// How the terminal was before. Only set while the app runs.
++var before: ?keys_.RawMode = null;
++
++/// What Zig calls when the program does something impossible, such as an index out of bounds. No `defer` runs then. So
++/// the terminal is put back here, and only after that comes the message, or else nobody could read it.
++pub const panic = std.debug.FullPanic(struct {
++    fn last(message: []const u8, address: ?usize) noreturn {
++        if (before) |raw| {
++            before = null; // if it goes wrong once more, don't come here again
++            std.Io.File.stdout().writeStreamingAll(std.Options.debug_io, screen_.leave) catch {};
++            raw.leave(.stdin());
++        }
++        std.debug.defaultPanic(message, address);
++    }
++}.last);
++
++/// Any app that has `press`, `step`, `draw` and `done`, until it's done.
++fn run(init: std.process.Init, out: *std.Io.Writer, file: std.Io.File, depth: palette.Depth, app: anytype) !void {
+     const stdin: std.Io.File = .stdin();
+-    var size = window.size(init.io, file) orelse return out.writeAll("app needs a terminal\n");
+-    const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("app needs a terminal\n");
+-    defer raw.leave(stdin);
++    var size = window.size(init.io, file) orelse return out.writeAll("this needs a terminal\n");
++    const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("this needs a terminal\n");
++    before = raw;
++    defer {
++        before = null;
++        raw.leave(stdin);
++    }
+     try out.writeAll(screen_.enter);
+     defer out.writeAll(screen_.leave) catch {};
+ 
+-    var screen: Screen = try .init(init.gpa, size.columns, size.lines, black);
++    var screen: Screen = try .init(init.gpa, size.columns, size.lines, dark);
+     defer screen.deinit(init.gpa);
+     screen.depth = depth;
+     var decoder: keys_.KeyDecoder = .{};
+-    var waves: Waves = .{};
+-    while (!waves.done) {
+-        const now = window.size(init.io, file) orelse size;
+-        if (!std.meta.eql(now, size)) {
+-            // A new table, in which nothing is known yet. So everything is sent again.
+-            const larger: Screen = try .init(init.gpa, now.columns, now.lines, black);
++    var last: std.Io.Timestamp = .now(init.io, .awake);
++    while (true) {
++        var buffer: [16]keys_.Key = undefined;
++        for (try keys_.readKeys(stdin, &decoder, &buffer)) |key| try app.press(key);
++        if (app.done) return;
++
++        const now: std.Io.Timestamp = .now(init.io, .awake);
++        try app.step(init.io, @as(f32, @floatFromInt(last.durationTo(now).toMilliseconds())) / 1000);
++        last = now;
++
++        const other = window.size(init.io, file) orelse size;
++        if (!std.meta.eql(other, size)) {
++            const new: Screen = try .init(init.gpa, other.columns, other.lines, dark);
+             screen.deinit(init.gpa);
+-            screen = larger;
++            screen = new;
+             screen.depth = depth;
+-            size = now;
++            size = other;
+             try out.writeAll("\x1b[0m\x1b[2J");
+         }
+-        var buffer: [16]keys_.Key = undefined;
+-        for (try keys_.readKeys(stdin, &decoder, &buffer)) |key| waves.press(key);
+-        waves.step(0.04);
+-        try waves.draw(init.gpa, screen);
++        try app.draw(screen);
+         _ = try screen.flush(out);
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(40), .awake);
++        try init.io.sleep(.fromMilliseconds(15), .awake);
+     }
+ }
+ 
+-/// A window that grows and shrinks by itself.
+-fn move(init: std.process.Init, out: *std.Io.Writer, depth: palette.Depth) !void {
+-    var waves: Waves = .{};
+-    var time: f32 = 0;
+-    var frame: usize = 0;
+-    while (true) : (time += 0.04) {
+-        const part = 0.5 - 0.5 * @cos(time * 0.8);
+-        var screen: Screen = try .init(init.gpa, 30 + @as(usize, @intFromFloat(@round(50 * part))), 8 + @as(usize, @intFromFloat(@round(15 * part))), black);
+-        defer screen.deinit(init.gpa);
+-        screen.depth = depth;
+-        // Every second, someone presses tab.
+-        if (frame % 25 == 24) waves.press(.{ .char = '\t' });
+-        frame += 1;
+-        waves.step(0.04);
+-        try waves.draw(init.gpa, screen);
+-        try out.writeAll("\x1b[2J");
+-        _ = try screen.flush(out);
++/// Learns one picture after the other, and nobody has to press anything.
++fn move(init: std.process.Init, out: *std.Io.Writer, depth: palette.Depth, training: *dashboard.Training) !void {
++    const screen: Screen = try .init(init.gpa, 80, 24, dark);
++    defer screen.deinit(init.gpa);
++    var shown = screen;
++    shown.depth = depth;
++    training.rounds.total = 1000;
++    try out.writeAll("\x1b[2J");
++    while (true) {
++        try training.step(init.io, 0.04);
++        try training.draw(shown);
++        _ = try shown.flush(out);
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(40), .awake);
++        try init.io.sleep(.fromMilliseconds(20), .awake);
++        if (training.broken or training.rounds.done == training.rounds.total) {
++            try init.io.sleep(.fromSeconds(3), .awake);
++            try training.press(.{ .char = 'n' });
++        }
+     }
+ }
+ 
++/// The dashboard with a mistake in it. After two seconds, it asks for a picture that isn't there.
++const Crashing = struct {
++    training: *dashboard.Training,
++    seconds: f32 = 0,
++    done: bool = false,
++
++    pub fn press(crashing: *Crashing, key: keys_.Key) !void {
++        if (key == .char and (key.char == 'q' or key.char == 0x03)) crashing.done = true;
++    }
++
++    pub fn step(crashing: *Crashing, io: std.Io, seconds: f32) !void {
++        crashing.seconds += seconds;
++        if (crashing.seconds > 2) crashing.training.which = 99;
++        try crashing.training.step(io, seconds);
++    }
++
++    pub fn draw(crashing: *Crashing, screen: Screen) !void {
++        try crashing.training.draw(screen);
++    }
++};
++
+ test {
+     _ = @import("angle.zig");
+     _ = @import("art.zig");
+     _ = @import("ascii.zig");
+     _ = @import("ball.zig");
+-    _ = @import("bird.zig");
++    _ = bird;
+     _ = @import("blend.zig");
+     _ = @import("blobs.zig");
+     _ = @import("bounce.zig");
+@@ -115,7 +200,7 @@ test {
+     _ = @import("chart.zig");
+     _ = @import("chase.zig");
+     _ = @import("circle.zig");
+-    _ = @import("coins.zig");
++    _ = coins;
+     _ = @import("color.zig");
+     _ = @import("cube.zig");
+     _ = @import("depth.zig");
+@@ -146,7 +231,7 @@ test {
+     _ = palette;
+     _ = @import("panel.zig");
+     _ = @import("part.zig");
+-    _ = @import("photo.zig");
++    _ = photo_;
+     _ = @import("picture.zig");
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+@@ -168,4 +253,8 @@ test {
+     _ = @import("wave.zig");
+     _ = @import("waves.zig");
+     _ = window;
++    _ = dashboard;
++    _ = @import("follow.zig");
++    _ = @import("painter.zig");
++    _ = @import("record.zig");
+ }
+diff --git src/painter.zig src/painter.zig
+new file mode 100644
+--- /dev/null
++++ src/painter.zig
+@@ -0,0 +1,201 @@
++//! A small neural network that learns a picture: ask it for a place, and it answers with a colour.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const Picture = @import("picture.zig").Picture;
++
++/// What the network gets for a place: how far right and down, as waves of four lengths, and a 1 at the end.
++const inputs = 17;
++const between = 48;
++const In = @Vector(inputs, f32);
++const Between = @Vector(between + 1, f32);
++
++fn inputFor(x: f32, y: f32) In {
++    var in: [inputs]f32 = @splat(1);
++    for (0..4) |i| {
++        const k = std.math.pi * @as(f32, @floatFromInt(@as(u8, 1) << @intCast(i))) / 2;
++        for ([_]f32{ @sin(k * x), @cos(k * x), @sin(k * y), @cos(k * y) }, 0..) |wave, j| in[4 * i + j] = wave;
++    }
++    return in;
++}
++
++pub const Painter = struct {
++    first: [between]In,
++    second: [3]Between,
++
++    pub fn init(random: std.Random) Painter {
++        var painter: Painter = undefined;
++        for (&painter.first) |*weights| weights.* = chance(inputs, random, 0.3);
++        for (&painter.second) |*weights| weights.* = chance(between + 1, random, 0.05);
++        return painter;
++    }
++
++    fn chance(comptime count: usize, random: std.Random, size: f32) [count]f32 {
++        var weights: [count]f32 = undefined;
++        for (&weights) |*w| w.* = size * random.floatNorm(f32);
++        return weights;
++    }
++
++    /// Red, green and blue from 0 to 1, and what the neurons between said.
++    fn forward(painter: Painter, in: In) struct { [3]f32, Between } {
++        var middle: [between + 1]f32 = @splat(1);
++        for (painter.first, middle[0..between]) |weights, *m| m.* = std.math.tanh(@reduce(.Add, weights * in));
++        var answer: [3]f32 = undefined;
++        for (&answer, painter.second) |*a, weights| a.* = @reduce(.Add, weights * middle);
++        return .{ answer, middle };
++    }
++
++    /// One pixel: ask, compare, and turn every weight a little the right way. Returns how wrong it was.
++    pub fn learn(painter: *Painter, x: f32, y: f32, right: [3]f32, rate: f32) f32 {
++        const in = inputFor(x, y);
++        const answer, const middle = painter.forward(in);
++        var wrong: f32 = 0;
++        // How each neuron between should change. Collected first, with the weights as they were.
++        var back: Between = @splat(0);
++        for (&painter.second, answer, right) |*weights, a, r| {
++            const off = a - r;
++            wrong += off * off / 3;
++            back += @as(Between, @splat(off)) * weights.*;
++            weights.* -= @as(Between, @splat(rate * off)) * middle;
++        }
++        const one: Between = @splat(1);
++        const slopes: [between + 1]f32 = back * (one - middle * middle); // tanh's own slope
++        for (&painter.first, slopes[0..between]) |*weights, slope| {
++            weights.* -= @as(In, @splat(rate * slope)) * in;
++        }
++        return wrong;
++    }
++
++    /// The whole picture, as the network sees it now.
++    pub fn paint(painter: Painter, picture: Picture) void {
++        for (picture.colors, 0..) |*color, i| {
++            const x, const y = place(picture, i);
++            const answer, _ = painter.forward(inputFor(x, y));
++            color.* = .{ .r = number(answer[0]), .g = number(answer[1]), .b = number(answer[2]) };
++        }
++    }
++
++    fn number(part: f32) u8 {
++        return @intFromFloat(@round(255 * std.math.clamp(part, 0, 1)));
++    }
++};
++
++/// Pixel `i`, from -1 to 1 both ways.
++fn place(picture: Picture, i: usize) [2]f32 {
++    const x: f32 = @floatFromInt(i % picture.width);
++    const y: f32 = @floatFromInt(i / picture.width);
++    const wide: f32 = @floatFromInt(picture.width);
++    const high: f32 = @floatFromInt(picture.height);
++    return .{ 2 * (x + 0.5) / wide - 1, 2 * (y + 0.5) / high - 1 };
++}
++
++/// Goes through all pixels of a picture, in another order each round.
++pub const Lesson = struct {
++    goal: Picture,
++    order: []u32,
++    random: std.Random,
++    at: usize = 0,
++    sum: f32 = 0,
++
++    pub fn init(gpa: std.mem.Allocator, goal: Picture, random: std.Random) !Lesson {
++        const order = try gpa.alloc(u32, goal.colors.len);
++        for (order, 0..) |*o, i| o.* = @intCast(i);
++        return .{ .goal = goal, .order = order, .random = random };
++    }
++
++    pub fn deinit(lesson: Lesson, gpa: std.mem.Allocator) void {
++        gpa.free(lesson.order);
++    }
++
++    /// One pixel. At the end of a round, how wrong it was on average, and otherwise null.
++    pub fn step(lesson: *Lesson, painter: *Painter, rate: f32) ?f32 {
++        if (lesson.at == 0) lesson.random.shuffle(u32, lesson.order);
++        const i = lesson.order[lesson.at];
++        const x, const y = place(lesson.goal, i);
++        const color = lesson.goal.colors[i];
++        const right = [3]f32{ part(color.r), part(color.g), part(color.b) };
++        lesson.sum += painter.learn(x, y, right, rate);
++        lesson.at += 1;
++        if (lesson.at < lesson.order.len) return null;
++        defer {
++            lesson.at = 0;
++            lesson.sum = 0;
++        }
++        return lesson.sum / @as(f32, @floatFromInt(lesson.order.len));
++    }
++
++    fn part(n: u8) f32 {
++        return @as(f32, @floatFromInt(n)) / 255;
++    }
++};
++
++const coins = @import("coins.zig");
++const resize = @import("resize.zig");
++
++test "it gets better, and it's soon much better than one colour for everything" {
++    const gpa = std.testing.allocator;
++    const photo = try coins.photo(gpa, 1, 0);
++    defer photo.deinit(gpa);
++    const goal = try resize.average(gpa, photo, 32, 24);
++    defer goal.deinit(gpa);
++    var random: std.Random.DefaultPrng = .init(51);
++    var painter: Painter = .init(random.random());
++    var lesson: Lesson = try .init(gpa, goal, random.random());
++    defer lesson.deinit(gpa);
++
++    // The best that one colour can do: the average, and how far the pixels are from it.
++    var average: [3]f32 = @splat(0);
++    const count: f32 = @floatFromInt(goal.colors.len);
++    for (goal.colors) |c| for (&average, [_]u8{ c.r, c.g, c.b }) |*a, n| {
++        a.* += Lesson.part(n) / count;
++    };
++    var plain: f32 = 0;
++    for (goal.colors) |c| for (average, [_]u8{ c.r, c.g, c.b }) |a, n| {
++        plain += (Lesson.part(n) - a) * (Lesson.part(n) - a) / (3 * count);
++    };
++
++    var wrong: f32 = 0;
++    var round: usize = 0;
++    while (round < 60) if (lesson.step(&painter, 0.03)) |some| {
++        wrong = some;
++        round += 1;
++    };
++    try std.testing.expect(wrong < plain / 5);
++}
++
++test "the way it changes the weights is downhill: compared with trying it out" {
++    var random: std.Random.DefaultPrng = .init(7);
++    const painter: Painter = .init(random.random());
++    const right = [3]f32{ 0.9, 0.2, 0.4 };
++    const wrongAt = struct {
++        fn of(some: Painter, goal: [3]f32) f32 {
++            const answer, _ = some.forward(inputFor(0.3, -0.6));
++            var sum: f32 = 0;
++            for (answer, goal) |a, g| sum += (a - g) * (a - g) / 2;
++            return sum;
++        }
++    }.of;
++    var learned = painter;
++    _ = learned.learn(0.3, -0.6, right, 1);
++    // A weight of the first layer: move it a little by hand, and see how much the mistake changes.
++    for ([_]usize{ 0, 5, 40 }) |i| {
++        const before: [inputs]f32 = painter.first[i];
++        const after: [inputs]f32 = learned.first[i];
++        var more = before;
++        var less = before;
++        more[3] += 0.01;
++        less[3] -= 0.01;
++        var a = painter;
++        a.first[i] = more;
++        var b = painter;
++        b.first[i] = less;
++        const slope = (wrongAt(a, right) - wrongAt(b, right)) / 0.02;
++        try std.testing.expectApproxEqAbs(slope, before[3] - after[3], 0.0005);
++    }
++}
+diff --git src/record.zig src/record.zig
+new file mode 100644
+--- /dev/null
++++ src/record.zig
+@@ -0,0 +1,64 @@
++//! All numbers that a long job has given, in a room that never grows.
++
++const std = @import("std");
++
++pub const Record = struct {
++    /// Each one is the average of `each` numbers.
++    numbers: [size]f32 = undefined,
++    len: usize = 0,
++    each: usize = 1,
++    /// Those that aren't enough for an average yet.
++    sum: f32 = 0,
++    waiting: usize = 0,
++    /// How many have come in, and the newest one.
++    count: usize = 0,
++    last: ?f32 = null,
++
++    const size = 256;
++
++    pub fn push(record: *Record, number: f32) void {
++        record.count += 1;
++        record.last = number;
++        // "Not a number" and infinite: there's no place for them on a chart.
++        if (!std.math.isFinite(number)) return;
++        record.sum += number;
++        record.waiting += 1;
++        if (record.waiting < record.each) return;
++        record.numbers[record.len] = record.sum / @as(f32, @floatFromInt(record.each));
++        record.len += 1;
++        record.sum = 0;
++        record.waiting = 0;
++        if (record.len < size) return;
++        // Full. Two and two become one, so there's room for just as many again.
++        for (0..size / 2) |i| record.numbers[i] = (record.numbers[2 * i] + record.numbers[2 * i + 1]) / 2;
++        record.len = size / 2;
++        record.each *= 2;
++    }
++
++    pub fn all(record: *const Record) []const f32 {
++        return record.numbers[0..record.len];
++    }
++};
++
++test "ten thousand numbers in 256 places, and the whole story is still there" {
++    var record: Record = .{};
++    for (0..10_000) |i| record.push(@floatFromInt(i));
++    try std.testing.expectEqual(10_000, record.count);
++    try std.testing.expectEqual(64, record.each);
++    // The first is the average of 0 to 63, and each next one is 64 more.
++    for (record.all(), 0..) |number, i| try std.testing.expectEqual(31.5 + 64 * @as(f32, @floatFromInt(i)), number);
++    try std.testing.expectEqual(10_000 / 64, record.len);
++}
++
++test "a number that isn't one is counted, but not drawn" {
++    var record: Record = .{};
++    record.push(1);
++    record.push(std.math.nan(f32));
++    try std.testing.expectEqual(1, record.len);
++    try std.testing.expectEqual(2, record.count);
++    try std.testing.expect(std.math.isNan(record.last.?));
++}
+diff --git src/screen.zig src/screen.zig
+--- src/screen.zig
++++ src/screen.zig
+@@ -1,8 +1,10 @@
+ //! The terminal as a table of cells, that sends only what changed.
+ 
+ const std = @import("std");
++const ascii = @import("ascii.zig");
+ const Color = @import("color.zig").Color;
+ const palette = @import("palette.zig");
++const photo = @import("photo.zig");
+ const Picture = @import("picture.zig").Picture;
+ 
+@@ -13,9 +15,11 @@ pub const Cell = struct {
+     bottom: Color,
+     text: u21 = 0,
+ 
+-    /// What's written for it. Two pixels of the same colour are a space, so an empty screen is empty without colours too.
+-    fn character(cell: Cell) u21 {
++    /// What's written for it. Two pixels of the same colour are a space, and without colours they become a letter with
++    /// about as much ink as they have light.
++    fn character(cell: Cell, depth: palette.Depth) u21 {
+         if (cell.text != 0) return cell.text;
++        if (depth == .none) return ascii.letter((photo.brightness(cell.top) + photo.brightness(cell.bottom)) / 2);
+         return if (std.meta.eql(cell.top, cell.bottom)) ' ' else '▀';
+     }
+ };
+@@ -100,7 +104,7 @@ pub const Screen = struct {
+             if (!std.meta.eql(behind, cell.bottom)) try palette.change(out, screen.depth, .behind, cell.bottom);
+             color = cell.top;
+             behind = cell.bottom;
+-            try out.print("{u}", .{cell.character()});
++            try out.print("{u}", .{cell.character(screen.depth)});
+             shown.* = cell;
+             last = i;
+             sent += 1;
+@@ -112,7 +116,7 @@ pub const Screen = struct {
+     /// The whole screen as plain text, for a file or a test.
+     pub fn print(screen: Screen, out: *std.Io.Writer) !void {
+         for (screen.next, 1..) |cell, i| {
+-            try out.print("{u}", .{cell.character()});
++            try out.print("{u}", .{cell.character(.none)});
+             if (i % screen.width == 0) try out.writeByte('\n');
+         }
+     }

@@ -101,7 +101,3 @@ Tests first: with 100 names and 10 lines, number 0 shows 0 to 9, and going down 
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-The ring has 180 × 60 points, however large it is. With 200 columns, it gets holes. How many points does it need, so that no letter is left out? And can you find it out without trying?

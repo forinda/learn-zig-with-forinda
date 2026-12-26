@@ -1,0 +1,67 @@
+{{-- A loss that falls to a tenth again and again, on a plain axis and on one of tens (the dashboard page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let tens = state(false)
+  let round = state(40)
+  let running = state(false)
+  // It falls to half in every ten rounds.
+  const wrong = (i: number) => 0.5 ** (i / 10)
+  const height = (n: number) => (tens ? -20 * Math.log10(n) : 60 - 60 * n)
+  const labels = () => (tens ? [1, 0.1, 0.01, 0.001] : [1, 0.75, 0.5, 0.25, 0])
+  const line = () =>
+    Array.from({ length: 101 }, (_, i) => `${i === 0 ? 'M' : 'L'}${i} ${height(wrong(i)).toFixed(2)}`).join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    round = (round + 1) % 100
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: ten rounds at once.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      round = (round + 10) % 100
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 60)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-16 -5 120 70" role="img" aria-label="A curve that falls to half in every ten rounds">
+    <path class="grid" [d]="grid(0, 0, 100, 60, 10)" />
+    @for (n of labels(); track n) {
+      <text font-size="5" fill="currentColor" text-anchor="end" x="-2" [y]="height(n) + 1.8">{{ n }}</text>
+    }
+    <path fill="none" stroke="#2f6fe0" stroke-width="1" [d]="line()" />
+    <circle r="2" fill="#f8682f" [cx]="round" [cy]="height(wrong(round))" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="tens ? 'false' : 'true'" (click)="tens = false">Plain</button>
+    <button type="button" [aria-pressed]="tens ? 'true' : 'false'" (click)="tens = true">Tens</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Round
+      <input type="range" min="0" max="99" [value]="round" (input)="round = Number($event.target.value)" />
+      <output>{{ round }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    wrong {{ wrong(round).toFixed(5) }}, its logarithm {{ Math.log10(wrong(round)).toFixed(2) }}
+  </p>
+  <figcaption>A square is ten rounds wide. On the axis of tens, two squares down is a tenth.</figcaption>
+</figure>
