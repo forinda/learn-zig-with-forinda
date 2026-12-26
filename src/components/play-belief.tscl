@@ -1,0 +1,103 @@
+{{-- One rider who is tested again and again, and how sure you can be (the Bayes page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  let doped = state(true)
+  let before = state(1)
+  let wrong = state(5)
+  let luck = state(3)
+  let tests = state(8)
+  const results = () => {
+    const draw = chance(luck)
+    return Array.from({ length: 8 }, () => draw() < (doped ? 0.9 : wrong / 100))
+  }
+  const beliefs = () => {
+    let p = before / 100
+    const out = [p]
+    for (const alarm of results().slice(0, tests)) {
+      const [hit, miss] = alarm ? [0.9, wrong / 100] : [0.1, 1 - wrong / 100]
+      p = (p * hit) / (p * hit + (1 - p) * miss)
+      out.push(p)
+    }
+    return out
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (tests >= 8) {
+      tests = 0
+      luck = (luck % 20) + 1
+    } else tests++
+    timer = setTimeout(tick, tests >= 8 ? 1500 : 450)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tests = 8
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-0.5 -5.5 9 6" role="img" aria-label="A line that goes up with each alarm and down without one">
+    <path class="grid" [d]="grid(-0.5, -5.5, 9, 6)" />
+    <path class="ring" d="M-0.5 0H8.5M-0.5 -5H8.5" />
+    <polyline
+      class="goal"
+      [points]="
+        beliefs()
+          .map((p, i) => i + ',' + -5 * p)
+          .join(' ')
+      "
+    />
+    @for (p of beliefs(); track $index; let i = $index) {
+      <circle [class]="i > 0 && results()[i - 1] ? 'rider' : 'dot'" r="0.14" [cx]="i" [cy]="-5 * p" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="doped" (click)="doped = true">Doped</button>
+    <button type="button" [aria-pressed]="!doped" (click)="doped = false">Clean</button>
+    <label
+      >Before
+      <input type="range" min="1" max="99" step="1" [value]="before" (input)="before = Number($event.target.value)" />
+      <output>{{ before + '%' }}</output></label
+    >
+    <label
+      >False alarms
+      <input type="range" min="1" max="30" step="1" [value]="wrong" (input)="wrong = Number($event.target.value)" />
+      <output>{{ wrong + '%' }}</output></label
+    >
+    <label
+      >Luck
+      <input type="range" min="1" max="20" step="1" [value]="luck" (input)="luck = Number($event.target.value)" />
+      <output>{{ luck }}</output></label
+    >
+    <label
+      >Tests
+      <input type="range" min="0" max="8" step="1" [value]="tests" (input)="tests = Number($event.target.value)" />
+      <output>{{ tests }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">after {{ tests }} tests: {{ (100 * beliefs().at(-1)!).toFixed(2) }}%</p>
+  <figcaption>
+    A square is one test wide and 20% high. An orange point is an alarm, a blue one none. Start with a very different
+    belief: how many tests does it take until that hardly matters any more?
+  </figcaption>
+</figure>

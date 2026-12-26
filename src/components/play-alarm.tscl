@@ -1,0 +1,93 @@
+{{-- 1000 riders who are tested: who sets off the alarm, and who of them is doped? (the Bayes page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let doped = state(1)
+  let caught = state(90)
+  let wrong = state(5)
+  let tested = state(1000)
+  const many = () => Math.round(10 * doped)
+  const hits = () => Math.round((many() * caught) / 100)
+  const alarms = () => Math.round(((1000 - many()) * wrong) / 100)
+  // The doped riders come first, and in each group those who set off the alarm. All four groups fill up at the same pace.
+  const seen = (from: number, to: number) => Math.round((Math.max(0, to - from) * tested) / 1000)
+  const squares = (from: number, to: number) => {
+    let d = ''
+    for (let i = from; i < from + seen(from, to); i++)
+      d += 'M' + ((i % 40) + 0.15) + ' ' + (Math.floor(i / 40) + 0.15) + 'h0.7v0.7h-0.7z'
+    return d
+  }
+  const right = () => seen(0, hits())
+  const all = () => right() + seen(many(), many() + alarms())
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    tested = tested >= 1000 ? 0 : tested + 5
+    timer = setTimeout(tick, tested >= 1000 ? 2000 : 30)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tested = 1000
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 40 25"
+    role="img"
+    aria-label="1000 small squares: a few orange ones, doped and caught, more blue ones, clean but with an alarm, and many pale ones"
+  >
+    <path class="grid" [d]="grid(0, 0, 40, 25, 10)" />
+    <path class="rider" [d]="squares(0, hits())" />
+    <path class="path" [d]="squares(hits(), many())" />
+    <path class="dot" [d]="squares(many(), many() + alarms())" />
+    <path class="fill" [d]="squares(many() + alarms(), 1000)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Doped
+      <input type="range" min="0.5" max="30" step="0.5" [value]="doped" (input)="doped = Number($event.target.value)" />
+      <output>{{ doped + '%' }}</output></label
+    >
+    <label
+      >Caught
+      <input type="range" min="50" max="100" step="1" [value]="caught" (input)="caught = Number($event.target.value)" />
+      <output>{{ caught + '%' }}</output></label
+    >
+    <label
+      >False alarms
+      <input type="range" min="0" max="20" step="1" [value]="wrong" (input)="wrong = Number($event.target.value)" />
+      <output>{{ wrong + '%' }}</output></label
+    >
+    <label
+      >Tested
+      <input type="range" min="0" max="1000" step="5" [value]="tested" (input)="tested = Number($event.target.value)" />
+      <output>{{ tested }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ all() }} alarms, {{ right() }} of them doped: {{ all() ? ((100 * right()) / all()).toFixed(0) : 0 }}%
+  </p>
+  <figcaption>
+    Each small square is a rider, and a large one holds 100. Orange are the doped riders who are caught (only an
+    outline: missed), and blue the clean ones with an alarm. Which slider helps most to make an alarm mean something?
+  </figcaption>
+</figure>

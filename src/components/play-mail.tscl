@@ -1,0 +1,105 @@
+{{-- A mail that is read word by word, and what each word says about it (the Bayes page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { mails, weights } from '~/mail.ts'
+  const weight = weights()
+  // Of the mails that weren't used for counting.
+  const picks = [mails[23]!, mails[35]!, mails[50]!, mails[59]!]
+  let which = state(3)
+  let words = state(9)
+  let before = state(40)
+  const text = () => picks[which]!.text.split(' ')
+  const start = () => Math.log(before / (100 - before))
+  const rows = () => {
+    let sum = start()
+    return text()
+      .slice(0, words)
+      .map((word) => {
+        const from = sum
+        sum += weight(word)
+        return { word, from, to: sum }
+      })
+  }
+  const end = () => rows().at(-1)?.to ?? start()
+  const curve = Array.from(
+    { length: 81 },
+    (_, i) => (i / 5 - 8).toFixed(1) + ',' + (-3 / (1 + Math.exp(8 - i / 5))).toFixed(3),
+  ).join(' ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (words >= text().length) {
+      words = 0
+      which = (which + 1) % picks.length
+    } else words++
+    timer = setTimeout(tick, words >= text().length ? 1800 : 450)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      words = 9
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-8 -3.5 16 13"
+    role="img"
+    aria-label="Above, a curve from 0 to 100% with a point on it. Below, one bar for each word, to the right if it speaks for spam"
+  >
+    <path class="grid" [d]="grid(-8, -3.5, 16, 13)" />
+    <path class="ring" d="M-8 0H8M0 -3.5V9.5" />
+    <polyline class="goal" [points]="curve" />
+    <circle class="rider" r="0.22" [cx]="Math.max(-8, Math.min(8, end()))" [cy]="-3 / (1 + Math.exp(-end()))" />
+    @for (row of rows(); track $index; let i = $index) {
+      <path [class]="row.to > row.from ? 'path' : 'goal'" [d]="'M' + row.from + ' ' + (i + 0.6) + 'H' + row.to" />
+      <text
+        font-size="0.75"
+        fill="currentColor"
+        [text-anchor]="(row.from + row.to) / 2 > 0 ? 'end' : 'start'"
+        [x]="(row.from + row.to) / 2 > 0 ? Math.min(row.from, row.to) - 0.3 : Math.max(row.from, row.to) + 0.3"
+        [y]="i + 0.85"
+      >
+        {{ row.word }}
+      </text>
+    }
+  </svg>
+  <div class="play-controls">
+    @for (pick of picks; track pick.text; let i = $index) {
+      <button type="button" [aria-pressed]="which === i" (click)="which = i">Mail {{ i + 1 }}</button>
+    }
+    <label
+      >Words read
+      <input type="range" min="0" max="9" step="1" [value]="words" (input)="words = Number($event.target.value)" />
+      <output>{{ words }}</output></label
+    >
+    <label
+      >Spam before
+      <input type="range" min="1" max="99" step="1" [value]="before" (input)="before = Number($event.target.value)" />
+      <output>{{ before + '%' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ (100 / (1 + Math.exp(-end()))).toFixed(1) }}% spam</p>
+  <figcaption>
+    Below, a square is 1 wide: each bar is as long as its word's weight, orange towards spam, blue towards a real mail.
+    Above, the curve turns the sum into a probability. Which words does the filter not know?
+  </figcaption>
+</figure>
