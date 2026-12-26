@@ -1,0 +1,287 @@
+diff --git src/bounce.zig src/bounce.zig
+new file mode 100644
+--- /dev/null
++++ src/bounce.zig
+@@ -0,0 +1,61 @@
++//! Bouncing that costs something, until the ball lies still.
++
++const std = @import("std");
++const Arrow = @import("vector.zig").Arrow;
++const Body = @import("motion.zig").Body;
++const Clock = @import("motion.zig").Clock;
++
++/// The speed after hitting something whose surface points along `out`, which is 1 long. `keep` is the part of the speed
++/// into the surface that comes back out: 1 is a perfect ball, and 0 is a lump of clay.
++pub fn rebound(speed: Arrow, out: Arrow, keep: f32) Arrow {
++    const outwards = speed.dot(out);
++    if (outwards >= 0) return speed; // it's leaving already
++    return speed.plus(out.times(-(1 + keep) * outwards));
++}
++
++/// One step of falling onto the ground at height `ground`. True if it touched the ground.
++pub fn fall(ball: *Body, pull: f32, ground: f32, keep: f32) bool {
++    ball.advance(.{ .x = 0, .y = -pull }, Clock.step);
++    if (ball.at.y > ground) return false;
++    ball.at.y = ground;
++    ball.speed = rebound(ball.speed, .{ .x = 0, .y = 1 }, keep);
++    // Too slow to see: let it lie, or it bounces forever, in ever smaller hops.
++    if (ball.speed.y < 0.5) ball.speed.y = 0;
++    return true;
++}
++
++test "only the part into the surface changes" {
++    const up: Arrow = .{ .x = 0, .y = 1 };
++    try std.testing.expectEqual(Arrow{ .x = 3, .y = 4 }, rebound(.{ .x = 3, .y = -4 }, up, 1));
++    try std.testing.expectEqual(Arrow{ .x = 3, .y = 2 }, rebound(.{ .x = 3, .y = -4 }, up, 0.5));
++    try std.testing.expectEqual(Arrow{ .x = 3, .y = 0 }, rebound(.{ .x = 3, .y = -4 }, up, 0));
++    try std.testing.expectEqual(Arrow{ .x = 3, .y = 4 }, rebound(.{ .x = 3, .y = 4 }, up, 0.5));
++}
++
++test "each bounce is keep × keep as high as the one before" {
++    var ball: Body = .{ .at = .{ .x = 0, .y = 5 }, .speed = .{ .x = 0, .y = 0 } };
++    var top: f32 = 5;
++    for (0..4) |_| {
++        while (!fall(&ball, 10, 0, 0.8)) {}
++        const before = top;
++        top = 0;
++        while (ball.speed.y > 0) {
++            _ = fall(&ball, 10, 0, 0.8);
++            top = @max(top, ball.at.y);
++        }
++        try std.testing.expectApproxEqAbs(0.64, top / before, 0.03);
++    }
++}
++
++test "in the end it lies still on the ground" {
++    var ball: Body = .{ .at = .{ .x = 0, .y = 5 }, .speed = .{ .x = 0, .y = 0 } };
++    for (0..20 * 128) |_| _ = fall(&ball, 10, 0, 0.8);
++    try std.testing.expectEqual(0, ball.at.y);
++    try std.testing.expectEqual(0, ball.speed.y);
++}
+diff --git src/chase.zig src/chase.zig
+new file mode 100644
+--- /dev/null
++++ src/chase.zig
+@@ -0,0 +1,71 @@
++//! A hunter that always moves, and can only turn so fast.
++
++const std = @import("std");
++const circle = @import("circle.zig");
++const Clock = @import("motion.zig").Clock;
++const direction = @import("direction.zig");
++const geometry = @import("geometry.zig");
++const vector = @import("vector.zig");
++const Point = geometry.Point;
++
++pub const Hunter = struct {
++    at: Point,
++    /// Where it's looking, in radians.
++    looks: f32,
++    /// In steps a second.
++    speed: f32,
++    /// How far it can turn in a second, in radians.
++    agility: f32,
++
++    pub fn advance(hunter: *Hunter, target: Point, seconds: f32) void {
++        const wanted = direction.turn(hunter.looks, direction.towards(hunter.at, target));
++        const most = hunter.agility * seconds;
++        hunter.looks += std.math.clamp(wanted, -most, most);
++        hunter.at = circle.pointAt(hunter.at, hunter.speed * seconds, hunter.looks);
++    }
++
++    /// The radius of the tightest circle it can go in.
++    pub fn tightest(hunter: Hunter) f32 {
++        return hunter.speed / hunter.agility;
++    }
++};
++
++/// Where to aim at something that moves: where it will be when you get there, at `speed`.
++pub fn lead(from: Point, speed: f32, target: Point, target_speed: vector.Arrow) Point {
++    const seconds = geometry.distance(from, target) / speed;
++    return vector.moved(target, target_speed.times(seconds));
++}
++
++/// The nearest a hunter gets to a target 2 to its left, in ten seconds.
++fn nearest(agility: f32) f32 {
++    var hunter: Hunter = .{ .at = .{ .x = 0, .y = 0 }, .looks = 0, .speed = 4, .agility = agility };
++    const target: Point = .{ .x = 0, .y = 2 };
++    var near: f32 = 2;
++    for (0..10 * 128) |_| {
++        hunter.advance(target, Clock.step);
++        near = @min(near, geometry.distance(hunter.at, target));
++    }
++    return near;
++}
++
++test "inside its tightest circle, it can't get you" {
++    try std.testing.expect(nearest(2) > 1.9); // it goes round and round, 2 away
++    try std.testing.expect(nearest(8) < 0.1);
++}
++
++test "it turns the short way round, across the back" {
++    var hunter: Hunter = .{ .at = .{ .x = 0, .y = 0 }, .looks = 3, .speed = 0, .agility = 1 };
++    hunter.advance(.{ .x = -5, .y = -1 }, 0.1); // at about -2.94, which is 0.34 further on from 3
++    try std.testing.expectApproxEqAbs(3.1, hunter.looks, 0.0001);
++}
++
++test "lead: 6 away at a speed of 3 is two seconds" {
++    const aim = lead(.{ .x = 0, .y = 0 }, 3, .{ .x = 6, .y = 0 }, .{ .x = 0, .y = 1.5 });
++    try std.testing.expectEqual(Point{ .x = 6, .y = 3 }, aim);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,19 +1,16 @@
+-//! gfx: the mathematics of drawing and motion. Step 21: a smooth road through any points.
+-//! `zig build run` draws the road, and a car's places each half second in two ways; `zig build run -- move` drives round
+-//! until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 22: balls that come to rest, and a hunter that can't turn on the spot.
++//! `zig build run` prints the bounces and two hunts; `zig build run -- move` lets a hunter chase a bouncing ball until you
++//! press Ctrl+C.
+ 
+ const std = @import("std");
++const Body = @import("motion.zig").Body;
++const bounce = @import("bounce.zig");
+ const Canvas = @import("canvas.zig").Canvas;
++const chase = @import("chase.zig");
++const Clock = @import("motion.zig").Clock;
+ const direction = @import("direction.zig");
+-const Point = @import("geometry.zig").Point;
+-const road = @import("road.zig");
+-
+-const points = [_]Point{
+-    .{ .x = -4.5, .y = -3 }, .{ .x = -4, .y = 2.5 },  .{ .x = -1, .y = 3 },
+-    .{ .x = 0.5, .y = -1 },  .{ .x = 3.5, .y = 3.5 }, .{ .x = 4.5, .y = -3.5 },
+-};
++const geometry = @import("geometry.zig");
++const Hunter = chase.Hunter;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -25,18 +22,34 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    const ruler: road.Ruler = .of(&points);
+-    try out.print("the road is {d:.1} long\n\n", .{ruler.length()});
+-
+     var pictures: [3]Canvas = @splat(.{});
+-    pictures[0] = drawn(ruler);
+-    for (points, 0..) |p, i| pictures[0].plot(p, '1' + @as(u8, @intCast(i)));
+-    for (0..24) |i| {
+-        const part = @as(f32, @floatFromInt(i)) / 24;
+-        pictures[1].plot(road.at(&points, part * points.len), 'o');
+-        pictures[2].plot(ruler.after(part * ruler.length()), 'o');
++
++    // A ball that's dropped from 8 above the ground, and keeps 0.75 of its speed.
++    var ball: Body = .{ .at = .{ .x = -5.5, .y = 4 }, .speed = .{ .x = 1.5, .y = 0 } };
++    try out.writeAll("bounce  height\n");
++    var top: f32 = 0;
++    var bounces: usize = 0;
++    while (ball.at.x < 5.5) {
++        pictures[0].plot(ball.at, 'o');
++        top = @max(top, ball.at.y - ground);
++        if (!bounce.fall(&ball, 12, ground, 0.75)) continue;
++        if (bounces > 0 and bounces < 6) try out.print("{d:>6}  {d:>6.2}\n", .{ bounces, top });
++        bounces += 1;
++        top = 0;
+     }
+-    try out.print("{s:<25}{s:<25}{s}\n", .{ "the road", "24 equal times", "24 equal ways" });
++
++    // Two hunters, 8 seconds each. The first can turn four times as fast.
++    for (pictures[1..], [_]f32{ 6, 1.5 }) |*picture, agility| {
++        const target: geometry.Point = .{ .x = 0, .y = 1 };
++        var hunter: Hunter = .{ .at = .{ .x = 0, .y = -1.5 }, .looks = 0, .speed = 4, .agility = agility };
++        for (0..8 * 128) |_| {
++            picture.plot(hunter.at, '.');
++            if (geometry.distance(hunter.at, target) < 0.3) break;
++            hunter.advance(target, Clock.step);
++        }
++        picture.plot(target, 'X');
++    }
++    try out.print("\n{s:<25}{s:<25}{s}\n", .{ "a ball comes to rest", "turns 6 a second", "turns 1.5 a second" });
+     for (0..Canvas.height) |row| {
+         for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
+         try out.writeAll("\n");
+@@ -44,28 +57,41 @@ pub fn main(init: std.process.Init) !void {
+ }
+ 
+-fn drawn(ruler: road.Ruler) Canvas {
+-    var canvas: Canvas = .{};
+-    for (0..200) |i| canvas.plot(ruler.after(ruler.length() * @as(f32, @floatFromInt(i)) / 200), '.');
+-    return canvas;
+-}
++const ground = -4;
+ 
+-/// A car that drives round and round, always looking where it's going, until you press Ctrl+C.
++/// A hunter chases a bouncing ball. When it has it, or the ball lies still, there's a new ball. Until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    const ruler: road.Ruler = .of(&points);
+-    const empty = drawn(ruler);
+-    const frames = 150;
+-    while (true) for (0..frames) |frame| {
+-        const driven = ruler.length() * @as(f32, @floatFromInt(frame)) / frames;
+-        const car = ruler.after(driven);
+-        const ahead = ruler.after(driven + 0.2);
+-        var canvas = empty;
+-        canvas.plot(car, direction.arrow(direction.towards(car, ahead)));
+-        try canvas.write(out);
+-        try out.flush();
+-        try io.sleep(.fromMilliseconds(33), .awake);
+-        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++    var hunter: Hunter = .{ .at = .{ .x = 4, .y = 3 }, .looks = std.math.pi, .speed = 5, .agility = 4 };
++    var clock: Clock = .{};
++    while (true) for ([_]f32{ 1, -1 }) |side| {
++        // Thrown in from the left, and next time from the right.
++        var ball: Body = .{ .at = .{ .x = -5 * side, .y = 2 }, .speed = .{ .x = 4 * side, .y = 6 } };
++        var caught = false;
++        while (!caught and (ball.speed.y != 0 or ball.at.y > ground)) {
++            for (0..clock.steps(0.033)) |_| {
++                _ = bounce.fall(&ball, 14, ground, 0.8);
++                if (@abs(ball.at.x) > 5.4) {
++                    const wall: f32 = if (ball.at.x > 0) -1 else 1;
++                    ball.speed = bounce.rebound(ball.speed, .{ .x = wall, .y = 0 }, 0.8);
++                }
++                // Aim ahead of the ball, but not behind the wall. The hunter stays inside as well.
++                var aim = chase.lead(hunter.at, hunter.speed, ball.at, .{ .x = ball.speed.x, .y = 0 });
++                aim.x = std.math.clamp(aim.x, -5.4, 5.4);
++                hunter.advance(aim, Clock.step);
++                hunter.at.x = std.math.clamp(hunter.at.x, -5.4, 5.4);
++                hunter.at.y = std.math.clamp(hunter.at.y, ground, 5.4);
++                caught = caught or geometry.distance(hunter.at, ball.at) < 0.5;
++            }
++            var canvas: Canvas = .{};
++            canvas.cells[Canvas.height - 1] = @splat('=');
++            canvas.plot(ball.at, 'o');
++            canvas.plot(hunter.at, if (caught) '*' else direction.arrow(hunter.looks));
++            try canvas.write(out);
++            try out.flush();
++            try io.sleep(.fromMilliseconds(if (caught) 600 else 33), .awake);
++            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++        }
+     };
+ }
+@@ -73,12 +99,14 @@ fn move(io: std.Io, out: *std.Io.Writer) !void {
+ test {
+     _ = @import("angle.zig");
+     _ = @import("ball.zig");
++    _ = bounce;
+     _ = @import("canvas.zig");
++    _ = chase;
+     _ = @import("circle.zig");
+     _ = @import("cube.zig");
+     _ = direction;
+     _ = @import("ease.zig");
+-    _ = @import("geometry.zig");
++    _ = geometry;
+     _ = @import("hit.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+@@ -86,7 +114,7 @@ test {
+     _ = @import("part.zig");
+     _ = @import("place.zig");
+     _ = @import("quaternion.zig");
+-    _ = road;
++    _ = @import("road.zig");
+     _ = @import("spring.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
