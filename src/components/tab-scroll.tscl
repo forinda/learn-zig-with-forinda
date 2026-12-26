@@ -1,0 +1,43 @@
+{{-- File tabs with a mouse (src/nav.ts keeps them on one row that scrolls sideways, and its scrollbar is below the
+     code): the wheel over the tabs moves the row, and a picked tab goes to the middle, so the next ones come into view. --}}
+
+<script lang="ts">
+  const labelAt = (target: EventTarget | null) =>
+    target instanceof Element ? target.closest<HTMLElement>('.code-group > label') : null
+
+  function wheel(event: WheelEvent) {
+    const row = labelAt(event.target)?.parentElement
+    // Sideways already (a touchpad, Shift) or zooming: the browser does it.
+    if (!row || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+    const before = row.scrollLeft
+    row.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 40 : 1)
+    // At either end the page scrolls on.
+    if (row.scrollLeft !== before) event.preventDefault()
+  }
+  // Only on a tab under the mouse: a wheel listener on the whole page would slow down its scrolling. The same listener
+  // added twice counts once.
+  function over(event: PointerEvent) {
+    labelAt(event.target)?.addEventListener('wheel', wheel, { passive: false })
+  }
+  function picked(event: Event) {
+    const input = event.target
+    if (!(input instanceof HTMLInputElement) || !input.matches('.code-group > input')) return
+    const row = input.parentElement
+    const label = input.nextElementSibling
+    if (!row || !(label instanceof HTMLElement)) return
+    row.scrollTo({
+      left: label.offsetLeft - (row.clientWidth - label.offsetWidth) / 2,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  }
+  function wire() {
+    document.addEventListener('pointerover', over)
+    document.addEventListener('change', picked)
+    return () => {
+      document.removeEventListener('pointerover', over)
+      document.removeEventListener('change', picked)
+    }
+  }
+</script>
+
+<span hidden [use]="wire"></span>

@@ -30,5 +30,5 @@
   [url]="props.url"
   [description]="props.description"
   [headings]="props.headings"
-  >@slot('content-top') {<course-wayfinding [path]="props.path" />}<slot
+  >@slot('content-top') {<course-wayfinding [path]="props.path" /><tab-scroll />}<slot
 /></docs-theme>
