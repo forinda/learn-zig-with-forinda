@@ -425,9 +425,12 @@ export const ai: Project[] = [
     slug: 'images',
     code: 'ai',
     title: 'Images',
-    summary: 'Networks that see: pictures as numbers.',
+    summary: 'Networks that see: pictures as numbers, and a plain network that reads digits.',
     buildsOn: ['basics', 'structure', 'file-io'],
-    competencies: ['I can read a file of pictures by its description, and say what a network gets to see of them'],
+    competencies: [
+      'I can read a file of pictures by its description, and say what a network gets to see of them',
+      'I can train a network on tens of thousands of pictures, keep it in a file, and say what its result is worth',
+    ],
   },
 ]
 

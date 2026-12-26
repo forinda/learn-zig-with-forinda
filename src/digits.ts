@@ -159,7 +159,7 @@ function smooth(points: readonly Point[]): Point[] {
 export const SIDE = 28
 
 /** Lines as a picture: 784 numbers from 0 to 1, row by row. The digit is made 20 pixels large, and its middle is moved to the picture's. */
-export function render(lines: readonly (readonly Point[])[], pen = 1.15): number[] {
+export function picture(lines: readonly (readonly Point[])[], pen = 1.15): number[] {
   const all = lines.flat()
   if (!all.length) return Array.from({ length: SIDE * SIDE }, () => 0)
   const ends = ([0, 1] as const).map(
@@ -204,7 +204,7 @@ export function written(which: number, draw: () => number): Point[][] {
   )
 }
 
-export const digit = (which: number, draw: () => number) => render(written(which, draw), 0.9 + 0.5 * draw())
+export const digit = (which: number, draw: () => number) => picture(written(which, draw), 0.9 + 0.5 * draw())
 
 /** Squares for all numbers of the same brightness: a path for each of eight steps. Far fewer elements than a square for each pixel. */
 export function shades(pixels: readonly number[], wide: number, size = 1): string[] {
