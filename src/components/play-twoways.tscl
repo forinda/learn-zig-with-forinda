@@ -1,0 +1,95 @@
+{{-- Step 36: the trained writer scores a phrase and the same words swapped, and picks the one it is less surprised by. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { adjectives, firstNoun, kinds, nouns, phrase, surprise, wordOf } from '~/order.ts'
+
+  let earlier = state(1)
+  let later = state(4)
+  let shown = state(0)
+
+  let both = derived(() => {
+    const a = wordOf(earlier, 2)
+    const b = wordOf(later, 1)
+    const right = phrase([a, b], 0)
+    const wrong = phrase([b, a], 0)
+    return [
+      { words: right, score: surprise(right) },
+      { words: wrong, score: surprise(wrong) },
+    ]
+  })
+  let text = (words: readonly number[]) =>
+    words
+      .map((w) =>
+        w === 1 ? 'the' : w >= firstNoun ? nouns[w - firstNoun]! : adjectives[Math.floor((w - 4) / 4)]![(w - 4) % 4]!,
+      )
+      .join(' ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    shown = shown + 1
+    if (shown > 2) {
+      shown = 0
+      later = later === 7 ? 2 : later + 1
+    }
+    timer = setTimeout(tick, 1000)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = 2
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 375 196"
+    role="img"
+    aria-label="Two orders of the same words and how surprised the network is by each"
+  >
+    <g class="grid">
+      {{ grid(0, 0, 375, 196, 25) }}
+    </g>
+    @for (one of both; track $index; let i = $index) {
+      <text class="label" x="12" [y]="34 + i * 72">{{ text(one.words) }}</text>
+      <rect class="fill" x="12" [y]="42 + i * 72" [width]="shown > i ? Math.max(2, -one.score * 11) : 0" height="16" />
+      <text class="label" x="12" [y]="74 + i * 72" opacity="0.6">@if (shown > i) {{{ one.score.toFixed(2) }}} @else {…}</text>
+      @if (shown > 1 && i === (both[0]!.score > both[1]!.score ? 0 : 1)) {
+        <text class="label" x="300" [y]="34 + i * 72" opacity="0.8">picked</text>
+      }
+    }
+    <line class="path" x1="12" y1="186" x2="363" y2="186" />
+    <text class="label" x="12" y="180" opacity="0.6">a shorter bar is a likelier phrase</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >second kind
+      <input type="range" min="2" max="7" step="1" [value]="later" (input)="later = Number($event.target.value)" />
+      <output>{{ kinds[later] }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    size against {{ kinds[later] }}: the right order wins by {{ (both[0]!.score - both[1]!.score).toFixed(2) }}
+  </p>
+  <figcaption>
+    The writer never learned to answer yes or no. It only learned to write. Read a phrase both ways and the likelier one
+    is its answer, and the gap is how sure it is. Each square is 25 across.
+  </figcaption>
+</figure>

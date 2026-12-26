@@ -101,10 +101,8 @@ Then measure the price of working word by word yourself. Learn 2,048 pieces both
 
 Tests first: cleaning leaves nothing above 127, whatever bytes go in. An empty story is skipped. A piece from counted words never reaches over a space. And the cache gives exactly what cutting each word up would.
 
+If you'd like more: the cache keeps a whole word's pieces. Find out how much further you can go. Count the words of the training file in each of several threads, over its own part, and add the counts up at the end. Then do the same for the encoding, writing each part's numbers into its own place. Measure both against one thread, with 1, 2, 4 and 6 of them, and say where the gain stops and why. One warning: a word may straddle the place where you cut the file, so decide what each thread does at its two ends, and check that the result is the same as with one thread.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-The cache keeps a whole word's pieces. Find out how much further you can go. Count the words of the training file in each of several threads, over its own part, and add the counts up at the end. Then do the same for the encoding, writing each part's numbers into its own place. Measure both against one thread, with 1, 2, 4 and 6 of them, and say where the gain stops and why. One warning: a word may straddle the place where you cut the file, so decide what each thread does at its two ends, and check that the result is the same as with one thread.
