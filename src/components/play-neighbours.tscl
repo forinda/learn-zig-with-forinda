@@ -1,0 +1,103 @@
+{{-- A place that asks its nearest neighbours, and the map of all answers (the Train, validate, test page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { moons, nearest, right, vote } from '~/moons.ts'
+  const rows = moons(5, 200)
+  const [learn, choose] = [rows.slice(0, 120), rows.slice(120)]
+  let k = state(1)
+  let x = state(0.5)
+  let y = state(0.3)
+  let time = 0
+  // A pale cell wherever most neighbours are a yes.
+  const map = () => {
+    let out = ''
+    for (let i = 0; i < 48; i++)
+      for (let j = 0; j < 32; j++) {
+        const [left, top] = [i / 10 - 2.4, j / 10 - 1.6]
+        if (vote(learn, k, left + 0.05, -top - 0.05))
+          out += 'M' + left.toFixed(1) + ' ' + top.toFixed(1) + 'h0.1v0.1h-0.1z'
+      }
+    return out
+  }
+  const lines = () =>
+    nearest(learn, k, x, y)
+      .map((row) => 'M' + x + ' ' + -y + 'L' + row.x.toFixed(3) + ' ' + (-row.y).toFixed(3))
+      .join('')
+  const yes = () => nearest(learn, k, x, y).filter((row) => row.yes).length
+  const percent = (part: number) => (100 * part).toFixed(0) + '%'
+  const known = () => percent(right(learn, k, learn))
+  const others = () => percent(right(learn, k, choose))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time++
+    x = Math.round(130 * Math.sin(time / 25)) / 100
+    y = Math.round(80 * Math.sin(time / 12.5)) / 100
+    // Round once, and then more neighbours are asked.
+    if (time % 157 === 0) k = k >= 61 ? 1 : k * 2 + 1
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      k = 7
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-2.4 -1.6 4.8 3.2"
+    role="img"
+    aria-label="Orange and blue points in two half moons, and lines from one place to its nearest points"
+  >
+    <path class="fill" style="stroke: none" [d]="map()" />
+    <path class="grid" [d]="grid(-2.4, -1.6, 4.8, 3.2, 0.4)" />
+    @for (row of learn; track $index) {
+      <circle [class]="row.yes ? 'rider' : 'dot'" r="0.035" [cx]="row.x" [cy]="-row.y" />
+    }
+    <path class="path" [d]="lines()" />
+    <circle class="ring" r="0.08" [cx]="x" [cy]="-y" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Neighbours
+      <input type="range" min="1" max="119" step="2" [value]="k" (input)="k = Number($event.target.value)" />
+      <output>{{ k }}</output></label
+    >
+    <label
+      >Across
+      <input type="range" min="-2.4" max="2.4" step="0.05" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <label
+      >Up
+      <input type="range" min="-1.6" max="1.6" step="0.05" [value]="y" (input)="y = Number($event.target.value)" />
+      <output>{{ y.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ yes() }} of {{ k }} say yes. Right on the points it knows: {{ known() }}, on 80 others: {{ others() }}
+  </p>
+  <figcaption>
+    A square is 0.4 wide and high. In the pale area, most neighbours are orange. With one neighbour, every point it
+    knows is right. Is that the best map?
+  </figcaption>
+</figure>

@@ -1,0 +1,400 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,11 +1,9 @@
+-//! ai: artificial intelligence from the ground up. Step 13: yes or no, from one neuron.
+-//! `zig build run` prints numbers. `zig build run -- curve`, `border` and `stuck` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 14: data in three parts.
++//! `zig build run` prints numbers. `zig build run -- deal`, `near` and `turns` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const logistic = @import("logistic.zig");
+-const Scale = @import("regression.zig").Scale;
+-const sample = @import("sample.zig");
+-const Model = logistic.Model;
++const split = @import("split.zig");
++const Row = split.Row;
+ const Plot = @import("plot.zig").Plot;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -15,9 +13,9 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, curve, border, stuck };
++    const Mode = enum { all, deal, near, turns };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("curve, border or stuck\n");
++        return out.writeAll("deal, near or turns\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+@@ -25,133 +23,150 @@ pub fn main(init: std.process.Init) !void {
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .curve => try curve(init.io, random, out),
+-        .border => try border(init.io, random, out),
+-        .stuck => try stuck(init.io, out),
++        .deal => try deal(init.io, random, out),
++        .near => try near(init.io, random, out),
++        .turns => try turns(init.io, random, out),
+     }
+ }
+ 
++const sizes = [_]usize{ 1, 3, 7, 15, 31, 61, 121 };
++
+ fn all(out: *std.Io.Writer) !void {
+-    var prng: std.Random.DefaultPrng = .init(13);
+-    var xs: [200][2]f64 = undefined;
+-    var sprinters: [200]bool = undefined;
+-    logistic.riders(prng.random(), &xs, &sprinters);
+-    const scale: Scale(2) = .of(&xs);
+-    var scaled: [200][2]f64 = undefined;
+-    for (&scaled, xs) |*new, x| new.* = scale.apply(x);
++    var prng: std.Random.DefaultPrng = .init(14);
++    const random = prng.random();
++    var rows: [300]Row = undefined;
++    split.moons(random, &rows);
++    var order: [300]usize = undefined;
++    const parts = split.split(random, &order);
+ 
+-    try out.writeAll("steps    loss    right\n");
+-    var model: Model(2) = .{};
+-    for (0..1001) |i| {
+-        if (i == 0 or i == 1 or i == 10 or i == 100 or i == 1000) {
+-            try out.print("{d:>5} {d:>7.3} {d:>7.1}%\n", .{ i, model.loss(&scaled, &sprinters), 100 * model.right(&scaled, &sprinters) });
++    try out.writeAll("neighbours    on what it learned    on what it's chosen with\n");
++    var best: usize = 1;
++    var best_share: f64 = 0;
++    for (sizes) |k| {
++        const share = split.right(&rows, parts.learn, k, parts.choose);
++        try out.print("{d:>10} {d:>19.1}% {d:>26.1}%\n", .{ k, 100 * split.right(&rows, parts.learn, k, parts.learn), 100 * share });
++        if (share > best_share) {
++            best = k;
++            best_share = share;
+         }
+-        model = model.step(&scaled, &sprinters, 0.5);
+     }
+-    try out.print("weights: {d:.2} for kg, {d:.2} for watts, bias {d:.2}\n\n", .{ model.weights[0], model.weights[1], model.bias });
++    try out.print("chosen: {d}. On the last part, once: {d:.1}%\n", .{ best, 100 * split.right(&rows, parts.learn, best, parts.report) });
+ 
+-    try out.writeAll("  kg   watts    a sprinter?\n");
+-    for ([_][2]f64{ .{ 60, 900 }, .{ 70, 1150 }, .{ 75, 1150 }, .{ 70, 1300 }, .{ 85, 1500 } }) |rider| {
+-        try out.print("{d:>4} {d:>7} {d:>13.1}%\n", .{ rider[0], rider[1], 100 * model.chance(scale.apply(rider)) });
++    try out.writeAll("\nneighbours    five turns                             mean\n");
++    const known = order[0..240]; // the last part stays out of it
++    for (sizes) |k| {
++        var results: [5]f64 = undefined;
++        split.turns(&rows, known, k, &results);
++        try out.print("{d:>10}   ", .{k});
++        var mean: f64 = 0;
++        for (results) |result| {
++            try out.print("{d:>6.1}%", .{100 * result});
++            mean += result / 5;
++        }
++        try out.print("{d:>8.1}%\n", .{100 * mean});
+     }
+ 
+-    try out.writeAll("\nit's a yes, and   the chance   slope of the     slope of\nthe score is      is           squared mistake  minus ln\n");
+-    for ([_]f64{ -8, -4, -2, 0, 2, 4 }) |z| {
+-        const p = logistic.sigmoid(z);
+-        try out.print("{d:>5} {d:>19.5} {d:>16.5} {d:>14.5}\n", .{ z, p, 2 * (p - 1) * p * (1 - p), p - 1 });
++    // Every row is in the table twice, as if somebody had pasted it together from two lists.
++    var twice: [600]Row = undefined;
++    @memcpy(twice[0..300], &rows);
++    @memcpy(twice[300..], &rows);
++    var more: [600]usize = undefined;
++    const leaky = split.split(random, &more);
++    var fresh: [2000]Row = undefined;
++    split.moons(random, &fresh);
++    var share: f64 = 0;
++    for (fresh) |row| {
++        if ((split.near(&twice, leaky.learn, 1, row.x) > 0.5) == row.yes) share += 1.0 / 2000.0;
+     }
++    try out.print("\nwith every row twice, 1 neighbour: {d:.1}% on the last part, {d:.1}% on fresh rows\n", .{
++        100 * split.right(&twice, leaky.learn, 1, leaky.report), 100 * share,
++    });
+ }
+ 
+-/// One input: the curve learns where no turns into yes.
+-fn curve(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// 48 rows in their order, 24 yes and 24 no. They're shuffled and dealt out to three parts, one after the other.
++fn deal(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     while (true) {
+-        var xs: [24][1]f64 = undefined;
+-        var answers: [24]bool = undefined;
+-        for (&xs, &answers, 0..) |*x, *yes, i| {
+-            yes.* = i % 2 == 0;
+-            x[0] = @as(f64, if (yes.*) 1.4 else -1.2) + sample.normal(random);
+-        }
+-        var model: Model(1) = .{ .weights = .{-1.5}, .bias = 1 };
+-        for (0..90) |i| {
+-            var plot: Plot = .init(.{ .left = -4, .right = 4, .low = -0.1, .high = 1.1 });
+-            for (0..385) |k| {
+-                const x = -4 + @as(f64, @floatFromInt(k)) / 48;
+-                plot.dot(x, model.chance(.{x}), '*');
++        var order: [48]usize = undefined;
++        const parts = split.split(random, &order);
++        var plot: Plot = .{};
++        for (0..48) |i| plot.cells[1][i] = if (i < 24) 'y' else 'n';
++        for ([_][]const usize{ parts.learn, parts.choose, parts.report }, [_][]const u8{ "learn", "choose", "report" }, [_]usize{ 5, 9, 13 }) |part, name, line| {
++            @memcpy(plot.cells[line][0..name.len], name);
++            for (part, 0..) |row, i| {
++                plot.cells[1][row] = '.';
++                plot.cells[2][row] = '|';
++                plot.cells[line][10 + i] = if (row < 24) 'y' else 'n';
++                try show(out, plot, "all rows, first every yes and then every no");
++                plot.cells[2][row] = ' ';
++                try pause(io, out, 130);
+             }
+-            for (xs, answers) |x, yes| plot.dot(x[0], if (yes) 1 else 0, if (yes) 'y' else 'n');
+-            var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "step {d}: loss {d:.3}, right {d:.0}%", .{ i, model.loss(&xs, &answers), 100 * model.right(&xs, &answers) }) catch unreachable);
+-            model = model.step(&xs, &answers, 0.3);
+-            try pause(io, out, 80);
+         }
+-        try pause(io, out, 1200);
++        try pause(io, out, 1500);
+     }
+ }
+ 
+-/// Two inputs: the border between sprinters and climbers turns until it lies between them. '.' is where the model says sprinter.
+-fn border(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// The map of what the neighbours say, with more and more of them. '.' is where most are a yes.
++fn near(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     while (true) {
+-        var xs: [60][2]f64 = undefined;
+-        var sprinters: [60]bool = undefined;
+-        logistic.riders(random, &xs, &sprinters);
+-        const scale: Scale(2) = .of(&xs);
+-        for (&xs) |*x| x.* = scale.apply(x.*);
+-        var model: Model(2) = .{ .weights = .{ 1, -2 }, .bias = 1 };
+-        for (0..80) |i| {
+-            var plot: Plot = .init(.{ .left = -3, .right = 3, .low = -3, .high = 3 });
++        var rows: [200]Row = undefined;
++        split.moons(random, &rows);
++        var order: [200]usize = undefined;
++        const parts = split.split(random, &order);
++        for (sizes[0..6]) |k| {
++            var plot: Plot = .init(.{ .left = -2.4, .right = 2.4, .low = -1.6, .high = 1.6 });
+             for (&plot.cells, 0..) |*cells, l| for (cells, 0..) |*cell, c| {
+-                const place = [_]f64{ @as(f64, @floatFromInt(c)) / 8 - 3, 3 - @as(f64, @floatFromInt(l)) * 0.375 };
+-                cell.* = if (model.score(place) > 0) '.' else ' ';
++                const place = [_]f64{ @as(f64, @floatFromInt(c)) / 10 - 2.4, 1.6 - @as(f64, @floatFromInt(l)) / 5 };
++                cell.* = if (split.near(&rows, parts.learn, k, place) > 0.5) '.' else ' ';
+             };
+-            for (xs, sprinters) |x, sprinter| plot.dot(x[0], x[1], if (sprinter) 'S' else 'c');
++            for (parts.learn) |i| plot.dot(rows[i].x[0], rows[i].x[1], if (rows[i].yes) 'Y' else 'n');
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "step {d}: loss {d:.3}, right {d:.0}%", .{ i, model.loss(&xs, &sprinters), 100 * model.right(&xs, &sprinters) }) catch unreachable);
+-            model = model.step(&xs, &sprinters, 0.4);
+-            try pause(io, out, 90);
++            try show(out, plot, std.fmt.bufPrint(&name, "{d} neighbours: {d:.0}% right on what it knows, {d:.0}% on others", .{
++                k, 100 * split.right(&rows, parts.learn, k, parts.learn), 100 * split.right(&rows, parts.learn, k, parts.choose),
++            }) catch unreachable);
++            try pause(io, out, 1300);
+         }
+-        try pause(io, out, 1200);
+     }
+ }
+ 
+-/// The model is sure of a no, and it's a yes. Two scores walk downhill: 'L' on minus ln, 'Q' on the squared mistake.
+-fn stuck(io: std.Io, out: *std.Io.Writer) !void {
++/// Five turns: each time, another piece is asked, and the others are there to learn from.
++fn turns(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     while (true) {
+-        var log: f64 = -6;
+-        var square: f64 = -6;
+-        for (0..70) |i| {
+-            var plot: Plot = .init(.{ .left = -7, .right = 5, .low = 0, .high = 6.4 });
+-            for (0..577) |k| {
+-                const z = -7 + @as(f64, @floatFromInt(k)) / 48;
+-                plot.dot(z, logistic.cost(z, true), '.');
+-                plot.dot(z, 4 * squared(z), ':'); // drawn four times as high
++        var rows: [150]Row = undefined;
++        split.moons(random, &rows);
++        var order: [150]usize = undefined;
++        _ = split.split(random, &order);
++        var results: [5]f64 = undefined;
++        split.turns(&rows, &order, 15, &results);
++        var plot: Plot = .{};
++        var mean: f64 = 0;
++        for (results, 0..) |result, turn| {
++            const line = 1 + 3 * turn;
++            for (0..5) |piece| {
++                @memset(plot.cells[line][piece * 8 ..][0..7], if (piece == turn) '#' else '.');
+             }
+-            plot.dot(log, logistic.cost(log, true), 'L');
+-            plot.dot(square, 4 * squared(square), 'Q');
++            mean += result / 5;
++            _ = std.fmt.bufPrint(plot.cells[line][42..], "{d:.1}%", .{100 * result}) catch unreachable;
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "step {d}: ln says {d:.1}%, squares say {d:.1}%", .{ i, 100 * logistic.sigmoid(log), 100 * logistic.sigmoid(square) }) catch unreachable);
+-            const p = logistic.sigmoid(square);
+-            square -= 0.3 * 2 * (p - 1) * p * (1 - p);
+-            log -= 0.3 * (logistic.sigmoid(log) - 1);
+-            try pause(io, out, 90);
++            try show(out, plot, std.fmt.bufPrint(&name, "turn {d}: '#' is asked, '.' is learned from", .{turn + 1}) catch unreachable);
++            try pause(io, out, 900);
+         }
+-        try pause(io, out, 1200);
++        var name: [80]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "all rows were asked once, and the mean is {d:.1}%", .{100 * mean}) catch unreachable);
++        try pause(io, out, 2000);
+     }
+ }
+-
+-fn squared(z: f64) f64 {
+-    const away = logistic.sigmoid(z) - 1;
+-    return away * away;
+-}
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -180,6 +195,7 @@ test {
+     _ = @import("plot.zig");
+     _ = @import("regression.zig");
+     _ = @import("sample.zig");
++    _ = @import("split.zig");
+     _ = @import("taylor.zig");
+     _ = @import("words.zig");
+ }
+diff --git src/split.zig src/split.zig
+new file mode 100644
+--- /dev/null
++++ src/split.zig
+@@ -0,0 +1,143 @@
++//! Data in three parts, a model that only remembers, and taking turns.
++
++const std = @import("std");
++const sample = @import("sample.zig");
++
++/// The numbers of the rows that are for learning, for choosing between models, and for the final result.
++pub const Parts = struct { learn: []const usize, choose: []const usize, report: []const usize };
++
++/// Shuffles the numbers 0, 1, 2 and so on, and deals them out: 60% to learn, 20% to choose, and the rest to report.
++pub fn split(random: std.Random, order: []usize) Parts {
++    for (order, 0..) |*row, i| row.* = i;
++    // Fisher and Yates: from the back, swap each one with any of those that are left.
++    var left = order.len;
++    while (left > 1) : (left -= 1) std.mem.swap(usize, &order[left - 1], &order[random.uintLessThan(usize, left)]);
++
++    const a = order.len * 6 / 10;
++    const b = order.len * 8 / 10;
++    return .{ .learn = order[0..a], .choose = order[a..b], .report = order[b..] };
++}
++
++pub const Row = struct { x: [2]f64, yes: bool };
++
++/// Nearest neighbours: which share of the `k` rows closest to this place are a yes? It learns nothing, it only looks things up.
++pub fn near(rows: []const Row, chosen: []const usize, k: usize, x: [2]f64) f64 {
++    var best: [256]struct { away: f64, yes: bool } = undefined; // the closest so far, in order
++    var count: usize = 0;
++    for (chosen) |i| {
++        const across = rows[i].x[0] - x[0];
++        const up = rows[i].x[1] - x[1];
++        const away = across * across + up * up; // the root wouldn't change the order
++        if (count == k and away >= best[k - 1].away) continue;
++        if (count < k) count += 1;
++        var at = count - 1;
++        while (at > 0 and best[at - 1].away > away) : (at -= 1) best[at] = best[at - 1];
++        best[at] = .{ .away = away, .yes = rows[i].yes };
++    }
++    var yes: f64 = 0;
++    for (best[0..count]) |one| yes += if (one.yes) 1 else 0;
++    return yes / @as(f64, @floatFromInt(count));
++}
++
++/// The share of right answers for some rows, by looking them up among others.
++pub fn right(rows: []const Row, chosen: []const usize, k: usize, asked: []const usize) f64 {
++    var count: f64 = 0;
++    for (asked) |i| {
++        if ((near(rows, chosen, k, rows[i].x) > 0.5) == rows[i].yes) count += 1;
++    }
++    return count / @as(f64, @floatFromInt(asked.len));
++}
++
++/// Cross-validation: cuts the rows into equal pieces, and each piece is asked once, while all others are there to learn from.
++/// Writes one result for each piece.
++pub fn turns(rows: []const Row, order: []const usize, k: usize, results: []f64) void {
++    var others: [1024]usize = undefined;
++    for (results, 0..) |*result, piece| {
++        const from = order.len * piece / results.len;
++        const to = order.len * (piece + 1) / results.len;
++        @memcpy(others[0..from], order[0..from]);
++        @memcpy(others[from..][0 .. order.len - to], order[to..]);
++        result.* = right(rows, others[0 .. order.len - (to - from)], k, order[from..to]);
++    }
++}
++
++/// Made-up rows: two half circles that reach into each other, and chance. First all that are a yes, and then all the others.
++pub fn moons(random: std.Random, rows: []Row) void {
++    for (rows, 0..) |*row, i| {
++        const yes = i < rows.len / 2;
++        const angle = std.math.pi * sample.uniform(random);
++        const x: [2]f64 = if (yes) .{ @cos(angle) - 0.5, @sin(angle) - 0.25 } else .{ 0.5 - @cos(angle), 0.25 - @sin(angle) };
++        row.* = .{ .x = .{ x[0] + 0.3 * sample.normal(random), x[1] + 0.3 * sample.normal(random) }, .yes = yes };
++    }
++}
++
++test "every row is in exactly one part" {
++    var prng: std.Random.DefaultPrng = .init(1);
++    for ([_]usize{ 5, 60, 301 }) |count| {
++        var order: [301]usize = undefined;
++        const parts = split(prng.random(), order[0..count]);
++        var seen: [301]u8 = @splat(0);
++        for ([_][]const usize{ parts.learn, parts.choose, parts.report }) |part| for (part) |i| {
++            seen[i] += 1;
++        };
++        for (seen[0..count]) |times| try std.testing.expectEqual(1, times);
++    }
++}
++
++test "after shuffling, each part has about as many of each kind" {
++    var prng: std.Random.DefaultPrng = .init(2);
++    var rows: [1000]Row = undefined;
++    moons(prng.random(), &rows);
++    var order: [1000]usize = undefined;
++    const parts = split(prng.random(), &order);
++    for ([_][]const usize{ parts.learn, parts.choose, parts.report }) |part| {
++        var yes: f64 = 0;
++        for (part) |i| yes += if (rows[i].yes) 1 else 0;
++        try std.testing.expectApproxEqAbs(@as(f64, 0.5), yes / @as(f64, @floatFromInt(part.len)), 0.12);
++    }
++}
++
++test "the nearest rows decide" {
++    const rows = [_]Row{
++        .{ .x = .{ 0, 0 }, .yes = true },
++        .{ .x = .{ 1, 0 }, .yes = false },
++        .{ .x = .{ 0, 2 }, .yes = false },
++        .{ .x = .{ 9, 9 }, .yes = true },
++    };
++    const all = [_]usize{ 0, 1, 2, 3 };
++    try std.testing.expectEqual(1, near(&rows, &all, 1, .{ 0.1, 0 }));
++    try std.testing.expectApproxEqAbs(1.0 / 3.0, near(&rows, &all, 3, .{ 0.1, 0 }), 1e-12);
++    try std.testing.expectEqual(0.5, near(&rows, &all, 4, .{ 0.1, 0 }));
++    // Asked about what it remembers, it's always right.
++    try std.testing.expectEqual(1, right(&rows, &all, 1, &all));
++}
++
++test "taking turns asks every row once" {
++    var prng: std.Random.DefaultPrng = .init(3);
++    var rows: [103]Row = undefined;
++    moons(prng.random(), &rows);
++    var order: [103]usize = undefined;
++    _ = split(prng.random(), &order);
++    // With as many pieces as rows, it's the same as leaving out one row at a time.
++    var results: [103]f64 = undefined;
++    turns(&rows, &order, 5, &results);
++    for (results, order) |result, i| {
++        var others: [102]usize = undefined;
++        var n: usize = 0;
++        for (order) |other| if (other != i) {
++            others[n] = other;
++            n += 1;
++        };
++        try std.testing.expectEqual(right(&rows, &others, 5, &.{i}), result);
++    }
++}
