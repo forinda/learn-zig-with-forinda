@@ -98,7 +98,3 @@ Tests first: the size of the new picture, all four corners have the colour of th
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Old photos are brown. Make one: first grey, and then mix it with colour, dark brown for black and pale yellow for white. Which function from [Half the light](/maths/colour/24-half-the-light) does nearly all of it?

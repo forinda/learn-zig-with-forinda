@@ -1,0 +1,68 @@
+{{-- A dull photo and its histogram, stretched or evened out (the Brightness and contrast page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, bars, coinPhoto, fromGray, grayNumbers, histogram } from '~/photo.ts'
+  const clear = grayNumbers(coinPhoto())
+  const ways = ['As it is', 'Stretch', 'Even out'] as const
+  let way = state<(typeof ways)[number]>('As it is')
+  let dull = state(75)
+  let brighter = state(0)
+
+  // As through a dirty window: all numbers lie close together.
+  const seen = () =>
+    clear.map((n) => Math.min(Math.max(Math.round(120 + (n - 120) * (1 - dull / 100) + brighter), 0), 255))
+  function change(counts: number[]): number[] {
+    const all = clear.length
+    if (way === 'Stretch') {
+      const few = all / 200
+      let [low, below] = [0, counts[0]!]
+      while (low < 255 && below <= few) below += counts[++low]!
+      let [high, above] = [255, counts[255]!]
+      while (high > 0 && above <= few) above += counts[--high]!
+      if (high > low) return counts.map((_, n) => ((Math.min(Math.max(n, low), high) - low) * 255) / (high - low))
+    }
+    if (way === 'Even out') {
+      let sofar = 0
+      return counts.map((some) => ((sofar += some) * 255) / all)
+    }
+    return counts.map((_, n) => n)
+  }
+  function result() {
+    const numbers = seen()
+    const to = change(histogram(numbers)).map(Math.round)
+    return numbers.map((n) => to[n]!)
+  }
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 42" role="img" aria-label="A grey photo of coins, and below it how often there's each number">
+    <foreignObject width="40" height="30">
+      <img class="pixels" alt="" [src]="address(fromGray(40, 30, result()))" />
+    </foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.12" [d]="grid(0, 0, 40, 30)" />
+    <path class="grid" [d]="grid(0, 31, 40, 10, 5)" />
+    <path fill="#2f6fe0" [d]="bars(histogram(result()), 0, 31, 40, 10)" />
+  </svg>
+  <div class="play-controls">
+    @for (one of ways; track one) {
+      <button type="button" [aria-pressed]="one === way ? 'true' : 'false'" (click)="way = one">{{ one }}</button>
+    }
+  </div>
+  <div class="play-controls">
+    <label
+      >Dull
+      <input type="range" min="0" max="95" [value]="dull" (input)="dull = Number($event.target.value)" />
+      <output>{{ dull }}</output></label
+    >
+    <label
+      >Brighter
+      <input type="range" min="-100" max="100" [value]="brighter" (input)="brighter = Number($event.target.value)" />
+      <output>{{ brighter }}</output></label
+    >
+  </div>
+  <figcaption>
+    A square is a pixel. The bars show how often there's each number, from black on the left to white on the right. Make
+    the photo dull, and watch the bars move together. Then press Stretch.
+  </figcaption>
+</figure>

@@ -72,6 +72,52 @@ export function coinPhoto(width = 40, height = 30, noise = 0.12): Photo {
   })
 }
 
+/** One grey number for each pixel. */
+export const grayNumbers = ({ data }: Photo) =>
+  Array.from({ length: data.length / 3 }, (_, i) =>
+    numberFor(brightness([data[3 * i]!, data[3 * i + 1]!, data[3 * i + 2]!])),
+  )
+/** A grey photo from one number for each pixel. */
+export const fromGray = (width: number, height: number, numbers: number[]): Photo => ({
+  width,
+  height,
+  data: numbers.flatMap((n) => [n, n, n]),
+})
+/** How often there's each number from 0 to 255. */
+export function histogram(numbers: number[]) {
+  const counts = Array.from({ length: 256 }, () => 0)
+  for (const n of numbers) counts[n]! += 1
+  return counts
+}
+/** The histogram as bars of four numbers each, 64 of them: an SVG path in a box. */
+export function bars(counts: number[], x: number, y: number, width: number, height: number) {
+  const groups = Array.from({ length: 64 }, (_, i) => counts.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0))
+  // A single huge bar would press all the others flat.
+  const most = Math.max(...groups.toSorted((a, b) => b - a).slice(2), 1)
+  const w = width / 64
+  return groups
+    .map((some, i) => {
+      const h = Math.min(some / most, 1) * height
+      return h > 0 ? `M${(x + i * w).toFixed(3)} ${y + height}v${-h.toFixed(3)}h${w.toFixed(3)}v${h.toFixed(3)}z` : ''
+    })
+    .join('')
+}
+/** The best cut between dark and bright (as in gfx's levels.zig). */
+export function split(counts: number[]) {
+  const all = counts.reduce((a, b) => a + b, 0)
+  const sum = counts.reduce((a, some, n) => a + some * n, 0)
+  let [best, at, dark, darkSum] = [-1, 0, 0, 0]
+  counts.forEach((some, n) => {
+    dark += some
+    darkSum += some * n
+    const bright = all - dark
+    if (dark === 0 || bright === 0) return
+    const good = dark * bright * ((sum - darkSum) / bright - darkSum / dark) ** 2
+    if (good > best) [best, at] = [good, n]
+  })
+  return at
+}
+
 /** The photo as an address for an `<img class="pixels">`: a BMP file, which needs nothing but a few numbers in front of the pixels. */
 export function address({ width, height, data }: Photo) {
   const row = Math.ceil((3 * width) / 4) * 4

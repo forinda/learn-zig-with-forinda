@@ -1,0 +1,82 @@
+{{-- A cut between dark and bright, through all numbers (the Brightness and contrast page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, bars, coinPhoto, fromGray, grayNumbers, histogram, split } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const numbers = grayNumbers(coinPhoto())
+  const counts = histogram(numbers)
+  const best = split(counts)
+  const drawn = bars(counts, 0, 31, 40, 10)
+  let at = state(60)
+  let running = state(false)
+  let step = 3
+  const shown = () =>
+    address(
+      fromGray(
+        40,
+        30,
+        numbers.map((n) => (n > at ? 255 : 0)),
+      ),
+    )
+  const white = () => numbers.filter((n) => n > at).length
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (at + step > 255 || at + step < 0) step = -step
+    at += step
+    timer = setTimeout(tick, 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a jump at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = (at + 40) % 256
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 50)
+  }
+  function goToBest() {
+    stop()
+    at = best
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 40 42"
+    role="img"
+    aria-label="A photo in black and white, and the place of the cut in the bars below"
+  >
+    <foreignObject width="40" height="30">
+      <img class="pixels" alt="" [src]="shown()" />
+    </foreignObject>
+    <path class="grid" [d]="grid(0, 0, 40, 30)" />
+    <path class="grid" [d]="grid(0, 31, 40, 10, 5)" />
+    <path fill="#2f6fe0" [d]="drawn" />
+    <path stroke="#f8682f" stroke-width="0.4" [d]="`M${((at + 1) * 40) / 256} 31v10.6`" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Cut
+      <input type="range" min="0" max="255" [value]="at" (input)="at = Number($event.target.value)" />
+      <output>{{ at }}</output></label
+    >
+    <button type="button" (click)="goToBest()">Best</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">white: {{ white() }} of 1200 pixels</p>
+  <figcaption>
+    A square is a pixel. Everything right of the orange line gets white. Is there a place where you see all ten coins,
+    and nothing of the table?
+  </figcaption>
+</figure>
