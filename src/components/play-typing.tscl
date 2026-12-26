@@ -1,0 +1,103 @@
+{{-- A sentence that types itself, and the tokens it becomes. You can type your own (the Tokenizer page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { encode, layout } from '~/tokens.ts'
+  const sentences = [
+    'The old rider looked at the big stone.',
+    'The bicycle is steeper than strawberry.',
+    'Zoë rides 🚲 up, 1000 times!',
+  ]
+  let text = state(sentences[0]!)
+  let letters = state(22)
+  let time = 0
+  const all = () => Array.from(text)
+  const tokens = derived(() => encode(all().slice(0, letters).join('')))
+  const boxes = derived(() => layout(tokens, 27))
+  const size = () => new TextEncoder().encode(all().slice(0, letters).join('')).length
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    letters = letters >= all().length ? 1 : letters + 1
+    if (letters === 1) text = sentences[++time % sentences.length]!
+    timer = setTimeout(tick, letters === all().length ? 2500 : 200)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      letters = all().length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 27 12" role="img" aria-label="Text on squares, with a colour for each piece">
+    <path class="grid" [d]="grid(0, 0, 27, 12)" />
+    @for (box of boxes; track $index) {
+      <rect
+        [class]="box.odd ? 'rider' : 'dot'"
+        [x]="box.x + 0.05"
+        [y]="2 * box.y + 0.1"
+        [width]="Array.from(box.text).length - 0.1"
+        height="1.8"
+        rx="0.3"
+        opacity="0.28"
+      />
+      @for (letter of Array.from(box.text); track $index; let k = $index) {
+        <text
+          font-size="1.5"
+          text-anchor="middle"
+          style="font-family: var(--font-mono, monospace)"
+          [x]="box.x + k + 0.5"
+          [y]="2 * box.y + 1.5"
+        >
+          {{ letter }}
+        </text>
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Your text
+      <input
+        type="text"
+        maxlength="80"
+        style="min-width: 0; width: 100%"
+        [value]="text"
+        (input)="((text = $event.target.value), (letters = Array.from(text).length))"
+    /></label>
+    <label
+      >Letters
+      <input
+        type="range"
+        min="0"
+        [max]="all().length"
+        step="1"
+        [value]="letters"
+        (input)="letters = Number($event.target.value)"
+      />
+      <output>{{ letters }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ size() }} bytes, {{ tokens.length }} tokens: {{ tokens.slice(-6).join(' ') }}</p>
+  <figcaption>
+    The numbers are the last six tokens. Can you find a word that's a single piece, and one that falls apart into
+    letters? What happens with your name?
+  </figcaption>
+</figure>
