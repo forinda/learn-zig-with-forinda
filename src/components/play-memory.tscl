@@ -1,0 +1,102 @@
+{{-- Noisy slopes of one weight, their average, and the step that Adam takes (the Batches and Adam page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const COUNT = 80
+  const draw = chance(7)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+  // Halfway through, the slope turns around.
+  const given = Array.from({ length: COUNT }, (_, i) => (i < COUNT / 2 ? 1 : -1) + 0.8 * normal())
+  let keep = state(0.9)
+  let size = state(1)
+  let shown = state(COUNT)
+  const all = () => {
+    let [mean, square] = [0, 0]
+    return given.map((slope, i) => {
+      const s = slope * size
+      mean = keep * mean + (1 - keep) * s
+      square = 0.999 * square + 0.001 * s * s
+      const now = mean / (1 - keep ** (i + 1))
+      return { s, mean: now, step: now / Math.sqrt(square / (1 - 0.999 ** (i + 1))) }
+    })
+  }
+  const part = () => all().slice(0, shown)
+  const cut = (n: number) => Math.max(-3.9, Math.min(3.9, n))
+  const bars = () =>
+    part()
+      .map(({ s }, i) => 'M' + (i / 4 + 0.125) + ' 0V' + (-cut(s)).toFixed(3))
+      .join('')
+  const line = (of: 'mean' | 'step', down: number) =>
+    part()
+      .map((one, i) => i / 4 + 0.125 + ',' + (down - cut(one[of])).toFixed(3))
+      .join(' ')
+  const last = (of: 'mean' | 'step') => (shown ? part().at(-1)![of].toFixed(2) : '-')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (shown >= COUNT) {
+      shown = 0
+      size = size === 1 ? 3 : size === 3 ? 0.3 : 1
+    } else shown++
+    timer = setTimeout(tick, shown >= COUNT ? 1800 : 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = COUNT
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -4 20 10.5"
+    role="img"
+    aria-label="Upright bars up and down, a line through them, and a second line below"
+  >
+    <path class="grid" [d]="grid(0, -4, 20, 10)" />
+    <path class="ring" d="M0 0H20M0 5H20" />
+    <path class="ring" [d]="bars()" />
+    <polyline class="goal" [points]="line('mean', 0)" />
+    <polyline class="path" [points]="line('step', 5)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Keep
+      <input type="range" min="0" max="0.98" step="0.01" [value]="keep" (input)="keep = Number($event.target.value)" />
+      <output>{{ keep.toFixed(2) }}</output></label
+    >
+    <label
+      >Size
+      <input type="range" min="0.1" max="4" step="0.1" [value]="size" (input)="size = Number($event.target.value)" />
+      <output>{{ size.toFixed(1) }}</output></label
+    >
+    <label
+      >Steps
+      <input type="range" min="0" max="80" step="1" [value]="shown" (input)="shown = Number($event.target.value)" />
+      <output>{{ shown }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">mean of the slopes {{ last('mean') }}, step {{ last('step') }} times the rate</p>
+  <figcaption>
+    A square is 4 steps wide and 1 high. The thin bars are the slopes, blue is their average, and orange below is Adam's
+    step. Change the size of all slopes: what happens to the blue line, and what to the orange one?
+  </figcaption>
+</figure>
