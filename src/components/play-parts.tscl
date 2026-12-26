@@ -1,0 +1,65 @@
+{{-- An arm: the lower arm hangs on the upper one, and the hand on the lower one (the Parts and wholes page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  let shoulder = state(30)
+  let elbow = state(45)
+  let wrist = state(-30)
+  const deg = Math.PI / 180
+  // Each part's direction is its parent's plus its own angle.
+  const lower = () => shoulder + elbow
+  const hand = () => lower() + wrist
+  const elbowAt = () => [2.4 * Math.cos(shoulder * deg), 2.4 * Math.sin(shoulder * deg)] as const
+  const wristAt = () =>
+    [elbowAt()[0] + 2 * Math.cos(lower() * deg), elbowAt()[1] + 2 * Math.sin(lower() * deg)] as const
+  const tipAt = () => [wristAt()[0] + Math.cos(hand() * deg), wristAt()[1] + Math.sin(hand() * deg)] as const
+  const line = (a: readonly [number, number], b: readonly [number, number]) => `M${a[0]} ${-a[1]}L${b[0]} ${-b[1]}`
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-5.8 -5.6 11.6 11.2"
+    role="img"
+    aria-label="An arm in three parts, with joints at the shoulder in the middle, the elbow and the wrist"
+  >
+    <path class="ring" d="M-5.6 0H5.6M0 -5.4V5.4" />
+    <path class="goal" [d]="line([0, 0], elbowAt()) + line(elbowAt(), wristAt())" />
+    <path class="path" [d]="line(wristAt(), tipAt())" />
+    <circle class="ring" r="0.2" cx="0" cy="0" />
+    <circle class="ring" r="0.2" [cx]="elbowAt()[0]" [cy]="-elbowAt()[1]" />
+    <circle class="ring" r="0.2" [cx]="wristAt()[0]" [cy]="-wristAt()[1]" />
+    <circle class="rider" r="0.15" [cx]="tipAt()[0]" [cy]="-tipAt()[1]" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Shoulder
+      <input
+        type="range"
+        min="-180"
+        max="180"
+        step="5"
+        [value]="shoulder"
+        (input)="shoulder = Number($event.target.value)"
+      />
+      <output>{{ shoulder }}°</output></label
+    >
+    <label
+      >Elbow
+      <input type="range" min="-150" max="150" step="5" [value]="elbow" (input)="elbow = Number($event.target.value)" />
+      <output>{{ elbow }}°</output></label
+    >
+    <label
+      >Wrist
+      <input type="range" min="-90" max="90" step="5" [value]="wrist" (input)="wrist = Number($event.target.value)" />
+      <output>{{ wrist }}°</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    hand in the world: {{ shoulder }} + {{ elbow }} + {{ wrist }} = {{ hand() }}°, tip at {{ tipAt()[0].toFixed(2) }},
+    {{ tipAt()[1].toFixed(2) }}
+  </p>
+  <figcaption>
+    Move the shoulder, and everything goes along. Move the wrist, and only the hand does. Can you keep the hand level
+    while the shoulder goes up?
+  </figcaption>
+</figure>
