@@ -1,0 +1,234 @@
+diff --git src/ease.zig src/ease.zig
+new file mode 100644
+--- /dev/null
++++ src/ease.zig
+@@ -0,0 +1,100 @@
++//! Easing: going from one value to another, and how it feels on the way.
++
++const std = @import("std");
++const vector = @import("vector.zig");
++const Point = @import("geometry.zig").Point;
++
++/// Part `t` of the way from `a` to `b`: 0 is `a`, 1 is `b`, and 0.5 is halfway.
++pub fn mix(a: f32, b: f32, t: f32) f32 {
++    return a + (b - a) * t;
++}
++
++/// The same for a point.
++pub fn mixPoints(a: Point, b: Point, t: f32) Point {
++    return .{ .x = mix(a.x, b.x, t), .y = mix(a.y, b.y, t) };
++}
++
++/// Each of these bends time: 0 stays 0 and 1 stays 1, and what's between changes.
++pub const Curve = enum {
++    even,
++    gentle_start,
++    gentle_end,
++    smooth,
++    overshoot,
++
++    pub fn at(curve: Curve, t: f32) f32 {
++        const left = 1 - t;
++        return switch (curve) {
++            .even => t,
++            .gentle_start => t * t * t,
++            .gentle_end => 1 - left * left * left,
++            .smooth => t * t * (3 - 2 * t),
++            .overshoot => 1 - left * left * (2.7 * left - 1.7),
++        };
++    }
++};
++
++/// Which part of the way to go in `seconds`, if half of what's left takes `half` seconds. For a goal that moves.
++pub fn approach(seconds: f32, half: f32) f32 {
++    return 1 - std.math.exp2(-seconds / half);
++}
++
++/// A bent path from `a` to `b`. It leaves in the direction of `handle`, and arrives from there.
++pub fn bend(a: Point, handle: Point, b: Point, t: f32) Point {
++    return mixPoints(mixPoints(a, handle, t), mixPoints(handle, b, t), t);
++}
++
++const curves = std.enums.values(Curve);
++
++test "mix: the ends, the middle, and a start that isn't 0" {
++    try std.testing.expectEqual(10, mix(10, 30, 0));
++    try std.testing.expectEqual(20, mix(10, 30, 0.5));
++    try std.testing.expectEqual(30, mix(10, 30, 1));
++}
++
++test "every curve starts at 0 and ends at 1" {
++    for (curves) |curve| {
++        try std.testing.expectApproxEqAbs(0, curve.at(0), 0.0001);
++        try std.testing.expectApproxEqAbs(1, curve.at(1), 0.0001);
++    }
++}
++
++test "smooth stands still at both ends, and only overshoot goes too far" {
++    try std.testing.expect(Curve.smooth.at(0.01) < 0.001);
++    try std.testing.expect(Curve.smooth.at(0.99) > 0.999);
++    for (curves) |curve| {
++        var most: f32 = 0;
++        for (0..101) |i| most = @max(most, curve.at(@as(f32, @floatFromInt(i)) / 100));
++        try std.testing.expectEqual(curve == .overshoot, most > 1.0001);
++    }
++}
++
++test "approach: the same after a second, whatever the frame rate" {
++    for ([_]usize{ 1, 20, 144 }) |rate| {
++        var here: f32 = 0;
++        for (0..rate) |_| here = mix(here, 100, approach(1 / @as(f32, @floatFromInt(rate)), 0.5));
++        try std.testing.expectApproxEqAbs(75, here, 0.01); // two halves of half a second
++    }
++}
++
++test "a bent path starts at a, ends at b, and only comes near the handle" {
++    const a: Point = .{ .x = 0, .y = 0 };
++    const handle: Point = .{ .x = 2, .y = 4 };
++    const b: Point = .{ .x = 4, .y = 0 };
++    try std.testing.expectEqual(a, bend(a, handle, b, 0));
++    try std.testing.expectEqual(b, bend(a, handle, b, 1));
++    try std.testing.expectEqual(Point{ .x = 2, .y = 2 }, bend(a, handle, b, 0.5));
++    // It leaves towards the handle: 4 up for each 2 across.
++    const leaves = vector.way(a, bend(a, handle, b, 0.001));
++    try std.testing.expectApproxEqAbs(2, leaves.y / leaves.x, 0.01);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,15 +1,11 @@
+-//! gfx: the mathematics of drawing and motion. Step 18: the order of two lines, and what it does to a planet.
+-//! `zig build run` prints how far away it is after some years; `zig build run -- move` shows both planets until you
+-//! press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 19: easing, or how it feels to go from one place to another.
++//! `zig build run` prints the curves; `zig build run -- move` lets five balls race to and fro until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const Body = @import("motion.zig").Body;
+ const Canvas = @import("canvas.zig").Canvas;
+-const orbit = @import("orbit.zig");
+-const vector = @import("vector.zig");
+-
+-/// So many steps for each round.
+-const steps = 100;
++const ease = @import("ease.zig");
++const Curve = ease.Curve;
++const Point = @import("geometry.zig").Point;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -21,62 +17,53 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    try out.writeAll("The furthest from the sun, starting at 4\n\nyears   place first   speed first\n");
+-    var planets = [_]Body{ orbit.start, orbit.start };
+-    var trails = [_]Canvas{ .{}, .{} };
+-    var furthest = [_]f32{ 0, 0 };
+-    var three_years = trails;
+-    for (1..101) |year| {
+-        for (0..steps) |_| {
+-            step(&planets, &trails);
+-            for (&furthest, planets) |*far, planet| far.* = @max(far.*, vector.way(orbit.sun, planet.at).length());
+-        }
+-        if (year == 3) three_years = trails;
+-        switch (year) {
+-            1, 2, 5, 10, 100 => try out.print("{d:>5}   {d:>11.2}   {d:>11.2}\n", .{ year, furthest[0], furthest[1] }),
+-            else => {},
+-        }
++    try out.writeAll("time             0   0.25    0.5   0.75      1\n");
++    for (std.enums.values(Curve)) |curve| {
++        try out.print("{t:<13}", .{curve});
++        for ([_]f32{ 0, 0.25, 0.5, 0.75, 1 }) |t| try out.print("{d:>5.2}  ", .{curve.at(t)});
++        try out.writeAll("\n");
+     }
+-    try out.writeAll("\nThree years:\n");
+-    try sideBySide(out, three_years);
+-}
+ 
+-/// Moves both planets on, and leaves a dot where they are.
+-fn step(planets: *[2]Body, trails: *[2]Canvas) void {
+-    for (planets, trails, [_]orbit.Way{ .place_first, .speed_first }) |*planet, *trail, way| {
+-        orbit.advance(planet, way, orbit.year / @as(f32, steps));
+-        trail.plot(planet.at, '.');
++    // Three curves with time across and the way up, and a bent path.
++    var pictures: [4]Canvas = @splat(.{});
++    const a: Point = .{ .x = -5, .y = -4 };
++    const b: Point = .{ .x = 5, .y = -4 };
++    for (0..41) |i| {
++        const t = @as(f32, @floatFromInt(i)) / 40;
++        for (pictures[0..3], [_]Curve{ .gentle_end, .smooth, .overshoot }) |*picture, curve| {
++            picture.plot(.{ .x = ease.mix(-5, 5, t), .y = ease.mix(-4, 4, curve.at(t)) }, '*');
++        }
++        pictures[3].plot(ease.bend(a, .{ .x = -2, .y = 12 }, b, t), 'o');
+     }
+-}
+-
+-fn sideBySide(out: *std.Io.Writer, pictures: [2]Canvas) !void {
++    try out.print("\n{s:<25}{s:<25}{s:<25}{s}\n", .{ "gentle_end", "smooth", "overshoot", "a bent path" });
+     for (0..Canvas.height) |row| {
+-        for (pictures) |p| try out.print("  {s}  ", .{p.cells[row]});
++        for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
+         try out.writeAll("\n");
+     }
+ }
+ 
+-/// Four years of both planets, over and over, until you press Ctrl+C.
++/// Five balls, one for each curve. They start and arrive together, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) {
+-        var planets = [_]Body{ orbit.start, orbit.start };
+-        var trails = [_]Canvas{ .{}, .{} };
+-        for (0..4 * steps) |_| {
+-            step(&planets, &trails);
+-            var pictures = trails;
+-            for (&pictures, planets) |*picture, planet| {
+-                picture.plot(orbit.sun, '*');
+-                picture.plot(planet.at, 'O');
+-            }
+-            try out.writeAll("  place first                speed first\n");
+-            try sideBySide(out, pictures);
+-            try out.flush();
+-            try io.sleep(.fromMilliseconds(25), .awake);
+-            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height + 1});
++    const curves = comptime std.enums.values(Curve);
++    const track = 40;
++    while (true) for ([_]bool{ true, false }) |there| for (0..60) |frame| {
++        // They run for 45 frames, and then they rest for 15.
++        const t = @min(@as(f32, @floatFromInt(frame)) / 45, 1);
++        for (curves) |curve| {
++            const from: f32 = if (there) 0 else track;
++            const at = ease.mix(from, track - from, curve.at(t));
++            var line: [track + 9]u8 = @splat(' ');
++            line[4] = '|';
++            line[4 + track] = '|';
++            line[@intFromFloat(@round(at) + 4)] = 'O';
++            try out.print("{t:<13}{s}\n", .{ curve, line });
+         }
+-    }
++        try out.flush();
++        try io.sleep(.fromMilliseconds(33), .awake);
++        try out.print("\x1b[{d}A\x1b[J", .{curves.len});
++    };
+ }
+ 
+@@ -87,17 +74,18 @@ test {
+     _ = @import("circle.zig");
+     _ = @import("cube.zig");
+     _ = @import("direction.zig");
++    _ = ease;
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+-    _ = orbit;
++    _ = @import("orbit.zig");
+     _ = @import("part.zig");
+     _ = @import("place.zig");
+     _ = @import("quaternion.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+-    _ = vector;
++    _ = @import("vector.zig");
+     _ = @import("wave.zig");
+ }

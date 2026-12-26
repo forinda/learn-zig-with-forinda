@@ -3,7 +3,7 @@ title: "Sorting"
 description: "Check your understanding of merge sort, std.mem.sort, stability, insertion sort and measuring."
 group: "Data structures and algorithms"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 24-sorting

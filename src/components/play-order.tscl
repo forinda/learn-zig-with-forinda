@@ -1,0 +1,64 @@
+{{-- The same turn and the same move, in both orders (the One matrix for all page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  // The corners of an F, around its middle.
+  const F = [
+    [-0.75, -1],
+    [-0.25, -1],
+    [-0.25, -0.25],
+    [0.5, -0.25],
+    [0.5, 0.25],
+    [-0.25, 0.25],
+    [-0.25, 0.5],
+    [0.75, 0.5],
+    [0.75, 1],
+    [-0.75, 1],
+  ]
+  let degrees = state(40)
+  let across = state(3)
+  const cos = () => Math.cos((degrees * Math.PI) / 180)
+  const sin = () => Math.sin((degrees * Math.PI) / 180)
+  const outline = (x: number, y: number) =>
+    F.map(([a = 0, b = 0]) => cos() * a - sin() * b + x + ',' + -(sin() * a + cos() * b + y)).join(' ')
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -5.6 12 11.2"
+    role="img"
+    aria-label="Two F's turned by the same angle: the orange one straight to the side, the blue one further round the middle"
+  >
+    <path class="grid" [d]="grid(-6, -5.6, 12, 11.2)" />
+    <path class="ring" d="M-5.8 0H5.8M0 -5.4V5.4" />
+    <circle class="ring" cx="0" cy="0" [r]="Math.abs(across)" />
+    <polygon class="path" [points]="outline(across, 0)" />
+    <polygon class="goal" [points]="outline(cos() * across, sin() * across)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Turn
+      <input
+        type="range"
+        min="-180"
+        max="180"
+        step="5"
+        [value]="degrees"
+        (input)="degrees = Number($event.target.value)"
+      />
+      <output>{{ degrees }}°</output></label
+    >
+    <label
+      >Move
+      <input type="range" min="-4" max="4" step="0.5" [value]="across" (input)="across = Number($event.target.value)" />
+      <output>{{ across }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    third column: orange {{ across }}, 0 and blue {{ (cos() * across).toFixed(2) }}, {{ (sin() * across).toFixed(2) }}
+  </p>
+  <figcaption>
+    Orange turns first and then moves. Blue moves first and then turns, so the turn carries it round the middle. When
+    are they in the same place?
+  </figcaption>
+</figure>

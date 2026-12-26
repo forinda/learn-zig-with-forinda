@@ -1,0 +1,50 @@
+{{-- Adding two arrows: one after the other, in either order (the Points and arrows page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  let ax = state(3)
+  let ay = state(1)
+  let bx = state(-1)
+  let by = state(2)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6.4 -4.4 12.8 8.8"
+    role="img"
+    aria-label="An orange arrow and a blue arrow, one after the other in both orders, and the point where both ways end"
+  >
+    <path class="grid" [d]="grid(-6.4, -4.4, 12.8, 8.8)" />
+    <path class="ring" d="M-6.2 0H6.2M0 -4.2V4.2" />
+    <path class="ring" [d]="'M0 0L' + (ax + bx) + ' ' + -(ay + by)" />
+    <path class="goal" [d]="'M0 0l' + bx + ' ' + -by + 'M' + ax + ' ' + -ay + 'l' + bx + ' ' + -by" />
+    <path class="path" [d]="'M0 0l' + ax + ' ' + -ay + 'M' + bx + ' ' + -by + 'l' + ax + ' ' + -ay" />
+    <circle class="rider" r="0.17" [cx]="ax + bx" [cy]="-(ay + by)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Orange across
+      <input type="range" min="-3" max="3" step="1" [value]="ax" (input)="ax = Number($event.target.value)" />
+      <output>{{ ax }}</output></label
+    >
+    <label
+      >Orange up
+      <input type="range" min="-2" max="2" step="1" [value]="ay" (input)="ay = Number($event.target.value)" />
+      <output>{{ ay }}</output></label
+    >
+    <label
+      >Blue across
+      <input type="range" min="-3" max="3" step="1" [value]="bx" (input)="bx = Number($event.target.value)" />
+      <output>{{ bx }}</output></label
+    >
+    <label
+      >Blue up <input type="range" min="-2" max="2" step="1" [value]="by" (input)="by = Number($event.target.value)" />
+      <output>{{ by }}</output></label
+    >
+  </div>
+  <p class="play-numbers">({{ ax }}, {{ ay }}) + ({{ bx }}, {{ by }}) = ({{ ax + bx }}, {{ ay + by }})</p>
+  <figcaption>
+    Orange first or blue first: both ways end at the point. The pale line is the sum. What must blue be to bring you
+    back to the middle?
+  </figcaption>
+</figure>

@@ -1,0 +1,78 @@
+{{-- A jump over time: the exact curve, and the same jump done frame by frame (the Speed and acceleration page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  const SCALE = 5 // how wide a second is
+  let height = state(3)
+  let rise = state(0.4)
+  let rate = state(10)
+  const pull = () => (2 * height) / rise ** 2
+  const speed = () => (2 * height) / rise
+  const exact = () =>
+    Array.from({ length: 41 }, (_, i) => {
+      const t = (i / 20) * rise
+      return (t * SCALE).toFixed(3) + ',' + -(speed() * t - (pull() * t * t) / 2).toFixed(3)
+    }).join(' ')
+  // One place for each frame: the speed first, and then the place.
+  const frames = () => {
+    const places = [{ x: 0, y: 0 }]
+    let up = speed()
+    let y = 0
+    for (let i = 1; i <= 2 * rise * rate + 0.001; i++) {
+      up -= pull() / rate
+      y += up / rate
+      if (y < 0) break
+      places.push({ x: (i / rate) * SCALE, y })
+    }
+    return places
+  }
+  const top = () => Math.max(...frames().map((p) => p.y))
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.5 -5.6 9 6.2"
+    role="img"
+    aria-label="A jump drawn over time: the exact curve in blue, and in orange the places where each frame puts the ball"
+  >
+    <path class="grid" [d]="grid(-0.5, -5.6, 9, 6.2)" />
+    <path class="ring" d="M-0.5 0H8.5M0 -5.4V0.4" />
+    <polyline class="goal" [points]="exact()" />
+    <polyline
+      class="path"
+      [points]="
+        frames()
+          .map((p) => p.x + ',' + -p.y)
+          .join(' ')
+      "
+    />
+    @for (p of frames(); track $index) {
+      <circle class="rider" r="0.09" [cx]="p.x" [cy]="-p.y" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Height
+      <input type="range" min="1" max="5" step="0.5" [value]="height" (input)="height = Number($event.target.value)" />
+      <output>{{ height }}</output></label
+    >
+    <label
+      >Seconds up
+      <input type="range" min="0.2" max="0.8" step="0.05" [value]="rise" (input)="rise = Number($event.target.value)" />
+      <output>{{ rise }}</output></label
+    >
+    <label
+      >Frames a second
+      <input type="range" min="5" max="60" step="5" [value]="rate" (input)="rate = Number($event.target.value)" />
+      <output>{{ rate }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    pull {{ pull().toFixed(1) }}, speed {{ speed().toFixed(1) }}, highest frame {{ top().toFixed(2) }}
+  </p>
+  <figcaption>
+    A square is 1 up and 0.2 seconds across. Blue is the exact jump, and each orange dot is a frame. How many frames a
+    second does it take until you can't see a difference?
+  </figcaption>
+</figure>

@@ -1,0 +1,123 @@
+diff --git src/direction.zig src/direction.zig
+new file mode 100644
+--- /dev/null
++++ src/direction.zig
+@@ -0,0 +1,55 @@
++//! From two places to an angle: which way is it, and which way to turn.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const circle = @import("circle.zig");
++const geometry = @import("geometry.zig");
++const Point = geometry.Point;
++
++/// The angle of the way from `from` to `to`: 0 is straight right, and it grows counterclockwise. From -pi to pi.
++pub fn towards(from: Point, to: Point) f32 {
++    return std.math.atan2(to.y - from.y, to.x - from.x);
++}
++
++/// The shortest turn that brings `from` to `to`: counterclockwise is positive, and it's never more than half a turn.
++pub fn turn(from: f32, to: f32) f32 {
++    const whole = 2 * std.math.pi;
++    return @mod(to - from + std.math.pi, whole) - std.math.pi;
++}
++
++/// A character that points about this way. There are eight, one for each eighth of a turn.
++pub fn arrow(a: f32) u8 {
++    const eighth = @round(angle.degrees(a) / 45);
++    return ">/^\\</v\\"[@intFromFloat(@mod(eighth, 8))];
++}
++
++test "a hundred angles, to a point and back" {
++    const hub: Point = .{ .x = 2, .y = -1 };
++    for (0..100) |i| {
++        const a = angle.radians(@as(f32, @floatFromInt(i)) * 3.6 - 179);
++        try std.testing.expectApproxEqAbs(a, towards(hub, circle.pointAt(hub, 5, a)), 0.0001);
++    }
++}
++
++test "the short way round, across the place where the angles jump" {
++    const from = angle.radians(170);
++    const to = angle.radians(-170);
++    try std.testing.expectApproxEqAbs(20, angle.degrees(turn(from, to)), 0.001);
++    try std.testing.expectApproxEqAbs(-20, angle.degrees(turn(to, from)), 0.001);
++    try std.testing.expectApproxEqAbs(-90, angle.degrees(turn(angle.radians(90), 0)), 0.001);
++}
++
++test "an arrow for each eighth" {
++    for (">/^\\</v\\", 0..) |mark, i| {
++        try std.testing.expectEqual(mark, arrow(angle.radians(@floatFromInt(i * 45))));
++    }
++    try std.testing.expectEqual('v', arrow(angle.radians(-90)));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,9 +1,9 @@
+-//! gfx: the mathematics of drawing and motion. Step 3: sine and cosine, and a wheel drawn with them.
++//! gfx: the mathematics of drawing and motion. Step 4: which way something is, and which way to turn.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+-const circle = @import("circle.zig");
++const direction = @import("direction.zig");
+ const geometry = @import("geometry.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -13,35 +13,46 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+-    try out.writeAll("degrees  cosine    sine\n");
+-    for ([_]f32{ 0, 30, 45, 60, 90, 180, 270 }) |d| {
+-        const a = angle.radians(d);
+-        try out.print("{d:>7}  {d:>6.3}  {d:>6.3}\n", .{ d, tidy(@cos(a)), tidy(@sin(a)) });
++    const bike: geometry.Point = .{ .x = 0, .y = 0 };
++    const riders = [_]geometry.Point{ .{ .x = 3, .y = 4 }, .{ .x = -3, .y = 4 }, .{ .x = -3, .y = -4 }, .{ .x = 3, .y = -4 } };
++    try out.writeAll("along    up   slope    atan   atan2\n");
++    for (riders) |r| {
++        const slope = r.y / r.x;
++        const a = direction.towards(bike, r);
++        try out.print("{d:>5} {d:>5}  {d:>6.2}  {d:>6.1}  {d:>6.1}\n", .{ r.x, r.y, slope, angle.degrees(std.math.atan(slope)), angle.degrees(a) });
+     }
+     try out.writeAll("\n");
+ 
+-    const hub: geometry.Point = .{ .x = 0, .y = 0 };
++    const target: geometry.Point = .{ .x = 2, .y = 1 };
+     var canvas: Canvas = .{};
+-    for (0..120) |i| canvas.plot(circle.pointAt(hub, 5.2, angle.radians(@floatFromInt(i * 3))), '#');
+-    for (0..8) |spoke| {
+-        const a = angle.radians(@floatFromInt(spoke * 45));
+-        for (1..9) |half| canvas.plot(circle.pointAt(hub, @as(f32, @floatFromInt(half)) / 2, a), '.');
++    var y: f32 = -5;
++    while (y <= 5) : (y += 1) {
++        var x: f32 = -5;
++        while (x <= 5) : (x += 1) {
++            const here: geometry.Point = .{ .x = x, .y = y };
++            canvas.plot(here, direction.arrow(direction.towards(here, target)));
++        }
+     }
+-    canvas.plot(hub, 'o');
++    canvas.plot(target, 'o');
+     try canvas.write(out);
+-}
++    try out.writeAll("\n");
+ 
+-/// Rounding leaves numbers like -0.00000009 where the answer is 0: they'd print as -0.000.
+-fn tidy(x: f32) f32 {
+-    return if (@abs(x) < 0.0005) 0 else x;
++    const facing = angle.radians(170);
++    const wanted = angle.radians(-170);
++    try out.print("170 to -170: subtract {d:.0}, turn {d:.0}\n", .{
++        angle.degrees(wanted - facing), angle.degrees(direction.turn(facing, wanted)),
++    });
+ }
+ 
+ test {
+     _ = angle;
+     _ = @import("canvas.zig");
+-    _ = circle;
++    _ = @import("circle.zig");
++    _ = direction;
+     _ = geometry;
+ }

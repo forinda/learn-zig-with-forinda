@@ -1,0 +1,55 @@
+{{-- The dot product: the shadow of an arrow on a line you can turn (the Dot product page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  let across = state(3)
+  let up = state(2)
+  let facing = state(0)
+  const dx = () => Math.cos((facing * Math.PI) / 180)
+  const dy = () => Math.sin((facing * Math.PI) / 180)
+  const dot = () => {
+    const d = across * dx() + up * dy()
+    return Math.abs(d) < 0.005 ? 0 : d
+  }
+  const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
+  const where = () => (dot() > 0 ? 'in front' : dot() < 0 ? 'behind' : 'neither in front nor behind')
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-5.4 -5.4 10.8 10.8"
+    role="img"
+    aria-label="An arrow from the middle, a line in the direction you look, and the arrow's shadow on that line"
+  >
+    <path class="grid" [d]="grid(-5.4, -5.4, 10.8, 10.8)" />
+    <path class="ring" [d]="'M' + -5 * dx() + ' ' + 5 * dy() + 'L' + 5 * dx() + ' ' + -5 * dy()" />
+    <path class="ring" [d]="'M' + across + ' ' + -up + 'L' + dot() * dx() + ' ' + -dot() * dy()" />
+    <path class="goal" [d]="'M0 0L' + across + ' ' + -up" />
+    <path class="path" [d]="'M0 0L' + dot() * dx() + ' ' + -dot() * dy()" />
+    <circle class="ring" r="0.12" [cx]="5 * dx()" [cy]="-5 * dy()" />
+    <circle class="rider" r="0.12" [cx]="dot() * dx()" [cy]="-dot() * dy()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Across
+      <input type="range" min="-4" max="4" step="1" [value]="across" (input)="across = Number($event.target.value)" />
+      <output>{{ across }}</output></label
+    >
+    <label
+      >Up <input type="range" min="-3" max="3" step="1" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+    <label
+      >Facing
+      <input type="range" min="0" max="360" step="15" [value]="facing" (input)="facing = Number($event.target.value)" />
+      <output>{{ facing }}°</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    {{ across }} × {{ show(dx()) }} + {{ up }} × {{ show(dy()) }} = {{ show(dot()) }}: {{ where() }}
+  </p>
+  <figcaption>
+    You stand in the middle and look towards the small ring. Blue goes to the target, and orange is its shadow on your
+    line of sight. Turn until the shadow is gone.
+  </figcaption>
+</figure>

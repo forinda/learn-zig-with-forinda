@@ -74,7 +74,7 @@ code with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Win
 12. **Socket.IO and a web server**: Engine.IO and Socket.IO built in Zig, served by a web server of your own: the race, live, in a browser.
 13. **Shipping**: Profiling, making it faster where it matters, release builds for every system, and handing it over.
 
-After the finish come five projects, built the same way:
+After the finish come six projects, built the same way:
 
 | Project | What you build |
 |---|---|
@@ -83,6 +83,10 @@ After the finish come five projects, built the same way:
 | [An interpreter](https://forinda.github.io/learn-zig-with-forinda/projects/interpreter/01-a-lexer) | `ride`, a Python-looking language for computer riders' tactics |
 | [Version control](https://forinda.github.io/learn-zig-with-forinda/projects/version-control/01-objects) | `zit`, which keeps history in a `.git` folder exactly as git does |
 | [An emulator and a kernel](https://forinda.github.io/learn-zig-with-forinda/projects/emulator-and-kernel/01-a-cpu) | A RISC-V computer and the kernel that runs on it, both in Zig |
+| [A neural network](https://forinda.github.io/learn-zig-with-forinda/projects/neural-network/01-a-neuron) | The mathematics from scratch, arrays and tables like NumPy's and pandas', and a network that tags words and writes sentences |
+
+Beside the course stands **[Maths for graphics](https://forinda.github.io/learn-zig-with-forinda/maths/angles/01-distance)**: distance,
+angles, sine and cosine, directions, waves, turning, vectors, collisions, matrices, motion, colour and pixels so far, with figures to play with and a Zig program that draws what you learn.
 
 ## Run a step
 

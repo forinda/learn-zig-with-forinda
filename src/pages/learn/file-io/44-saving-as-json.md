@@ -3,7 +3,7 @@ title: "Saving as JSON"
 description: "Check your understanding of std.json, how types map to JSON, versions in a save file and safe writes."
 group: "File I/O"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 44-json-save

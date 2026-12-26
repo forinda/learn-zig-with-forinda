@@ -49,10 +49,16 @@ const projectPage = (d: Data, issues: Issue[]) => {
   stepName(d, issues)
 }
 
+/** A Maths for graphics page: like a project page, in its own section. */
+const mathsPage = (d: Data, issues: Issue[]) => {
+  page(groups.maths.map((g) => g.title))(d, issues)
+  stepName(d, issues)
+}
+
 /** A lesson: checks understanding, in the lesson layout, one `##` step at a time, paired with a code step. */
 const lesson = (d: Data, issues: Issue[]) => {
   coursePage(d, issues)
-  if (d.layout !== '/src/layouts/lesson.tscl') issues.push({ message: 'Expected /src/layouts/lesson.tscl', path: ['layout'] })
+  if (d.layout !== '/src/layouts/lesson-layout.tscl') issues.push({ message: 'Expected /src/layouts/lesson-layout.tscl', path: ['layout'] })
   if (d.steps !== true) issues.push({ message: 'Expected true', path: ['steps'] })
   if (!Number.isInteger(d.minutes) || (d.minutes as number) <= 0) issues.push({ message: 'Expected a positive whole number', path: ['minutes'] })
   stepName(d, issues)
@@ -63,6 +69,7 @@ const lesson = (d: Data, issues: Issue[]) => {
 export const schemas = {
   'guide/**/*.md': schema(guidePage),
   'projects/**/*.md': schema(projectPage),
+  'maths/**/*.md': schema(mathsPage),
   'learn/**/*.md': schema(lesson),
   'start/**/*.md': schema(startPage),
   'index.md': schema(startPage),

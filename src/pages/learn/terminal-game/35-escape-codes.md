@@ -3,7 +3,7 @@ title: "Escape codes"
 description: "Check your understanding of escape codes, drawing frames without flicker, and terminals or not."
 group: "A terminal game"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 35-escape-codes

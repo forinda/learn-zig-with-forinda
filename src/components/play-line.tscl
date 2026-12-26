@@ -1,0 +1,91 @@
+{{-- The pixels of a straight line, one after another, and what's owed at each (the Lines on pixels page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let x = state(11)
+  let y = state(4)
+  // How many of the pixels are drawn; it may be more than there are.
+  let drawn = state(99)
+  let running = state(false)
+  const long = () => Math.max(x, y)
+  /** The pixels from the top left to the end, with what's owed when the pen is there (as in gfx's line.zig). */
+  const pixels = () => {
+    const flat = x >= y
+    const short = Math.min(x, y)
+    const all: { x: number; y: number; owed: number }[] = []
+    let [along, aside, owed] = [0, 0, 0]
+    for (; along <= long(); along++) {
+      all.push({ x: flat ? along : aside, y: flat ? aside : along, owed })
+      owed += short
+      if (2 * owed > long()) {
+        aside++
+        owed -= long()
+      }
+    }
+    return all
+  }
+  const shown = () => pixels().slice(0, drawn)
+  const says = () => {
+    const last = shown().at(-1)
+    return last ? `pixel ${shown().length} of ${long() + 1}: at ${last.x}, ${last.y}, owed ${last.owed}/${long()}` : ''
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // At the end it rests for a moment, and then the line starts again.
+    drawn = drawn > long() ? 1 : drawn + 1
+    timer = setTimeout(tick, drawn > long() ? 1200 : 400)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a pixel at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      drawn = drawn > long() ? 1 : drawn + 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 100)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -0.6 13.2 9.2"
+    role="img"
+    aria-label="Squares that are pixels. Those that belong to the line are filled, and the true line runs through them"
+  >
+    <path class="grid" style="opacity: 0.35" [d]="grid(0, 0, 12, 8)" />
+    @for (p of shown(); track $index) {
+      <rect class="rider" style="opacity: 0.75" width="1" height="1" [x]="p.x" [y]="p.y" />
+    }
+    <path class="goal" [d]="'M0.5 0.5L' + (x + 0.5) + ' ' + (y + 0.5)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Along
+      <input type="range" min="0" max="11" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x }}</output></label
+    >
+    <label
+      >Down
+      <input type="range" min="0" max="7" [value]="y" (input)="y = Number($event.target.value)" />
+      <output>{{ y }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ says() }}</p>
+  <figcaption>
+    A square is one pixel, and the blue line is the true one, from middle to middle. Press Run to draw it pixel by
+    pixel. What changes when it goes further down than along?
+  </figcaption>
+</figure>

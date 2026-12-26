@@ -1,0 +1,91 @@
+{{-- Fading from one colour to another, by the numbers and by the light (the Half the light page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { amount, partFor } from '~/light.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  type Color = readonly [number, number, number]
+  const pairs: { name: string; from: Color; to: Color }[] = [
+    { name: 'Red, green', from: [1, 0, 0], to: [0, 1, 0] },
+    { name: 'Blue, orange', from: [0, 0, 1], to: [1, 128 / 255, 0] },
+    { name: 'Black, white', from: [0, 0, 0], to: [1, 1, 1] },
+  ]
+  let picked = state(0)
+  let time = state(0.5)
+  let running = state(false)
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t
+  function fade(t: number, inLight: boolean) {
+    const { from, to } = pairs[picked] ?? { from: [0, 0, 0], to: [0, 0, 0] }
+    const lights = from.map((a, i) => {
+      const b = to[i] ?? 0
+      return Math.round((inLight ? partFor(mix(amount(a), amount(b), t)) : mix(a, b, t)) * 255)
+    })
+    return '#' + lights.map((light) => light.toString(16).padStart(2, '0')).join('')
+  }
+  const parts = Array.from({ length: 50 }, (_, i) => i)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // At the end it rests for a moment, and then it starts again.
+    time = time >= 1 ? 0 : Math.min(1, time + 0.01)
+    timer = setTimeout(tick, time >= 1 ? 700 : 30)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      time = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 30)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -0.6 13.2 6.2"
+    role="img"
+    aria-label="Two stripes from one colour to the other: the upper one mixes the numbers, the lower one mixes the light. Beside each is a patch with the colour at the chosen place"
+  >
+    <path class="grid" [d]="grid(-0.6, -0.6, 13.2, 6.2)" />
+    <g shape-rendering="crispEdges">
+      @for (i of parts; track i) {
+        <rect [x]="i / 5" y="0" width="0.21" height="2" [fill]="fade(i / 49, false)" />
+        <rect [x]="i / 5" y="3" width="0.21" height="2" [fill]="fade(i / 49, true)" />
+      }
+    </g>
+    <path class="ring" style="opacity: 1; stroke: var(--fg)" [d]="'M' + time * 10 + ' -0.4V5.4'" />
+    <rect x="10.5" y="0" width="1.5" height="2" [fill]="fade(time, false)" />
+    <rect x="10.5" y="3" width="1.5" height="2" [fill]="fade(time, true)" />
+  </svg>
+  <div class="play-controls">
+    @for (pair of pairs; track $index; let i = $index) {
+      <button type="button" [aria-pressed]="i === picked ? 'true' : 'false'" (click)="picked = i">
+        {{ pair.name }}
+      </button>
+    }
+  </div>
+  <div class="play-controls">
+    <label
+      >Way
+      <input type="range" min="0" max="1" step="0.01" [value]="time" (input)="time = Number($event.target.value)" />
+      <output>{{ time.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">numbers {{ fade(time, false) }}, light {{ fade(time, true) }}</p>
+  <figcaption>
+    The upper stripe mixes the numbers, and the lower one the light. A square is a tenth of the way. Which red and green
+    has a dirty middle? And which black and white looks more even to you?
+  </figcaption>
+</figure>

@@ -3,7 +3,7 @@ title: "Talking to the terminal"
 description: "Check your understanding of stdin, stdout and stderr, reading a line, and positional and named arguments."
 group: "Memory"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 16-terminal-io

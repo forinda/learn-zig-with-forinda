@@ -3,7 +3,7 @@ title: "Bit sets"
 description: "Check your understanding of StaticBitSet, DynamicBitSetUnmanaged, EnumSet and set operations."
 group: "Data structures and algorithms"
 order: 6
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 27-bitsets

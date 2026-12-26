@@ -3,7 +3,7 @@ title: "A library"
 description: "Check your understanding of a small public API, ownership of returned values, packages, file locks and a mutex."
 group: "A key-value database"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 05-library

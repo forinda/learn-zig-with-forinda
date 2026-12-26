@@ -1,0 +1,71 @@
+{{-- A planet round a sun, step by step, with the place or the speed changed first (the Steps in time page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  let steps = state(60)
+  let years = state(2)
+  let start = state(4)
+  const planet = (placeFirst: boolean) => {
+    const seconds = (2 * Math.PI) / steps
+    let [x, y, across, up] = [4, 0, 0, start]
+    const places = [[x, y] as const]
+    for (let i = 0; i < years * steps; i++) {
+      const pull = 64 / Math.hypot(x, y) ** 3
+      const [px, py] = [-x * pull * seconds, -y * pull * seconds]
+      if (!placeFirst) {
+        across += px
+        up += py
+      }
+      x += across * seconds
+      y += up * seconds
+      if (placeFirst) {
+        across += px
+        up += py
+      }
+      places.push([x, y])
+    }
+    return places
+  }
+  const line = (places: (readonly [number, number])[]) =>
+    places.map(([x, y]) => x.toFixed(2) + ',' + (-y).toFixed(2)).join(' ')
+  const furthest = (places: (readonly [number, number])[]) =>
+    Math.max(...places.map(([x, y]) => Math.hypot(x, y))).toFixed(1)
+  const lost = () => planet(true)
+  const kept = () => planet(false)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-9 -7 18 14"
+    role="img"
+    aria-label="Two paths round a sun in the middle: an orange one that spirals out, and a blue one that stays"
+  >
+    <path class="grid" [d]="grid(-9, -7, 18, 14)" />
+    <polyline class="path" [points]="line(lost())" />
+    <polyline class="goal" [points]="line(kept())" />
+    <circle class="rider" r="0.25" cx="0" cy="0" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Steps a year
+      <input type="range" min="20" max="400" step="20" [value]="steps" (input)="steps = Number($event.target.value)" />
+      <output>{{ steps }}</output></label
+    >
+    <label
+      >Years
+      <input type="range" min="1" max="10" step="1" [value]="years" (input)="years = Number($event.target.value)" />
+      <output>{{ years }}</output></label
+    >
+    <label
+      >Start speed
+      <input type="range" min="3" max="5" step="0.25" [value]="start" (input)="start = Number($event.target.value)" />
+      <output>{{ start }}</output></label
+    >
+  </div>
+  <p class="play-numbers">furthest: orange {{ furthest(lost()) }}, blue {{ furthest(kept()) }}</p>
+  <figcaption>
+    Orange changes the place first, blue the speed. Take more steps, and orange gets better. Then add years. Another
+    start speed gives another path: when is it a circle?
+  </figcaption>
+</figure>

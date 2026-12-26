@@ -1,0 +1,52 @@
+{{-- A wheel of radius 1 that rolls: the arc that touched the road is as long as the road it covered (the Radians page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  let degrees = state(60)
+  const a = () => (degrees * Math.PI) / 180
+  // Rolling right, the wheel turns clockwise, so the mark that began at the bottom goes up the back.
+  const mark = () => ({ x: a() - Math.sin(a()), y: -1 + Math.cos(a()) })
+  // A whole turn starts and ends at the same point, which SVG draws as nothing: stop a hair short.
+  const arc = () => {
+    const t = Math.min(a(), 2 * Math.PI - 0.001)
+    return `M${a()} 0A1 1 0 ${t > Math.PI ? 1 : 0} 1 ${a() - Math.sin(t)} ${-1 + Math.cos(t)}`
+  }
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-1.3 -2.4 9 2.9"
+    role="img"
+    aria-label="A wheel rolling along a road: the part of its rim that has touched the road is as long as the road behind it"
+  >
+    <path class="grid" [d]="grid(-1.3, -2.4, 9, 2.9)" />
+    <path class="ring" d="M-1.3 0H7.7" />
+    @for (n of [0, 1, 2, 3, 4, 5, 6]; track n) {
+      <path class="ring" [d]="'M' + n + ' 0v0.18'" />
+    }
+    <circle class="ring" cy="-1" r="1" [cx]="a()" />
+    <path class="goal" [d]="'M' + a() + ' 0V-1L' + mark().x + ' ' + mark().y" />
+    <path class="path" [d]="arc()" />
+    <path class="path" [d]="'M0 0H' + a()" />
+    <circle class="rider" r="0.07" [cx]="mark().x" [cy]="mark().y" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Degrees
+      <input
+        type="range"
+        min="0"
+        max="360"
+        step="1"
+        [value]="degrees"
+        (input)="degrees = Number($event.target.value)"
+      />
+      <output>{{ degrees }}</output></label
+    >
+  </div>
+  <p class="play-numbers">{{ degrees }} degrees = {{ a().toFixed(3) }} radians, rolled {{ a().toFixed(3) }} radii</p>
+  <figcaption>
+    Both orange lines have the same length. Each mark on the road is one radius: stop the wheel at 1.
+  </figcaption>
+</figure>

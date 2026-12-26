@@ -1,7 +1,10 @@
 import { defineConfig } from 'vite'
 import clarusjs from 'clarusjs/vite'
 import markdown from '@clarusjs/content'
+import { clarusjsDevtools } from '@clarusjs/devtools'
 import { themeDocs } from '@clarusjs/theme-docs/vite.js'
+import temml from 'temml'
+import texmath from 'markdown-it-texmath'
 import { schemas } from './src/schemas.ts'
 
 // GitHub Pages serves the site under /learn-zig-with-forinda/ (BASE in the deploy workflow); locally it's at /.
@@ -11,13 +14,14 @@ export default defineConfig({
     // The sidebar from src/pages (frontmatter `group` + `order`), search, and llms.txt for AI tools.
     themeDocs({
       // The footer credits the course and names its licenses (README.md, License).
-      components: { footer: '/src/parts/footer.tscl' },
+      components: { footer: '/src/parts/course-footer.tscl' },
       llms: {
         title: 'Zero to Hero in Zig',
         summary: 'A course from zero programming to confident Zig 0.17, building a terminal cycling race: basics, memory, data structures, simulation, AI, file I/O, the build system, C libraries and networking.',
         site: 'https://forinda.github.io/learn-zig-with-forinda',
       },
     }),
+    // Components in src/components, and layouts, are used by their kebab-case name, no @import needed (its default).
     clarusjs({
       // Moving between pages swaps the page instead of reloading it.
       fragments: true,
@@ -28,13 +32,12 @@ export default defineConfig({
         titleTemplate: '%s · Zero to Hero in Zig',
         tags: [
           // The SVG for browsers that take it, the .ico for the rest, a full-bleed square for iOS home screens, and
-          // the browser's bar in Agama's cobalt (the mark's tile). One colour for both modes: clarusjs keeps one
-          // <meta name="theme-color"> per name, whatever its media, so a light and a dark one can't both be sent:
-          // https://github.com/forinda/clarusjs/issues/1188
+          // the browser's bar in the page's own colour, light and dark.
           ['link', { rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }],
           ['link', { rel: 'icon', href: '/favicon.ico', sizes: '48x48' }],
           ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
-          ['meta', { name: 'theme-color', content: '#2f6fe0' }],
+          ['meta', { name: 'theme-color', content: '#f8fafe', media: '(prefers-color-scheme: light)' }],
+          ['meta', { name: 'theme-color', content: '#0c1221', media: '(prefers-color-scheme: dark)' }],
           // ```mermaid blocks become diagrams in the browser (public/diagrams.js); output blocks that hold a compiler
           // error are marked as one (public/code-output.js).
           ['script', { type: 'module', src: '/diagrams.js' }],
@@ -46,9 +49,7 @@ export default defineConfig({
       },
       // Markdown pages (src/pages/**/*.md), in the docs layout (lessons pick the lesson layout in frontmatter).
       sources: [markdown({
-        layout: '/src/layouts/docs.tscl',
-        // Components in src/components are used by tag in Markdown, no @import needed.
-        components: ['/src/components'],
+        layout: '/src/layouts/docs-layout.tscl',
         // ::: tip / ::: warning blocks and > [!NOTE] alerts.
         container: { tag: 'callout', from: '@clarusjs/theme-docs/callout.tscl' },
         // Line numbers on code blocks (not on shell commands: those are copied, not referred to by line).
@@ -56,12 +57,17 @@ export default defineConfig({
         // A copy button on every code block: readers copy the code into their own project.
         copy: { tag: 'copy', from: '@clarusjs/theme-docs/copy.tscl' },
         // ::: code-group blocks: several files (or versions) as tabs, so long pages stay short.
-        codeGroups: { tag: 'codeTabs', from: '@clarusjs/theme-docs/code-tabs.tscl' },
+        codeGroups: { tag: 'code-tabs', from: '@clarusjs/theme-docs/code-tabs.tscl' },
         // ::: quiz blocks in lessons render through the theme's quiz (its options are an island).
         quiz: { tag: 'quiz', from: '@clarusjs/theme-docs/quiz.tscl' },
+        // Formulas between $ and $$ become MathML when the site is built: no script in the browser
+        // (tests/formulas.test.ts finds the ones that don't compile).
+        use: [[texmath, { engine: temml }]],
         // Every page's frontmatter is checked (src/schemas.ts); lessons need their step, minutes and competency.
         schema: schemas,
       })],
     }),
+    // vite dev only: a button on each page (Alt+Shift+D) with its components, islands, routes and diagnostics.
+    clarusjsDevtools(),
   ],
 })

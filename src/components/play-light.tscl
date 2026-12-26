@@ -1,0 +1,41 @@
+{{-- The curve from a number to the light it gives (the Half the light page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { amount, partFor } from '~/light.ts'
+  let number = state(128)
+  const light = () => amount(number / 255)
+  // Ten squares are 255 across, and all of the light upwards.
+  const line = Array.from(
+    { length: 52 },
+    (_, i) => `${((i / 51) * 10).toFixed(2)},${(-amount(i / 51) * 10).toFixed(3)}`,
+  )
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -10.6 14.2 11.2"
+    role="img"
+    aria-label="A curve with the numbers across and the light upwards. It starts flat and gets steeper. Beside it is a patch of the chosen grey"
+  >
+    <path class="grid" [d]="grid(-0.6, -10.6, 14.2, 11.2)" />
+    <path class="ring" d="M0 0.4V-10.4M-0.4 0H10.4M0 0L10 -10" />
+    <polyline class="path" [points]="line.join(' ')" />
+    <path class="goal" [d]="'M' + (number / 255) * 10 + ' 0V' + -light() * 10 + 'H0'" />
+    <circle class="rider" r="0.2" [cx]="(number / 255) * 10" [cy]="-light() * 10" />
+    <rect x="11" y="-10" width="2" height="10" [fill]="'rgb(' + number + ' ' + number + ' ' + number + ')'" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Number
+      <input type="range" min="0" max="255" [value]="number" (input)="number = Number($event.target.value)" />
+      <output>{{ number }}</output></label
+    >
+    <button type="button" (click)="number = Math.round(partFor(0.5) * 255)">Half the light</button>
+  </div>
+  <p class="play-numbers">{{ number }} gives {{ (light() * 100).toFixed(1) }} % of the light</p>
+  <figcaption>
+    The number goes across, and a square upwards is a tenth of the light. If numbers were light, the curve would be the
+    pale straight line.
+  </figcaption>
+</figure>

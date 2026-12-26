@@ -3,7 +3,7 @@ title: "Engine.IO"
 description: "Check your understanding of Socket.IO's two layers, Engine.IO packets, the heartbeat, atomics and one writer per connection."
 group: "Socket.IO and a web server"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 60-engine-io

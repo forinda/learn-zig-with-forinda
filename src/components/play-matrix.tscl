@@ -1,0 +1,82 @@
+{{-- A 2 × 2 matrix: where "one across" and "one up" go, and an F that goes with them (the Move, scale, turn page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  // The corners of an F, 1.5 wide and 2 tall.
+  const F = [
+    [0, 0],
+    [0.5, 0],
+    [0.5, 0.75],
+    [1.25, 0.75],
+    [1.25, 1.25],
+    [0.5, 1.25],
+    [0.5, 1.5],
+    [1.5, 1.5],
+    [1.5, 2],
+    [0, 2],
+  ]
+  let ax = state(1)
+  let ay = state(0)
+  let ux = state(0)
+  let uy = state(1)
+  const outline = (a: number, b: number, c: number, d: number) =>
+    F.map(([x = 0, y = 0]) => a * x + c * y + ',' + -(b * x + d * y)).join(' ')
+  const drawn = outline(1, 0, 0, 1)
+  const area = () => ax * uy - ay * ux
+  const says = () => (area() === 0 ? 'flat' : area() < 0 ? 'mirrored' : 'not mirrored')
+  function set(a: number, b: number, c: number, d: number) {
+    ax = a
+    ay = b
+    ux = c
+    uy = d
+  }
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -4.6 12 9.2"
+    role="img"
+    aria-label="Two blue arrows from the middle, a pale F as drawn, and an orange F where the matrix puts it"
+  >
+    <path class="grid" [d]="grid(-6, -4.6, 12, 9.2)" />
+    <path class="ring" d="M-5.8 0H5.8M0 -4.4V4.4" />
+    <polygon class="ring" [points]="drawn" />
+    <polygon class="path" [points]="outline(ax, ay, ux, uy)" />
+    <path class="goal" [d]="'M0 0L' + ax + ' ' + -ay + 'M0 0L' + ux + ' ' + -uy" />
+    <circle class="rider" r="0.12" [cx]="ax" [cy]="-ay" />
+    <circle class="ring" r="0.12" [cx]="ux" [cy]="-uy" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="set(1, 0, 0, 1)">As drawn</button>
+    <button type="button" (click)="set(2, 0, 0, 0.5)">Scale</button>
+    <button type="button" (click)="set(0, 1, -1, 0)">Quarter turn</button>
+    <button type="button" (click)="set(-1, 0, 0, 1)">Mirror</button>
+    <button type="button" (click)="set(1, 0, 0.5, 1)">Slant</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Across: x
+      <input type="range" min="-2" max="2" step="0.25" [value]="ax" (input)="ax = Number($event.target.value)" />
+      <output>{{ ax }}</output></label
+    >
+    <label
+      >Across: y
+      <input type="range" min="-2" max="2" step="0.25" [value]="ay" (input)="ay = Number($event.target.value)" />
+      <output>{{ ay }}</output></label
+    >
+    <label
+      >Up: x <input type="range" min="-2" max="2" step="0.25" [value]="ux" (input)="ux = Number($event.target.value)" />
+      <output>{{ ux }}</output></label
+    >
+    <label
+      >Up: y <input type="range" min="-2" max="2" step="0.25" [value]="uy" (input)="uy = Number($event.target.value)" />
+      <output>{{ uy }}</output></label
+    >
+  </div>
+  <p class="play-numbers">areas are {{ area() }} times as large: {{ says() }}</p>
+  <figcaption>
+    The filled dot is where "one across" goes, the ring where "one up" goes. Pick a button, then move one slider at a
+    time. When does the F become a line?
+  </figcaption>
+</figure>

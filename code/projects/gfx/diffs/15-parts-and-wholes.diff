@@ -1,0 +1,234 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,16 +1,17 @@
+-//! gfx: the mathematics of drawing and motion. Step 14: moving fits into the matrix too, and so does a camera.
+-//! `zig build run` prints an F six ways; `zig build run -- move` spins one that travels in a circle while the camera
+-//! zooms, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 15: parts that hang on parts.
++//! `zig build run` prints a bicycle at two moments; `zig build run -- move` rides it until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+-const cube = @import("cube.zig");
+ const matrix = @import("matrix.zig");
++const part = @import("part.zig");
+ const place = @import("place.zig");
+ const Place = place.Place;
+ const Point = @import("geometry.zig").Point;
+ 
++const nought: Point = .{ .x = 0, .y = 0 };
++
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+@@ -20,68 +21,79 @@ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    const quarter = matrix.rotation(angle.radians(90));
+-    const middle: Point = .{ .x = 3, .y = 1 };
+-    const there = place.chain(&.{ place.from(matrix.scale(0.7, 0.7)), place.move(middle.x, middle.y) });
+-    try sideBySide(out, .{ "in its place", "turned", "turned round its middle" }, .{
+-        there,
+-        place.chain(&.{ there, place.from(quarter) }),
+-        place.chain(&.{ there, place.around(middle, quarter) }),
+-    });
+-
+-    const tilt = place.from(matrix.rotation(angle.radians(-30)));
+-    try sideBySide(out, .{ "camera on it", "camera to its left", "camera tilted" }, .{
+-        place.chain(&.{ there, place.camera(middle, 1.6) }),
+-        place.chain(&.{ there, place.camera(.{ .x = 1, .y = 1 }, 1.6) }),
+-        place.chain(&.{ there, place.camera(middle, 1.6), tilt }),
+-    });
++    for ([_]f32{ 0, 1.5 }) |ridden| {
++        const parts = bicycle(ridden);
++        var world: [parts.len]Place = undefined;
++        part.inWorld(&parts, &world);
++        const hub = place.put(world[front], nought);
++        const valve = place.put(world[front], .{ .x = 0, .y = wheel_radius });
++        try out.print("ridden {d:.1}: front hub at {d:.2}, {d:.2} and its valve at {d:.2}, {d:.2}\n", .{ ridden, hub.x, hub.y, valve.x, valve.y });
++        try draw(&world, place.camera(.{ .x = 0, .y = 1.5 }, 1)).write(out);
++    }
+ }
+ 
+-/// An F, as three upright bars: left, bottom, right, top.
+-const bars = [_][4]f32{ .{ -1.5, -2.5, -0.5, 2.5 }, .{ -0.5, 1.5, 2, 2.5 }, .{ -0.5, -0.5, 1, 0.5 } };
++const wheel_radius = 1.7;
++const frame = 0;
++const back = 1;
++const front = 2;
++
++/// The bicycle after riding `ridden` to the right. The wheels don't know where the road is.
++fn bicycle(ridden: f32) [3]part.Part {
++    // A wheel rolls one radius forward for each radian, and clockwise.
++    const spin = place.from(matrix.rotation(-ridden / wheel_radius));
++    return .{
++        .{ .parent = null, .on_parent = place.move(ridden, wheel_radius) },
++        .{ .parent = frame, .on_parent = place.chain(&.{ spin, place.move(-2.4, 0) }) },
++        .{ .parent = frame, .on_parent = place.chain(&.{ spin, place.move(2.4, 0) }) },
++    };
++}
+ 
+-fn letter(at: Place) Canvas {
++fn draw(world: *const [3]Place, camera: Place) Canvas {
+     var canvas: Canvas = .{};
+-    for (bars) |bar| {
+-        const a = place.put(at, .{ .x = bar[0], .y = bar[1] });
+-        const b = place.put(at, .{ .x = bar[2], .y = bar[1] });
+-        const c = place.put(at, .{ .x = bar[2], .y = bar[3] });
+-        const d = place.put(at, .{ .x = bar[0], .y = bar[3] });
+-        cube.fill(&canvas, .{ .a = a, .b = b, .c = c }, '#');
+-        cube.fill(&canvas, .{ .a = a, .b = c, .c = d }, '#');
++    for ([_]usize{ back, front }) |wheel| {
++        const at = camera.times(3, world[wheel]);
++        for (0..36) |i| {
++            const a = angle.radians(@floatFromInt(i * 10));
++            canvas.plot(place.put(at, .{ .x = wheel_radius * @cos(a), .y = wheel_radius * @sin(a) }), '.');
++        }
++        line(&canvas, at, nought, .{ .x = 0, .y = wheel_radius }, 'o'); // one spoke, with the valve at its end
+     }
++    const at = camera.times(3, world[frame]);
++    line(&canvas, at, .{ .x = -2.4, .y = 0 }, .{ .x = -1, .y = 2.6 }, '#');
++    line(&canvas, at, .{ .x = -1, .y = 2.6 }, .{ .x = 1.6, .y = 2.6 }, '#');
++    line(&canvas, at, .{ .x = 1.6, .y = 3.4 }, .{ .x = 2.4, .y = 0 }, '#');
+     return canvas;
+ }
+ 
+-fn sideBySide(out: *std.Io.Writer, names: [3][]const u8, places: [3]Place) !void {
+-    for (names) |name| try out.print("{s:<25}", .{name});
+-    try out.writeAll("\n");
+-    var pictures: [3]Canvas = undefined;
+-    for (places, &pictures) |at, *p| p.* = letter(at);
+-    for (0..Canvas.height) |row| {
+-        for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
+-        try out.writeAll("\n");
++/// A line between two points of a part that is `at` this place.
++fn line(canvas: *Canvas, at: Place, from: Point, to: Point, mark: u8) void {
++    for (0..21) |i| {
++        const t = @as(f32, @floatFromInt(i)) / 20;
++        const p: Point = .{ .x = from.x + (to.x - from.x) * t, .y = from.y + (to.y - from.y) * t };
++        canvas.plot(place.put(at, p), mark);
+     }
+ }
+ 
+-/// An F that spins while it travels in a circle, seen by a camera that zooms in and out, until you press Ctrl+C.
++/// Rides past a row of posts, with the camera on the bicycle, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (0..180) |frame| {
+-        const a = angle.radians(@floatFromInt(frame * 2));
+-        const zoom = 1 + 0.25 * @cos(a);
+-        const at = place.chain(&.{
+-            place.from(matrix.scale(0.8, 0.8)),
+-            place.from(matrix.rotation(-3 * a)), // spins round its own middle
+-            place.move(2.8, 0),
+-            place.from(matrix.rotation(a)), // travels round the middle of the world
+-            place.camera(.{ .x = 0, .y = 0 }, zoom),
+-        });
+-        try letter(at).write(out);
++    // One turn of the wheel. The posts are just as far apart, so the picture after it is the first one again.
++    const round = 2 * std.math.pi * wheel_radius;
++    while (true) for (0..90) |i| {
++        const ridden = round * @as(f32, @floatFromInt(i)) / 90;
++        const parts = bicycle(ridden);
++        var world: [parts.len]Place = undefined;
++        part.inWorld(&parts, &world);
++        const camera = place.camera(.{ .x = ridden, .y = 1.5 }, 1);
++        var canvas = draw(&world, camera);
++        for ([_]f32{ 0, round }) |x| line(&canvas, camera, .{ .x = x, .y = -1 }, .{ .x = x, .y = -2 }, '|');
++        try canvas.write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+         try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+@@ -94,11 +106,12 @@ test {
+     _ = @import("ball.zig");
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+-    _ = cube;
++    _ = @import("cube.zig");
+     _ = @import("direction.zig");
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+     _ = matrix;
++    _ = part;
+     _ = place;
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+diff --git src/part.zig src/part.zig
+new file mode 100644
+--- /dev/null
++++ src/part.zig
+@@ -0,0 +1,76 @@
++//! Drawings made of parts that hang on other parts: a wheel on a bicycle, a hand on an arm.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const matrix = @import("matrix.zig");
++const place = @import("place.zig");
++const Place = place.Place;
++const Point = @import("geometry.zig").Point;
++
++/// One part. It only knows its place on its parent.
++pub const Part = struct {
++    /// Which part it hangs on: a place in the same list, before this one. `null` hangs on the world itself.
++    parent: ?usize,
++    on_parent: Place,
++};
++
++/// Works out where every part is in the world, from the top of the tree down.
++pub fn inWorld(parts: []const Part, out: []Place) void {
++    for (parts, out[0..parts.len], 0..) |part, *world, i| {
++        const parent = part.parent orelse {
++            world.* = part.on_parent;
++            continue;
++        };
++        std.debug.assert(parent < i); // the parent has to be finished first
++        world.* = out[parent].times(3, part.on_parent);
++    }
++}
++
++fn expectPoint(expected: Point, actual: Point) !void {
++    try std.testing.expectApproxEqAbs(expected.x, actual.x, 0.0001);
++    try std.testing.expectApproxEqAbs(expected.y, actual.y, 0.0001);
++}
++
++/// An upper arm and a lower arm, both 2 long, and a hand at the end.
++fn arm(shoulder: f32, elbow: f32) [3]Part {
++    return .{
++        .{ .parent = null, .on_parent = turned(shoulder) },
++        .{ .parent = 0, .on_parent = place.chain(&.{ turned(elbow), place.move(2, 0) }) },
++        .{ .parent = 1, .on_parent = place.move(2, 0) },
++    };
++}
++
++fn turned(degrees: f32) Place {
++    return place.from(matrix.rotation(angle.radians(degrees)));
++}
++
++test "the shoulder moves the whole arm, and the elbow only what hangs on it" {
++    const nought: Point = .{ .x = 0, .y = 0 };
++    var world: [3]Place = undefined;
++    inWorld(&arm(0, 0), &world);
++    try expectPoint(.{ .x = 2, .y = 0 }, place.put(world[1], nought));
++    try expectPoint(.{ .x = 4, .y = 0 }, place.put(world[2], nought));
++
++    inWorld(&arm(90, 0), &world);
++    try expectPoint(.{ .x = 0, .y = 2 }, place.put(world[1], nought));
++    try expectPoint(.{ .x = 0, .y = 4 }, place.put(world[2], nought));
++
++    inWorld(&arm(90, -90), &world);
++    try expectPoint(.{ .x = 0, .y = 2 }, place.put(world[1], nought));
++    try expectPoint(.{ .x = 2, .y = 2 }, place.put(world[2], nought));
++}
++
++test "nothing bends: the hand stays 2 from the elbow" {
++    const nought: Point = .{ .x = 0, .y = 0 };
++    for (0..36) |i| {
++        var world: [3]Place = undefined;
++        inWorld(&arm(@floatFromInt(i * 10), @floatFromInt(i * 25)), &world);
++        const elbow = place.put(world[1], nought);
++        const hand = place.put(world[2], nought);
++        try std.testing.expectApproxEqAbs(2, std.math.hypot(hand.x - elbow.x, hand.y - elbow.y), 0.0001);
++    }
++}

@@ -1,0 +1,113 @@
+{{-- A colour by lightness, strength and hue, on the circle of hues (the Lightness, strength and hue page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { fits, shown, toHex } from '~/tone.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let lightness = state(0.7)
+  let strength = state(0.12)
+  let hue = state(50)
+  let running = state(false)
+  // A square is 0.05 of strength.
+  const across = (h: number) => strength * 20 * Math.cos((h * Math.PI) / 180)
+  const down = (h: number) => -strength * 20 * Math.sin((h * Math.PI) / 180)
+  const hues = Array.from({ length: 36 }, (_, i) => i * 10)
+  // How strong a colour can get in every direction, at this lightness.
+  const limit = () =>
+    Array.from({ length: 90 }, (_, i) => {
+      const [radius, turn] = [shown(lightness, 0.4, i * 4) * 20, (i * Math.PI) / 45]
+      return (radius * Math.cos(turn)).toFixed(2) + ',' + (-radius * Math.sin(turn)).toFixed(2)
+    }).join(' ')
+  const shades = [0.9, 0.75, 0.6, 0.45, 0.3]
+  const says = () =>
+    toHex(lightness, strength, hue) +
+    (fits(lightness, strength, hue)
+      ? ''
+      : `, too strong for a screen, so it's ${shown(lightness, strength, hue).toFixed(3)}`)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    hue = (hue + 1) % 360
+    timer = setTimeout(tick, 33)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      hue = (hue + 30) % 360
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 33)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-7.6 -7.6 19.2 15.2"
+    role="img"
+    aria-label="A circle of dots in all hues. The chosen hue is an angle on it, and the strength is the distance from the middle. A line shows how strong a colour can get on a screen. Beside it are the chosen colour and five shades of it"
+  >
+    <path class="grid" [d]="grid(-7.6, -7.6, 19.2, 15.2)" />
+    <path class="ring" d="M-7.4 0H7.4M0 -7.4V7.4" />
+    <polygon class="ring" style="opacity: 1" [points]="limit()" />
+    @for (h of hues; track h) {
+      @if (fits(lightness, strength, h)) {
+        <circle r="0.28" [cx]="across(h)" [cy]="down(h)" [fill]="toHex(lightness, strength, h)" />
+      }
+    }
+    <path class="goal" [d]="'M0 0L' + across(hue) + ' ' + down(hue)" />
+    <circle class="goal" r="0.5" [cx]="across(hue)" [cy]="down(hue)" />
+    <rect x="8" y="-7" width="3" height="6" [fill]="toHex(lightness, strength, hue)" />
+    @for (l of shades; track l; let i = $index) {
+      <rect x="8" width="3" height="1.4" [y]="i * 1.4" [fill]="toHex(l, strength, hue)" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Lightness
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.01"
+        [value]="lightness"
+        (input)="lightness = Number($event.target.value)"
+      />
+      <output>{{ lightness.toFixed(2) }}</output></label
+    >
+    <label
+      >Strength
+      <input
+        type="range"
+        min="0"
+        max="0.34"
+        step="0.01"
+        [value]="strength"
+        (input)="strength = Number($event.target.value)"
+      />
+      <output>{{ strength.toFixed(2) }}</output></label
+    >
+    <label
+      >Hue
+      <input type="range" min="0" max="359" [value]="hue" (input)="hue = Number($event.target.value)" />
+      <output>{{ hue }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ says() }}</p>
+  <figcaption>
+    The hue is the angle, and the strength is the distance from the middle: a square is 0.05. The thin line is as far as
+    a screen can go, and a dot that crosses it goes out. On the right are the colour and five shades of it. Set the hue
+    to 55, and make it darker and darker: when does orange become brown?
+  </figcaption>
+</figure>

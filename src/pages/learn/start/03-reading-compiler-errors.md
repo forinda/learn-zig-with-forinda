@@ -3,7 +3,7 @@ title: "Reading compiler errors"
 description: "Read what the compiler tells you, fix three classic mistakes, and print the first race card."
 group: "Start"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 03-race-card

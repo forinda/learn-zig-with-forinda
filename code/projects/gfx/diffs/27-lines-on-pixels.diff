@@ -1,0 +1,379 @@
+diff --git src/line.zig src/line.zig
+new file mode 100644
+--- /dev/null
++++ src/line.zig
+@@ -0,0 +1,97 @@
++//! Which pixels make a straight line, with whole numbers only.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++
++/// Goes along a line, pixel by pixel.
++pub const Line = struct {
++    at: Pixel,
++    /// One step along the longer side, and one along the shorter side.
++    along: Pixel,
++    aside: Pixel,
++    /// How many pixels the line goes along, and how many aside.
++    long: u31,
++    short: u31,
++    /// How far it's behind the true line, in parts of `long`. Below 0, it's ahead.
++    owed: i32 = 0,
++    left: u32,
++
++    pub fn between(from: Pixel, to: Pixel) Line {
++        const wide: u31 = @intCast(@abs(to.x - from.x));
++        const high: u31 = @intCast(@abs(to.y - from.y));
++        const across: Pixel = .{ .x = std.math.sign(to.x - from.x), .y = 0 };
++        const down: Pixel = .{ .x = 0, .y = std.math.sign(to.y - from.y) };
++        const flat = wide >= high;
++        return .{
++            .at = from,
++            .along = if (flat) across else down,
++            .aside = if (flat) down else across,
++            .long = @max(wide, high),
++            .short = @min(wide, high),
++            .left = @as(u32, @max(wide, high)) + 1,
++        };
++    }
++
++    pub fn next(line: *Line) ?Pixel {
++        if (line.left == 0) return null;
++        line.left -= 1;
++        const here = line.at;
++        line.at = .{ .x = here.x + line.along.x, .y = here.y + line.along.y };
++        line.owed += line.short;
++        // More than half a pixel behind: one step aside, and that's a whole pixel paid.
++        if (2 * line.owed > line.long) {
++            line.at = .{ .x = line.at.x + line.aside.x, .y = line.at.y + line.aside.y };
++            line.owed -= line.long;
++        }
++        return here;
++    }
++};
++
++pub fn draw(picture: Picture, from: Pixel, to: Pixel, color: Color) void {
++    var line: Line = .between(from, to);
++    while (line.next()) |p| picture.set(p, color);
++}
++
++fn expectLine(from: Pixel, to: Pixel, expected: []const Pixel) !void {
++    var line: Line = .between(from, to);
++    for (expected) |p| try std.testing.expectEqual(p, line.next());
++    try std.testing.expectEqual(null, line.next());
++}
++
++test "5 along and 2 down" {
++    try expectLine(.{ .x = 0, .y = 0 }, .{ .x = 5, .y = 2 }, &.{
++        .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 2, .y = 1 },
++        .{ .x = 3, .y = 1 }, .{ .x = 4, .y = 2 }, .{ .x = 5, .y = 2 },
++    });
++}
++
++test "a single pixel" {
++    try expectLine(.{ .x = 3, .y = 3 }, .{ .x = 3, .y = 3 }, &.{.{ .x = 3, .y = 3 }});
++}
++
++test "in every direction it ends at the end, and it's never more than half a pixel off" {
++    for (0..21) |i| for (0..21) |j| {
++        const to: Pixel = .{ .x = @as(i32, @intCast(i)) - 10, .y = @as(i32, @intCast(j)) - 10 };
++        var line: Line = .between(.{ .x = 0, .y = 0 }, to);
++        const long = line.long;
++        var last: Pixel = undefined;
++        var count: u32 = 0;
++        while (line.next()) |p| {
++            // How far it's from the true line, up and down or left and right, is the cross product / long.
++            try std.testing.expect(2 * @abs(p.x * to.y - p.y * to.x) <= long);
++            last = p;
++            count += 1;
++        }
++        try std.testing.expectEqual(to, last);
++        try std.testing.expectEqual(long + 1, count);
++    };
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,16 +1,20 @@
+-//! gfx: the mathematics of drawing and motion. Step 26: one colour over another.
+-//! `zig build run` prints some mixes and paints hills in the fog; `zig build run -- glass` slides a pane of glass over
+-//! stripes, and `zig build run -- move` lets night fall over the hills. Both go on until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 27: straight lines on pixels, and pictures in files.
++//! `zig build run` draws two lines, `zig build run -- save star.ppm` saves a large picture, and `zig build run -- move`
++//! turns a line round and round until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const blend = @import("blend.zig");
++const angle = @import("angle.zig");
++const circle = @import("circle.zig");
+ const Color = @import("color.zig").Color;
+-const ease = @import("ease.zig");
+-const light = @import("light.zig");
++const geometry = @import("geometry.zig");
++const line = @import("line.zig");
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++const Tone = @import("hue.zig").Tone;
+ 
+-const red: Color = .{ .r = 255, .g = 0, .b = 0 };
+-const blue: Color = .{ .r = 0, .g = 0, .b = 255 };
+-const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++const paper: Color = .{ .r = 23, .g = 33, .b = 55 };
++const ink: Color = .{ .r = 255, .g = 150, .b = 60 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -19,124 +23,104 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "glass")) return slide(init.io, out);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
++    if (args.len == 3 and std.mem.eql(u8, args[1], "save")) return save(init, args[2]);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out);
+ 
+-    try out.writeAll("red over blue\n");
+-    for ([_]f32{ 0, 0.25, 0.5, 0.75, 1 }) |cover| try line(out, cover, blend.over(red, cover, blue));
+-
+-    try out.writeAll("\ntwo panes that hide half, on white\n");
+-    try blend.over(red, 0.5, blend.over(blue, 0.5, white)).paint(out, "      ");
+-    try out.print("  red on top   {f}\n", .{blend.over(red, 0.5, blend.over(blue, 0.5, white))});
+-    try blend.over(blue, 0.5, blend.over(red, 0.5, white)).paint(out, "      ");
+-    try out.print("  blue on top  {f}\n", .{blend.over(blue, 0.5, blend.over(red, 0.5, white))});
+-
+-    try out.writeAll("\na dark hill in fog that hides half after 2 km\n");
+-    for ([_]f32{ 0, 1, 2, 4, 8 }) |distance| {
+-        try line(out, distance, blend.over(mist, blend.fog(distance, 2), hill));
++    var steps: line.Line = .between(.{ .x = 0, .y = 0 }, .{ .x = 5, .y = 2 });
++    try out.writeAll("5 along, 2 down\nx  y  owed\n");
++    while (true) {
++        const owed = steps.owed;
++        const p = steps.next() orelse break;
++        try out.print("{d}  {d}  {d}/5\n", .{ p.x, p.y, owed });
+     }
+ 
++    const picture: Picture = try .init(init.gpa, 24, 10, paper);
++    defer picture.deinit(init.gpa);
++    line.draw(picture, .{ .x = 1, .y = 1 }, .{ .x = 22, .y = 8 }, ink);
++    line.draw(picture, .{ .x = 4, .y = 9 }, .{ .x = 8, .y = 0 }, .{ .r = 90, .g = 190, .b = 255 });
+     try out.writeAll("\n");
+-    try landscape(out, white);
++    try picture.show(out);
+ }
+ 
+-fn line(out: *std.Io.Writer, number: f32, color: Color) !void {
+-    try color.paint(out, "      ");
+-    try out.print("  {d:>4.2}  {f}\n", .{ number, color });
++/// 300 points on a circle, and a line from each to the one with twice its number. The hue goes round with them.
++fn star(gpa: std.mem.Allocator) !Picture {
++    const picture: Picture = try .init(gpa, 800, 800, paper);
++    const count = 300;
++    for (0..count) |i| {
++        const tone: Tone = .{ .lightness = 0.75, .strength = 0.13, .hue = @as(f32, @floatFromInt(i)) * 360 / count };
++        line.draw(picture, spoke(i, count), spoke(2 * i, count), tone.toColor());
++    }
++    return picture;
+ }
+ 
+-const width = 36;
+-const height = 14;
+-const hill: Color = .{ .r = 24, .g = 64, .b = 40 };
+-const mist: Color = .{ .r = 205, .g = 215, .b = 230 };
+-const sky: Color = .{ .r = 90, .g = 150, .b = 225 };
++fn spoke(i: usize, count: f32) Pixel {
++    const a = @as(f32, @floatFromInt(i)) * angle.radians(360) / count;
++    return pixelAt(circle.pointAt(.{ .x = 400, .y = 400 }, 380, a));
++}
+ 
+-/// Four rows of hills, one behind the other, all of the same green. Only the fog makes them different. Everything is
+-/// seen in the light of `lamp`.
+-fn landscape(out: *std.Io.Writer, lamp: Color) !void {
+-    for (0..height) |row| {
+-        const y: f32 = @floatFromInt(height - row);
+-        for (0..width) |column| {
+-            const x: f32 = @floatFromInt(column);
+-            // The sky is misty at the bottom. Then come the hills, from far away to near.
+-            var color = light.mix(mist, sky, y / height);
+-            for ([_]f32{ 6, 3, 1.2, 0 }, [_]f32{ 10, 7.5, 5, 2 }, 0..) |distance, top, i| {
+-                const n: f32 = @floatFromInt(i);
+-                const edge = top + 1.3 * @sin(x * 0.25 + n * 2) + 0.6 * @sin(x * 0.6 + n);
+-                if (y <= edge) color = blend.over(mist, blend.fog(distance, 2), hill);
+-            }
+-            try blend.tint(color, lamp).paint(out, "  ");
+-        }
+-        try out.writeAll("\n");
+-    }
++fn pixelAt(p: geometry.Point) Pixel {
++    return .{ .x = @intFromFloat(@round(p.x)), .y = @intFromFloat(@round(p.y)) };
+ }
+ 
+-/// Night falls over the hills in 6 seconds, and then it gets light again, until you press Ctrl+C.
+-fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    const night: Color = .{ .r = 40, .g = 60, .b = 120 };
+-    const frames = 180;
+-    while (true) for ([_][2]Color{ .{ white, night }, .{ night, white } }) |lamps| {
+-        for (0..frames) |frame| {
+-            const t = ease.Curve.at(.smooth, @as(f32, @floatFromInt(frame)) / frames);
+-            try landscape(out, light.mix(lamps[0], lamps[1], t));
+-            try out.flush();
+-            try io.sleep(.fromMilliseconds(33), .awake);
+-            try out.print("\x1b[{d}A", .{height});
+-        }
+-    };
++fn save(init: std.process.Init, path: []const u8) !void {
++    const picture = try star(init.gpa);
++    defer picture.deinit(init.gpa);
++    const file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
++    defer file.close(init.io);
++    var buffer: [4096]u8 = undefined;
++    var writer = file.writer(init.io, &buffer);
++    try picture.save(&writer.interface);
++    try writer.interface.flush();
+ }
+ 
+-/// A pane of blue glass slides over stripes, there and back, until you press Ctrl+C. It hides half of what's under it.
+-fn slide(io: std.Io, out: *std.Io.Writer) !void {
+-    const stripes = [_]Color{ white, red, .{ .r = 255, .g = 200, .b = 0 }, .{ .r = 0, .g = 140, .b = 60 } };
+-    const pane = 12;
+-    var turned: f32 = 0;
++/// A line that turns like the hand of a clock, until you press Ctrl+C.
++fn move(init: std.process.Init, out: *std.Io.Writer) !void {
++    const size = 21;
++    const picture: Picture = try .init(init.gpa, size, size, paper);
++    defer picture.deinit(init.gpa);
++    const middle: geometry.Point = .{ .x = size / 2, .y = size / 2 };
++    var degrees: f32 = 0;
+     while (true) {
+-        const left = (width - pane) * (0.5 - 0.5 * @cos(turned));
+-        for (0..8) |row| {
+-            for (0..width) |column| {
+-                const under = stripes[column / 3 % stripes.len];
+-                const x: f32 = @floatFromInt(column);
+-                const covered = row > 0 and row < 7 and x >= left and x < left + pane;
+-                try (if (covered) blend.over(blue, 0.5, under) else under).paint(out, "  ");
+-            }
+-            try out.writeAll("\n");
+-        }
++        @memset(picture.colors, paper);
++        line.draw(picture, pixelAt(middle), pixelAt(circle.pointAt(middle, 10, angle.radians(degrees))), ink);
++        try picture.show(out);
+         try out.flush();
+-        try io.sleep(.fromMilliseconds(33), .awake);
+-        try out.writeAll("\x1b[8A");
+-        turned = @mod(turned + 0.03, 2 * std.math.pi);
++        try init.io.sleep(.fromMilliseconds(50), .awake);
++        try out.print("\x1b[{d}A", .{size});
++        degrees = @mod(degrees + 2, 360);
+     }
+ }
+ 
+ test {
+-    _ = @import("angle.zig");
++    _ = angle;
+     _ = @import("ball.zig");
+-    _ = blend;
++    _ = @import("blend.zig");
+     _ = @import("bounce.zig");
+     _ = @import("canvas.zig");
+     _ = @import("chase.zig");
+-    _ = @import("circle.zig");
++    _ = circle;
+     _ = @import("color.zig");
+     _ = @import("cube.zig");
+     _ = @import("direction.zig");
+-    _ = ease;
+-    _ = @import("geometry.zig");
++    _ = @import("ease.zig");
++    _ = geometry;
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+-    _ = light;
++    _ = @import("light.zig");
++    _ = line;
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+     _ = @import("orbit.zig");
+     _ = @import("part.zig");
++    _ = picture_;
+     _ = @import("place.zig");
+     _ = @import("quaternion.zig");
+     _ = @import("road.zig");
+diff --git src/picture.zig src/picture.zig
+new file mode 100644
+--- /dev/null
++++ src/picture.zig
+@@ -0,0 +1,78 @@
++//! A picture made of pixels, which can be saved as a file.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++
++/// A place in a picture: `x` columns to the right and `y` rows **down** from the top left.
++pub const Pixel = struct { x: i32, y: i32 };
++
++pub const Picture = struct {
++    width: u31,
++    height: u31,
++    /// Row after row, from the top left.
++    colors: []Color,
++
++    pub fn init(gpa: std.mem.Allocator, width: u31, height: u31, fill: Color) !Picture {
++        const colors = try gpa.alloc(Color, @as(usize, width) * height);
++        @memset(colors, fill);
++        return .{ .width = width, .height = height, .colors = colors };
++    }
++
++    pub fn deinit(picture: Picture, gpa: std.mem.Allocator) void {
++        gpa.free(picture.colors);
++    }
++
++    /// The colour at a pixel, to read or change. Null if it's outside of the picture.
++    pub fn at(picture: Picture, p: Pixel) ?*Color {
++        if (p.x < 0 or p.y < 0 or p.x >= picture.width or p.y >= picture.height) return null;
++        const row: usize = @intCast(p.y);
++        const column: usize = @intCast(p.x);
++        return &picture.colors[row * picture.width + column];
++    }
++
++    pub fn set(picture: Picture, p: Pixel, color: Color) void {
++        if (picture.at(p)) |spot| spot.* = color;
++    }
++
++    /// Writes a PPM file: a few words of text, and then three bytes for each pixel.
++    pub fn save(picture: Picture, out: *std.Io.Writer) !void {
++        try out.print("P6\n{d} {d}\n255\n", .{ picture.width, picture.height });
++        for (picture.colors) |color| try out.writeAll(&.{ color.r, color.g, color.b });
++    }
++
++    /// Paints it in the terminal, two spaces for each pixel.
++    pub fn show(picture: Picture, out: *std.Io.Writer) !void {
++        for (picture.colors, 1..) |color, i| {
++            try color.paint(out, "  ");
++            if (i % picture.width == 0) try out.writeAll("\n");
++        }
++    }
++};
++
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const orange: Color = .{ .r = 255, .g = 128, .b = 0 };
++
++test "a pixel lands where it should, and outside nothing happens" {
++    const picture: Picture = try .init(std.testing.allocator, 4, 3, black);
++    defer picture.deinit(std.testing.allocator);
++    picture.set(.{ .x = 1, .y = 2 }, orange);
++    for ([_]Pixel{ .{ .x = -1, .y = 0 }, .{ .x = 4, .y = 0 }, .{ .x = 0, .y = 3 } }) |outside| picture.set(outside, orange);
++    for (picture.colors, 0..) |color, i| try std.testing.expectEqual(if (i == 9) orange else black, color);
++}
++
++test "a file of two pixels" {
++    const picture: Picture = try .init(std.testing.allocator, 2, 1, orange);
++    defer picture.deinit(std.testing.allocator);
++    var buffer: [32]u8 = undefined;
++    var out: std.Io.Writer = .fixed(&buffer);
++    try picture.save(&out);
++    try std.testing.expectEqualStrings("P6\n2 1\n255\n\xff\x80\x00\xff\x80\x00", out.buffered());
++}

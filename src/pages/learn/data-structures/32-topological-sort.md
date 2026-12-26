@@ -3,7 +3,7 @@ title: "Topological sort"
 description: "Check your understanding of topological sort, Kahn's algorithm, ties and circles, then design your own map and season."
 group: "Data structures and algorithms"
 order: 11
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 32-topological-sort

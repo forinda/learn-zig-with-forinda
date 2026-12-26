@@ -3,7 +3,7 @@ title: "Trees"
 description: "Check your understanding of tree objects, git's sort order, and the Merkle tree."
 group: "Version control"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 02-trees

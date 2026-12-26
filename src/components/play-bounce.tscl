@@ -1,0 +1,102 @@
+{{-- A ball that loses some speed at each bounce, as a curve and as a ball that moves (the Bounce and chase page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const STEP = 1 / 128
+  const PULL = 12
+  let keep = state(0.75)
+  let height = state(5)
+  // How many 32nds of a second have passed, up to five seconds.
+  let time = state(0)
+  let running = state(false)
+  /** The height at each 32nd of a second, for five seconds, and how high each bounce gets. */
+  const flight = () => {
+    let y = height
+    let speed = 0
+    let top = 0
+    const places: number[] = []
+    const tops: number[] = []
+    for (let i = 0; i <= 5 / STEP; i++) {
+      if (i % 4 === 0) places.push(y)
+      speed -= PULL * STEP
+      y += speed * STEP
+      top = Math.max(top, y)
+      if (y > 0) continue
+      y = 0
+      speed = -speed * keep < 0.5 ? 0 : -speed * keep
+      tops.push(top)
+      top = 0
+    }
+    // The first one is the drop itself.
+    return { places, tops: tops.slice(1).filter((t) => t > 0.05) }
+  }
+  // Two squares for each second.
+  const line = () =>
+    flight()
+      .places.map((y, i) => (i / 16).toFixed(3) + ',' + (-y).toFixed(3))
+      .join(' ')
+  const now = () => flight().places[time] ?? 0
+  const heights = () => {
+    const { tops } = flight()
+    const shown = tops.slice(0, 4).map((t) => t.toFixed(2))
+    return shown.length ? shown.join(', ') + (tops.length > 4 ? ' …' : '') : 'none, it stays down'
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // At the end it rests for a moment, and then it's dropped again.
+    time = time >= 160 ? 0 : time + 1
+    timer = setTimeout(tick, time >= 160 ? 700 : 31)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      time = 160
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 31)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -6.7 12.2 7.3"
+    role="img"
+    aria-label="The height of a bouncing ball over five seconds, and the ball itself beside it"
+  >
+    <path class="grid" [d]="grid(-0.6, -6.7, 12.2, 7.3)" />
+    <path class="ring" d="M-0.4 0H11.4M0 0.4V-6.5" />
+    <polyline class="path" [points]="line()" />
+    <circle class="rider" r="0.13" [cx]="time / 16" [cy]="-now()" />
+    <circle class="rider" r="0.25" cx="11" [cy]="-now() - 0.25" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Keeps
+      <input type="range" min="0" max="1" step="0.05" [value]="keep" (input)="keep = Number($event.target.value)" />
+      <output>{{ keep }}</output></label
+    >
+    <label
+      >Dropped from
+      <input type="range" min="1" max="6" step="0.5" [value]="height" (input)="height = Number($event.target.value)" />
+      <output>{{ height }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">bounces up to: {{ heights() }}</p>
+  <figcaption>
+    Press Run to drop the ball. A square is 1 up and half a second across. The ball keeps this part of its speed at each
+    bounce. With 0.7, how high does it get, compared with the time before?
+  </figcaption>
+</figure>

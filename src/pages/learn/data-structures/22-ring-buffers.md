@@ -3,7 +3,7 @@ title: "Ring buffers"
 description: "Check your understanding of ring buffers: wrapping, full policies and std.Deque."
 group: "Data structures and algorithms"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 22-ring-buffer

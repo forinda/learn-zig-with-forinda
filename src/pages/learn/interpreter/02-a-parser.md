@@ -3,7 +3,7 @@ title: "A parser"
 description: "Check your understanding of grammars, trees as data, recursive descent and precedence climbing, and readable errors."
 group: "An interpreter"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 02-parser

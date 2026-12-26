@@ -3,7 +3,7 @@ title: "Socket.IO packets, and comptime"
 description: "Check your understanding of the packet grammar, fuzzing, type functions, @typeInfo, inline for, @field and @call."
 group: "Socket.IO and a web server"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 61-socket-io-packets

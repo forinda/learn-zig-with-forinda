@@ -1,0 +1,100 @@
+{{-- Four rows of hills in the fog, by day and by night (the See-through colours page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { hex, over, tint, type Color } from '~/blend.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const white: Color = [255, 255, 255]
+  const night: Color = [40, 60, 120]
+  const mist: Color = [205, 215, 230]
+  const sky: Color = [90, 150, 225]
+  const green: Color = [24, 64, 40]
+  // The same hills as in the Zig program: three of its columns and two of its rows are a square.
+  const hills = [
+    { distance: 6, top: 10 },
+    { distance: 3, top: 7.5 },
+    { distance: 1.2, top: 5 },
+    { distance: 0, top: 2 },
+  ].map(({ distance, top }, n) => ({
+    distance,
+    edge:
+      'M0 0' +
+      Array.from({ length: 73 }, (_, i) => {
+        const x = i / 2
+        const y = top + 1.3 * Math.sin(x * 0.25 + n * 2) + 0.6 * Math.sin(x * 0.6 + n)
+        return `L${(x / 3).toFixed(3)} ${(-Math.max(0, y) / 2).toFixed(3)}`
+      }).join('') +
+      'L12 0Z',
+  }))
+  const bands = Array.from({ length: 14 }, (_, i) => i)
+  let half = state(2)
+  let dark = state(0)
+  let running = state(false)
+  let falling = true
+  const fog = (distance: number) => 1 - 0.5 ** (distance / half)
+  const seen = (color: Color) => hex(tint(color, over(night, dark * dark * (3 - 2 * dark), white)))
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // Night falls, it rests for a moment, and then it gets light again.
+    if (dark >= 1) falling = false
+    if (dark <= 0) falling = true
+    dark = Math.min(1, Math.max(0, dark + (falling ? 0.01 : -0.01)))
+    timer = setTimeout(tick, dark === 0 || dark === 1 ? 700 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the other end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      dark = dark < 0.5 ? 1 : 0
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -7.6 13.2 8.2"
+    role="img"
+    aria-label="Four rows of hills, one behind the other. The further away they are, the more they look like the fog"
+  >
+    <path class="grid" [d]="grid(-0.6, -7.6, 13.2, 8.2)" />
+    <g shape-rendering="crispEdges">
+      @for (i of bands; track i) {
+        <rect x="0" width="12" height="0.5" [y]="-(i + 1) / 2" [fill]="seen(over(sky, (i + 1) / 14, mist))" />
+      }
+    </g>
+    @for (hill of hills; track $index) {
+      <path [d]="hill.edge" [fill]="seen(over(mist, fog(hill.distance), green))" />
+    }
+    <path class="grid" style="stroke: #fff" [d]="grid(0, -7, 12, 7)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Half after
+      <input type="range" min="0.5" max="12" step="0.5" [value]="half" (input)="half = Number($event.target.value)" />
+      <output>{{ half }}</output></label
+    >
+    <label
+      >Night
+      <input type="range" min="0" max="1" step="0.01" [value]="dark" (input)="dark = Number($event.target.value)" />
+      <output>{{ dark.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">hidden: {{ hills.map((hill) => Math.round(fog(hill.distance) * 100) + ' %').join(', ') }}</p>
+  <figcaption>
+    All the hills are the same green. From the back to the front, they're 6, 3, 1.2 and 0 kilometres away. The fog hides
+    half after so many kilometres: make it thicker and thinner, and press Run to let night fall.
+  </figcaption>
+</figure>

@@ -3,7 +3,7 @@ title: "Queries and a leaderboard"
 description: "Check your understanding of SELECT with WHERE, ORDER BY, LIMIT and GROUP BY, indexes, transactions and schema versions."
 group: "C libraries"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 54-leaderboard

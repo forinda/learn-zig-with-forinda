@@ -3,7 +3,7 @@ title: "Enums and switch"
 description: "Check your understanding of enums, switch, exhaustiveness, else and ranges."
 group: "Structure"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 12-enums

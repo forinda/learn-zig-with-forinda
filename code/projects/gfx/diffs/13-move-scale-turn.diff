@@ -1,0 +1,224 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,26 +1,13 @@
+-//! gfx: the mathematics of drawing and motion. Step 12: what a matrix is, in a café.
+-//! `zig build run` prints the numbers; `zig build run -- move` multiplies two matrices, one number at a time, until you
+-//! press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 13: scaling, turning, mirroring and slanting with one function.
++//! `zig build run` prints an F six ways; `zig build run -- move` flips it like a card until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const Table = @import("table.zig").Table;
+-
+-const ingredients = [_][]const u8{ "milk", "sugar", "chocolate" };
+-/// A row for each ingredient. The columns are one coffee and one cocoa.
+-const needs: Table(3, 2) = .{ .cells = .{
+-    .{ 1, 3 },
+-    .{ 2, 1 },
+-    .{ 0, 2 },
+-} };
+-/// The rows are coffees and cocoas. The columns are Monday and Tuesday.
+-const orders: Table(2, 2) = .{ .cells = .{
+-    .{ 3, 1 },
+-    .{ 2, 4 },
+-} };
+-/// What one spoon of milk, sugar and chocolate costs: a matrix with a single row.
+-const prices: Table(1, 3) = .{ .cells = .{.{ 2, 1, 3 }} };
++const angle = @import("angle.zig");
++const Canvas = @import("canvas.zig").Canvas;
++const cube = @import("cube.zig");
++const matrix = @import("matrix.zig");
++const Matrix = matrix.Matrix;
++const Point = @import("geometry.zig").Point;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -31,57 +18,74 @@ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    try out.writeAll("3 coffees and 2 cocoas need\n");
+-    for (ingredients, needs.apply(.{ 3, 2 })) |name, spoons| try out.print("{s:>10} {d}\n", .{ name, spoons });
++    const quarter = matrix.rotation(angle.radians(90));
++    const wide = matrix.scale(1.8, 0.8);
++    try sideBySide(out, .{ "as drawn", "scaled", "mirrored" }, .{ matrix.same, wide, matrix.scale(-1, 1) });
++    try sideBySide(out, .{ "slanted", "scaled, turned", "turned, scaled" }, .{ matrix.slant(0.5), quarter.after(wide), wide.after(quarter) });
++}
++
++/// An F, as three upright bars: left, bottom, right, top.
++const bars = [_][4]f32{ .{ -1.5, -2.5, -0.5, 2.5 }, .{ -0.5, 1.5, 2, 2.5 }, .{ -0.5, -0.5, 1, 0.5 } };
++
++fn letter(m: Matrix) Canvas {
++    var canvas: Canvas = .{};
++    for (bars) |bar| {
++        const a = place(m, bar[0], bar[1]);
++        const b = place(m, bar[2], bar[1]);
++        const c = place(m, bar[2], bar[3]);
++        const d = place(m, bar[0], bar[3]);
++        cube.fill(&canvas, .{ .a = a, .b = b, .c = c }, '#');
++        cube.fill(&canvas, .{ .a = a, .b = c, .c = d }, '#');
++    }
++    return canvas;
++}
+ 
+-    const total = needs.times(2, orders);
+-    try out.writeAll("\n           Mon Tue\n");
+-    for (ingredients, total.cells) |name, row| try out.print("{s:>10} {d:>3} {d:>3}\n", .{ name, row[0], row[1] });
++/// Where the matrix puts this corner.
++fn place(m: Matrix, x: f32, y: f32) Point {
++    const a = m.apply(.{ .x = x, .y = y });
++    return .{ .x = a.x, .y = a.y };
++}
+ 
+-    const cost = prices.times(2, total);
+-    try out.print("{s:>10} {d:>3} {d:>3}\n", .{ "cost", cost.cells[0][0], cost.cells[0][1] });
++fn sideBySide(out: *std.Io.Writer, names: [3][]const u8, matrices: [3]Matrix) !void {
++    for (names) |name| try out.print("{s:<25}", .{name});
++    try out.writeAll("\n");
++    var pictures: [3]Canvas = undefined;
++    for (matrices, &pictures) |m, *p| p.* = letter(m);
++    for (0..Canvas.height) |row| {
++        for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
++        try out.writeAll("\n");
++    }
+ }
+ 
+-/// Works out `needs × orders` one number at a time, with the row and the column that meet lit up.
++/// Flips the F like a card while it slowly turns, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    const total = needs.times(2, orders);
+-    while (true) for (0..6) |step| {
+-        const r = step / 2;
+-        const c = step % 2;
+-        for (0..3) |row| {
+-            for (0..2) |k| try cell(out, needs.cells[row][k], row == r);
+-            try out.writeAll(if (row == 1) "  x " else "    ");
+-            for (0..2) |k| if (row < 2) try cell(out, orders.cells[row][k], k == c) else try out.writeAll("   ");
+-            try out.writeAll(if (row == 1) "  = " else "    ");
+-            for (0..2) |k| if (row * 2 + k <= step) try cell(out, total.cells[row][k], row == r and k == c) else try out.writeAll("  .");
+-            try out.writeAll("\n");
+-        }
+-        const a = needs.cells[r];
+-        try out.print("\n{d} x {d} + {d} x {d} = {d}\n", .{ a[0], orders.cells[0][c], a[1], orders.cells[1][c], total.cells[r][c] });
++    while (true) for (0..180) |frame| {
++        const a = angle.radians(@floatFromInt(frame * 2));
++        // Seen from the front, a card that flips only gets narrower, and then wider again the other way round.
++        const flip = matrix.scale(@cos(2 * a), 1);
++        try letter(matrix.rotation(a).after(flip)).write(out);
+         try out.flush();
+-        try io.sleep(.fromMilliseconds(1500), .awake);
+-        try out.writeAll("\x1b[5A\x1b[J");
++        try io.sleep(.fromMilliseconds(33), .awake);
++        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+     };
+ }
+-
+-/// A number, three columns wide, in reverse colours if it's lit.
+-fn cell(out: *std.Io.Writer, value: f32, is_lit: bool) !void {
+-    if (is_lit) try out.print("\x1b[7m{d:>3}\x1b[0m", .{value}) else try out.print("{d:>3}", .{value});
+-}
+ 
+ test {
+-    _ = @import("angle.zig");
++    _ = angle;
+     _ = @import("ball.zig");
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+-    _ = @import("cube.zig");
++    _ = cube;
+     _ = @import("direction.zig");
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
++    _ = matrix;
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/matrix.zig src/matrix.zig
+new file mode 100644
+--- /dev/null
++++ src/matrix.zig
+@@ -0,0 +1,89 @@
++//! A 2 × 2 matrix: scaling, turning, mirroring and slanting, all as one kind of thing.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const turn = @import("turn.zig");
++const Arrow = @import("vector.zig").Arrow;
++
++/// Where the arrows "one across" and "one up" end. Everything else follows from those two.
++pub const Matrix = struct {
++    across: Arrow,
++    up: Arrow,
++
++    /// Where `a` ends: as many of the new arrows as it had of the old ones.
++    pub fn apply(m: Matrix, a: Arrow) Arrow {
++        return m.across.times(a.x).plus(m.up.times(a.y));
++    }
++
++    /// Both in one matrix: first `first`, and then `m`.
++    pub fn after(m: Matrix, first: Matrix) Matrix {
++        return .{ .across = m.apply(first.across), .up = m.apply(first.up) };
++    }
++
++    /// How many times larger areas get. Below 0, the drawing is mirrored; at 0, it's flat.
++    pub fn area(m: Matrix) f32 {
++        return m.across.cross(m.up);
++    }
++};
++
++/// Changes nothing.
++pub const same: Matrix = .{ .across = .{ .x = 1, .y = 0 }, .up = .{ .x = 0, .y = 1 } };
++
++/// `x` times as wide and `y` times as tall. Below 0, it's mirrored too.
++pub fn scale(x: f32, y: f32) Matrix {
++    return .{ .across = .{ .x = x, .y = 0 }, .up = .{ .x = 0, .y = y } };
++}
++
++/// Turned by `a` radians, counterclockwise.
++pub fn rotation(a: f32) Matrix {
++    return .{ .across = .{ .x = @cos(a), .y = @sin(a) }, .up = .{ .x = -@sin(a), .y = @cos(a) } };
++}
++
++/// Pushed sideways, more the higher it is, as italic letters are.
++pub fn slant(k: f32) Matrix {
++    return .{ .across = .{ .x = 1, .y = 0 }, .up = .{ .x = k, .y = 1 } };
++}
++
++fn expectArrow(expected: Arrow, actual: Arrow) !void {
++    try std.testing.expectApproxEqAbs(expected.x, actual.x, 0.0001);
++    try std.testing.expectApproxEqAbs(expected.y, actual.y, 0.0001);
++}
++
++test "a matrix does what its two arrows say" {
++    const a: Arrow = .{ .x = 3, .y = 2 };
++    try expectArrow(a, same.apply(a));
++    try expectArrow(.{ .x = 6, .y = 1 }, scale(2, 0.5).apply(a));
++    try expectArrow(.{ .x = 4, .y = 2 }, slant(0.5).apply(a));
++}
++
++test "a rotation is the turn from step 6" {
++    for (0..24) |i| {
++        const by = angle.radians(@floatFromInt(i * 15));
++        const p = turn.turned(.{ .x = 3, .y = 2 }, by);
++        try expectArrow(.{ .x = p.x, .y = p.y }, rotation(by).apply(.{ .x = 3, .y = 2 }));
++    }
++}
++
++test "one matrix for two steps gives the same as two steps" {
++    const a: Arrow = .{ .x = 3, .y = 2 };
++    const wide = scale(2, 1);
++    const quarter = rotation(angle.radians(90));
++    try expectArrow(quarter.apply(wide.apply(a)), quarter.after(wide).apply(a));
++    // The order matters: 3, 2 is 6, 2 and then -2, 6; or it's -2, 3 and then -4, 3.
++    try expectArrow(.{ .x = -2, .y = 6 }, quarter.after(wide).apply(a));
++    try expectArrow(.{ .x = -4, .y = 3 }, wide.after(quarter).apply(a));
++}
++
++test "areas: turning and slanting keep them, and a mirror changes the sign" {
++    try std.testing.expectEqual(6, scale(2, 3).area());
++    try std.testing.expectApproxEqAbs(1, rotation(1).area(), 0.0001);
++    try std.testing.expectEqual(1, slant(0.5).area());
++    try std.testing.expectEqual(-1, scale(-1, 1).area());
++    try std.testing.expectApproxEqAbs(6, rotation(1).after(scale(2, 3)).area(), 0.0001);
++}

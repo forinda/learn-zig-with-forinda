@@ -3,7 +3,7 @@ title: "Functions"
 description: "Parameters, return values, functions that can fail, and printing race times as minutes and seconds."
 group: "Basics"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 07-functions

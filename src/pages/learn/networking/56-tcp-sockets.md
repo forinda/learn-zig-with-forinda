@@ -3,7 +3,7 @@ title: "TCP sockets"
 description: "Check your understanding of addresses and ports, listen/accept/connect, streams, and framing."
 group: "Networking"
 order: 2
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 56-tcp

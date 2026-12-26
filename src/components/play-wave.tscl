@@ -1,0 +1,94 @@
+{{-- A wave in time: height, rate and start, a float that bobs on it, and the plain wave behind to compare with (the
+     Waves page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const SECONDS = 4
+  const SCALE = 2 // how wide a second is
+  const at = (h: number, r: number, s: number, t: number) => h * Math.sin(2 * Math.PI * r * t + (s * Math.PI) / 180)
+  const line = (h: number, r: number, s: number) => {
+    const points: string[] = []
+    for (let i = 0; i <= 160; i++) {
+      const t = (i / 160) * SECONDS
+      points.push((t * SCALE).toFixed(3) + ',' + (-at(h, r, s, t)).toFixed(3))
+    }
+    return points.join(' ')
+  }
+  const plain = line(1, 0.5, 0)
+
+  let height = state(1.5)
+  let rate = state(0.5)
+  let start = state(0)
+  let seconds = state(0)
+  let running = state(false)
+  const y = () => at(height, rate, start, seconds)
+  const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // Every wave here fits a whole number of times into the 4 seconds, so it can begin again without a jump.
+    seconds = (seconds + 0.04) % SECONDS
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      seconds = SECONDS
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-1.2 -2.2 9.4 4.4"
+    role="img"
+    aria-label="A wave over four seconds, a plain wave behind it, and a float at the left that goes up and down with it"
+  >
+    <path class="grid" [d]="grid(-1.2, -2.2, 9.4, 4.4)" />
+    <path class="ring" d="M-1.1 0H8.1M0 -2.1V2.1M2 -0.1V0.1M4 -0.1V0.1M6 -0.1V0.1M8 -0.1V0.1" />
+    <polyline class="goal" [points]="plain" />
+    <polyline class="path" [points]="line(height, rate, start)" />
+    <path class="ring" [d]="'M-0.6 ' + -y() + 'H' + seconds * SCALE" />
+    <circle class="rider" r="0.14" cx="-0.6" [cy]="-y()" />
+    <circle class="rider" r="0.09" [cx]="seconds * SCALE" [cy]="-y()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Height
+      <input type="range" min="0" max="2" step="0.25" [value]="height" (input)="height = Number($event.target.value)" />
+      <output>{{ height }}</output></label
+    >
+    <label
+      >Rate
+      <input type="range" min="0.25" max="2" step="0.25" [value]="rate" (input)="rate = Number($event.target.value)" />
+      <output>{{ rate }}</output></label
+    >
+    <label
+      >Start
+      <input type="range" min="0" max="360" step="15" [value]="start" (input)="start = Number($event.target.value)" />
+      <output>{{ start }}°</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    after {{ seconds.toFixed(2) }} s the float is at {{ show(y()) }}. One wave lasts {{ (1 / rate).toFixed(2) }} s
+  </p>
+  <figcaption>
+    Each mark is a second. Blue is a wave with height 1, rate 0.5 and start 0. Make the orange one lie on it, then
+    change one thing at a time.
+  </figcaption>
+</figure>

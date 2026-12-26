@@ -3,7 +3,7 @@ title: "Values and types"
 description: "Constants and variables, whole numbers and fractions, and making a rider move."
 group: "Basics"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 04-values

@@ -3,7 +3,7 @@ title: "Pipelining"
 description: "Check your understanding of round trips, pipelining, group commit with a condition variable, and the lock that stopped it."
 group: "A Redis-compatible server"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 05-pipelining

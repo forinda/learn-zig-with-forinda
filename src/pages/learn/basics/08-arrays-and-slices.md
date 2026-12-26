@@ -3,7 +3,7 @@ title: "Arrays and slices"
 description: "Eight riders: arrays, indexes, for loops with an index, and slices a function can read or change."
 group: "Basics"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 25
 step: 08-arrays-slices

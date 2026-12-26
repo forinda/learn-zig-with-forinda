@@ -1,0 +1,85 @@
+{{-- A pane of coloured glass that slides over stripes (the See-through colours page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { hex, over, type Color } from '~/blend.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const white: Color = [255, 255, 255]
+  const red: Color = [255, 0, 0]
+  const stripes: Color[] = [white, red, [255, 200, 0], [0, 140, 60], white, red]
+  const panes: { name: string; color: Color }[] = [
+    { name: 'Blue', color: [0, 0, 255] },
+    { name: 'White', color: white },
+    { name: 'Black', color: [0, 0, 0] },
+  ]
+  let picked = state(0)
+  let cover = state(0.5)
+  // Where the pane is on its way there and back, as an angle.
+  let turned = state(1.2)
+  let running = state(false)
+  const pane = () => panes[picked]?.color ?? white
+  const left = () => 4 - 4 * Math.cos(turned)
+  /** The part of the pane that lies over a stripe. */
+  const from = (i: number) => Math.min(Math.max(left(), i * 2), i * 2 + 2)
+  const wide = (i: number) => Math.max(0, Math.min(left() + 4, i * 2 + 2) - from(i))
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    turned = (turned + 0.03) % (2 * Math.PI)
+    timer = setTimeout(tick, 33)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      turned = (turned + 0.6) % (2 * Math.PI)
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 33)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -0.6 13.2 6.2"
+    role="img"
+    aria-label="Stripes in white, red, yellow and green, and a pane of glass over some of them"
+  >
+    <path class="grid" [d]="grid(-0.6, -0.6, 13.2, 6.2)" />
+    @for (stripe of stripes; track $index; let i = $index) {
+      <rect width="2" height="5" [x]="i * 2" [fill]="hex(stripe)" />
+      <rect y="1" height="3" [x]="from(i)" [width]="wide(i)" [fill]="hex(over(pane(), cover, stripe))" />
+    }
+  </svg>
+  <div class="play-controls">
+    @for (glass of panes; track $index; let i = $index) {
+      <button type="button" [aria-pressed]="i === picked ? 'true' : 'false'" (click)="picked = i">
+        {{ glass.name }}
+      </button>
+    }
+  </div>
+  <div class="play-controls">
+    <label
+      >Hides
+      <input type="range" min="0" max="1" step="0.05" [value]="cover" (input)="cover = Number($event.target.value)" />
+      <output>{{ cover.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    over white {{ hex(over(pane(), cover, white)) }}, over red {{ hex(over(pane(), cover, red)) }}
+  </p>
+  <figcaption>
+    Press Run to slide the glass over the stripes. Black glass that hides half is a shadow, and white glass is thin
+    paper. What do you see at 0, and what at 1?
+  </figcaption>
+</figure>

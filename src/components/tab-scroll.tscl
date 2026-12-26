@@ -1,0 +1,82 @@
+{{-- File tabs with a mouse. src/nav.ts keeps them on one row that scrolls sideways, but it's the whole group that
+     scrolls, so the browser puts its scrollbar below the code. This puts one right below the tabs instead. The wheel over
+     the tabs moves the row too, and a picked tab goes to the middle, so the next ones come into view.
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  const labelAt = (target: EventTarget | null) =>
+    target instanceof Element ? target.closest<HTMLElement>('.code-group > label') : null
+
+  function wheel(event: WheelEvent) {
+    const row = labelAt(event.target)?.parentElement
+    // Sideways already (a touchpad, Shift) or zooming: the browser does it.
+    if (!row || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+    const before = row.scrollLeft
+    row.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 40 : 1)
+    // At either end the page scrolls on.
+    if (row.scrollLeft !== before) event.preventDefault()
+  }
+  // Only on a tab under the mouse: a wheel listener on the whole page would slow down its scrolling. The same listener
+  // added twice counts once.
+  function over(event: PointerEvent) {
+    labelAt(event.target)?.addEventListener('wheel', wheel, { passive: false })
+  }
+  function picked(event: Event) {
+    const input = event.target
+    if (!(input instanceof HTMLInputElement) || !input.matches('.code-group > input')) return
+    const row = input.parentElement
+    const label = input.nextElementSibling
+    if (!row || !(label instanceof HTMLElement)) return
+    row.scrollTo({
+      left: label.offsetLeft - (row.clientWidth - label.offsetWidth) / 2,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  }
+  /** A scrollbar of its own for the row: an empty strip that scrolls as far as the row does. */
+  function addBar(row: HTMLElement) {
+    const bar = document.createElement('div')
+    const inside = document.createElement('div')
+    bar.className = 'tab-bar'
+    bar.ariaHidden = 'true' // the tabs themselves are reached with the keyboard
+    bar.tabIndex = -1
+    bar.append(inside)
+    row.append(bar)
+    row.classList.add('has-tab-bar')
+    // Where the row put the bar. Any other place means that somebody moved the bar.
+    let put = 0
+    const follow = () => {
+      bar.scrollLeft = row.scrollLeft
+      put = bar.scrollLeft
+    }
+    const drag = () => {
+      if (bar.scrollLeft !== put) row.scrollLeft = put = bar.scrollLeft
+    }
+    const resized = new ResizeObserver(() => {
+      inside.style.width = row.scrollWidth + 'px'
+      bar.hidden = row.scrollWidth <= row.clientWidth
+      follow()
+    })
+    resized.observe(row)
+    for (const label of row.querySelectorAll(':scope > label')) resized.observe(label)
+    row.addEventListener('scroll', follow)
+    bar.addEventListener('scroll', drag)
+    return () => {
+      resized.disconnect()
+      row.removeEventListener('scroll', follow)
+      row.classList.remove('has-tab-bar')
+      bar.remove()
+    }
+  }
+  function wire() {
+    const bars = [...document.querySelectorAll<HTMLElement>('.code-group')].map(addBar)
+    document.addEventListener('pointerover', over)
+    document.addEventListener('change', picked)
+    return () => {
+      for (const remove of bars) remove()
+      document.removeEventListener('pointerover', over)
+      document.removeEventListener('change', picked)
+    }
+  }
+</script>
+
+<span hidden [use]="wire"></span>

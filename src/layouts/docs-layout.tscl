@@ -1,0 +1,34 @@
+{{-- Plain pages: the docs theme with this site's navigation (src/nav.ts), and above a Guide or project page where it is
+     in the course (src/components/course-wayfinding.tscl). --}}
+@import docsTheme from '@clarusjs/theme-docs/layout.tscl'
+@import '~/styles/docs.css'
+
+<script lang="ts">
+  import { theme } from '~/nav.ts'
+  import type { Heading } from '@clarusjs/theme-docs/nav.ts'
+  const props = defProps<{
+    title: string
+    path?: string
+    source?: string
+    url?: string
+    description?: string
+    headings?: Heading[]
+  }>(() => ({
+    path: '/',
+    source: '',
+    url: '',
+    description: 'Learn Zig by building a terminal racing game.',
+    headings: [],
+  }))
+</script>
+
+<docs-theme
+  [config]="theme"
+  [title]="props.title"
+  [path]="props.path"
+  [source]="props.source"
+  [url]="props.url"
+  [description]="props.description"
+  [headings]="props.headings"
+  >@slot('content-top') {<course-wayfinding [path]="props.path" /><tab-scroll />}<slot
+/></docs-theme>

@@ -3,7 +3,7 @@ title: "A timer"
 description: "Check your understanding of the CLINT, interrupts and when they're taken, and deterministic emulation."
 group: "An emulator and a kernel"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 04-timer

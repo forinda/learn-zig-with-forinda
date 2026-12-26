@@ -3,7 +3,7 @@ title: "Hash maps"
 description: "Check your understanding of hash maps: put, get, getOrPut, owned keys and iteration order."
 group: "Memory"
 order: 5
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 20-hashmap

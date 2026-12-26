@@ -3,7 +3,7 @@ title: "Files and folders"
 description: "Check your understanding of paths, reading and writing files, streaming, listing a folder and file errors."
 group: "File I/O"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 43-files

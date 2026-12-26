@@ -1,0 +1,27 @@
+{{-- Lessons (src/pages/learn, frontmatter `layout: /src/layouts/lesson-layout.tscl` and `steps: true`): the theme's lesson layout. --}}
+@import lessonTheme from '@clarusjs/theme-docs/lesson.tscl'
+@import '~/styles/docs.css'
+
+<script lang="ts">
+  import { theme } from '~/nav.ts'
+  import type { Heading } from '@clarusjs/theme-docs/nav.ts'
+  const props = defProps<{
+    title: string
+    path?: string
+    description?: string
+    headings?: Heading[]
+  }>(() => ({
+    path: '/',
+    description: 'Learn Zig by building a terminal racing game, one step at a time.',
+    headings: [],
+  }))
+</script>
+
+<lesson-theme
+  [config]="theme"
+  [title]="props.title"
+  [path]="props.path"
+  [description]="props.description"
+  [headings]="props.headings"
+  ><slot
+/></lesson-theme>

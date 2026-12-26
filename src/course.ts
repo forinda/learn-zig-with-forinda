@@ -210,8 +210,113 @@ export const projects: Project[] = [
       'I can write code that runs with no operating system beneath it',
     ],
   },
+  {
+    slug: 'neural-network',
+    code: 'neuro',
+    title: 'A neural network',
+    summary: 'The mathematics of learning from multiplication up, NumPy\'s arrays and pandas\' tables written in Zig, and a network that tags parts of speech and writes sentences.',
+    art: '/art/agama-neuro.svg',
+    buildsOn: ['basics', 'structure', 'memory', 'chance-and-computer-riders'],
+    competencies: [
+      'I can work out and check the mathematics a network learns with',
+      'I can work with arrays and tables of data without a library',
+      'I can train a model and judge how good it is',
+    ],
+  },
 ]
 
-/** The parts and the projects: every group a lesson can belong to. */
-export const units: Part[] = [...parts, ...projects]
+/** The stages of Maths for graphics, beside the course: angles, vectors, motion and colour, and drawing with them. All
+ * the stages are steps of one program (code/projects/gfx). */
+export const maths: Project[] = [
+  {
+    slug: 'angles',
+    code: 'gfx',
+    title: 'Angles',
+    summary: 'Distance, radians, sine and cosine, which way something is, waves, and turning: from a triangle on paper to a ship that spins in your terminal.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can measure distances and angles, and turn one into the other',
+      'I can place a point on a circle with sine and cosine',
+      'I can tell which way something is, and which way to turn towards it',
+      'I can make things bob, pulse and ripple with a wave',
+      'I can turn a whole drawing by any angle, round any point',
+    ],
+  },
+  {
+    slug: 'vectors',
+    code: 'gfx',
+    title: 'Vectors',
+    summary: 'Arrows that say how far and which way: the way to a target, adding speeds and pushes, moving equally fast in every direction, telling front from behind and left from right, the first solid shapes in 3D, and what hits what.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can move things by adding and stretching arrows',
+      'I can move things equally fast in every direction, and stop them at a target',
+      "I can use the dot product to tell what's in front, what's in view and how bright a surface is",
+      'I can use the cross product to tell left from right, fill a triangle and find the way a side faces',
+      'I can tell what hits what, even between two frames, and make it bounce',
+    ],
+  },
+  {
+    slug: 'transforms',
+    code: 'gfx',
+    title: 'Transforms',
+    summary: 'What a matrix is, and how one matrix scales, turns and moves a whole drawing, camera included.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can multiply matrices by hand, and say which sizes fit and what a row and a column mean',
+      'I can scale, turn, mirror and slant a drawing with one matrix, in the right order',
+      'I can put moves, turns, scaling and a camera into one matrix, and undo them',
+      'I can build a drawing from parts that hang on each other, and work out where each one is',
+      'I can turn things in space without locking up, and go smoothly from one position to another',
+    ],
+  },
+  {
+    slug: 'motion',
+    code: 'gfx',
+    title: 'Motion',
+    summary: 'Things that move by themselves: falling, orbiting, easing, springs, roads, bounces and hunts.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can make things fall and jump the way I want, the same at every frame rate',
+      'I can step something through time without it gaining speed from nothing, and test that over a long run',
+      'I can move anything from A to B so that it feels right, along a straight or a bent path',
+      'I can let something follow a goal with a spring, and choose how much it wobbles',
+      'I can make a smooth road through any points, and drive along it at an even speed',
+      'I can make balls that come to rest and enemies that hunt, and choose how hard they are to escape',
+    ],
+  },
+  {
+    slug: 'colour',
+    code: 'gfx',
+    title: 'Colour',
+    summary: 'What a colour is to a computer: three lights, three numbers, a point in a cube, how much light the numbers really give, palettes that go together, and glass, fog and nightfall.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can read, write and mix colours as three numbers, and show them in a terminal',
+      'I can mix colours by their light, and tell when to work with light and when with numbers',
+      'I can describe colours by lightness, strength and hue, and build shades and palettes from them',
+      'I can lay see-through colours over each other, and make fog, shadows and nightfall',
+    ],
+  },
+  {
+    slug: 'drawing',
+    code: 'gfx',
+    title: 'Drawing',
+    summary: 'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, filled triangles, a road in perspective, and files that other programs can open.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can draw straight lines on pixels with whole numbers, and save a picture that other programs can open',
+      "I can fill triangles, run their corners' colours into each other, and join them without gaps",
+      'I can turn places in space into pixels, and draw a road that runs to the horizon',
+      'I can draw things in any order, and still have the nearest one in front at every pixel',
+    ],
+  },
+]
+
+/** The parts, the projects and the maths stages: every group a lesson can belong to. */
+export const units: Part[] = [...parts, ...projects, ...maths]
+
+/** The section whose pages teach a unit (src/pages/<section>/<slug>/). */
+export const sectionOf = (slug: string | undefined): 'guide' | 'projects' | 'maths' =>
+  projects.some((p) => p.slug === slug) ? 'projects' : maths.some((m) => m.slug === slug) ? 'maths' : 'guide'
 

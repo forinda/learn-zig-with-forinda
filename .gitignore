@@ -20,3 +20,5 @@ code/projects/*/steps/*/data.kv
 code/projects/*/steps/*/data.kv.tmp
 code/projects/*/steps/*/zedis.kv
 code/projects/*/steps/*/zedis.kv.tmp
+# Pictures gfx saves while it runs (projects)
+code/projects/gfx/steps/*/*.ppm

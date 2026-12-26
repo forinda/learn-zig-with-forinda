@@ -1,0 +1,199 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,14 @@
+-//! gfx: the mathematics of drawing and motion. Step 13: scaling, turning, mirroring and slanting with one function.
+-//! `zig build run` prints an F six ways; `zig build run -- move` flips it like a card until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 14: moving fits into the matrix too, and so does a camera.
++//! `zig build run` prints an F six ways; `zig build run -- move` spins one that travels in a circle while the camera
++//! zooms, until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const angle = @import("angle.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+ const cube = @import("cube.zig");
+ const matrix = @import("matrix.zig");
+-const Matrix = matrix.Matrix;
++const place = @import("place.zig");
++const Place = place.Place;
+ const Point = @import("geometry.zig").Point;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -20,9 +22,20 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const quarter = matrix.rotation(angle.radians(90));
+-    const wide = matrix.scale(1.8, 0.8);
+-    try sideBySide(out, .{ "as drawn", "scaled", "mirrored" }, .{ matrix.same, wide, matrix.scale(-1, 1) });
+-    try sideBySide(out, .{ "slanted", "scaled, turned", "turned, scaled" }, .{ matrix.slant(0.5), quarter.after(wide), wide.after(quarter) });
++    const middle: Point = .{ .x = 3, .y = 1 };
++    const there = place.chain(&.{ place.from(matrix.scale(0.7, 0.7)), place.move(middle.x, middle.y) });
++    try sideBySide(out, .{ "in its place", "turned", "turned round its middle" }, .{
++        there,
++        place.chain(&.{ there, place.from(quarter) }),
++        place.chain(&.{ there, place.around(middle, quarter) }),
++    });
++
++    const tilt = place.from(matrix.rotation(angle.radians(-30)));
++    try sideBySide(out, .{ "camera on it", "camera to its left", "camera tilted" }, .{
++        place.chain(&.{ there, place.camera(middle, 1.6) }),
++        place.chain(&.{ there, place.camera(.{ .x = 1, .y = 1 }, 1.6) }),
++        place.chain(&.{ there, place.camera(middle, 1.6), tilt }),
++    });
+ }
+ 
+@@ -30,31 +43,25 @@ pub fn main(init: std.process.Init) !void {
+ /// An F, as three upright bars: left, bottom, right, top.
+ const bars = [_][4]f32{ .{ -1.5, -2.5, -0.5, 2.5 }, .{ -0.5, 1.5, 2, 2.5 }, .{ -0.5, -0.5, 1, 0.5 } };
+ 
+-fn letter(m: Matrix) Canvas {
++fn letter(at: Place) Canvas {
+     var canvas: Canvas = .{};
+     for (bars) |bar| {
+-        const a = place(m, bar[0], bar[1]);
+-        const b = place(m, bar[2], bar[1]);
+-        const c = place(m, bar[2], bar[3]);
+-        const d = place(m, bar[0], bar[3]);
++        const a = place.put(at, .{ .x = bar[0], .y = bar[1] });
++        const b = place.put(at, .{ .x = bar[2], .y = bar[1] });
++        const c = place.put(at, .{ .x = bar[2], .y = bar[3] });
++        const d = place.put(at, .{ .x = bar[0], .y = bar[3] });
+         cube.fill(&canvas, .{ .a = a, .b = b, .c = c }, '#');
+         cube.fill(&canvas, .{ .a = a, .b = c, .c = d }, '#');
+     }
+     return canvas;
+ }
+-
+-/// Where the matrix puts this corner.
+-fn place(m: Matrix, x: f32, y: f32) Point {
+-    const a = m.apply(.{ .x = x, .y = y });
+-    return .{ .x = a.x, .y = a.y };
+-}
+ 
+-fn sideBySide(out: *std.Io.Writer, names: [3][]const u8, matrices: [3]Matrix) !void {
++fn sideBySide(out: *std.Io.Writer, names: [3][]const u8, places: [3]Place) !void {
+     for (names) |name| try out.print("{s:<25}", .{name});
+     try out.writeAll("\n");
+     var pictures: [3]Canvas = undefined;
+-    for (matrices, &pictures) |m, *p| p.* = letter(m);
++    for (places, &pictures) |at, *p| p.* = letter(at);
+     for (0..Canvas.height) |row| {
+         for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
+         try out.writeAll("\n");
+@@ -62,13 +69,19 @@ fn sideBySide(out: *std.Io.Writer, names: [3][]const u8, matrices: [3]Matrix) !v
+ }
+ 
+-/// Flips the F like a card while it slowly turns, until you press Ctrl+C.
++/// An F that spins while it travels in a circle, seen by a camera that zooms in and out, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+     while (true) for (0..180) |frame| {
+         const a = angle.radians(@floatFromInt(frame * 2));
+-        // Seen from the front, a card that flips only gets narrower, and then wider again the other way round.
+-        const flip = matrix.scale(@cos(2 * a), 1);
+-        try letter(matrix.rotation(a).after(flip)).write(out);
++        const zoom = 1 + 0.25 * @cos(a);
++        const at = place.chain(&.{
++            place.from(matrix.scale(0.8, 0.8)),
++            place.from(matrix.rotation(-3 * a)), // spins round its own middle
++            place.move(2.8, 0),
++            place.from(matrix.rotation(a)), // travels round the middle of the world
++            place.camera(.{ .x = 0, .y = 0 }, zoom),
++        });
++        try letter(at).write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+         try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+@@ -86,6 +99,7 @@ test {
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+     _ = matrix;
++    _ = place;
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/place.zig src/place.zig
+new file mode 100644
+--- /dev/null
++++ src/place.zig
+@@ -0,0 +1,88 @@
++//! Moving, scaling and turning in one 3 × 3 matrix. Every point gets an extra 1.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const matrix = @import("matrix.zig");
++const Point = @import("geometry.zig").Point;
++const Table = @import("table.zig").Table;
++
++/// A 2 × 2 matrix with a third column that says how far to move. The last row is always 0, 0, 1.
++pub const Place = Table(3, 3);
++
++/// `x` to the right and `y` up.
++pub fn move(x: f32, y: f32) Place {
++    return .{ .cells = .{ .{ 1, 0, x }, .{ 0, 1, y }, .{ 0, 0, 1 } } };
++}
++
++/// The same change as `m`, as a 3 × 3 matrix. It moves nothing.
++pub fn from(m: matrix.Matrix) Place {
++    return .{ .cells = .{ .{ m.across.x, m.up.x, 0 }, .{ m.across.y, m.up.y, 0 }, .{ 0, 0, 1 } } };
++}
++
++/// Where `place` puts the point.
++pub fn put(place: Place, p: Point) Point {
++    const at = place.apply(.{ p.x, p.y, 1 });
++    return .{ .x = at[0], .y = at[1] };
++}
++
++/// All the changes in one matrix, in the order you do them: the first one first.
++pub fn chain(changes: []const Place) Place {
++    var all = from(matrix.same);
++    for (changes) |next| all = next.times(3, all);
++    return all;
++}
++
++/// Does `m` round the point `p`, which stays where it is.
++pub fn around(p: Point, m: matrix.Matrix) Place {
++    return chain(&.{ move(-p.x, -p.y), from(m), move(p.x, p.y) });
++}
++
++/// What a camera at `at` sees: the world moves the other way, and then it gets `zoom` times as large.
++pub fn camera(at: Point, zoom: f32) Place {
++    return chain(&.{ move(-at.x, -at.y), from(matrix.scale(zoom, zoom)) });
++}
++
++fn expectPoint(expected: Point, actual: Point) !void {
++    try std.testing.expectApproxEqAbs(expected.x, actual.x, 0.0001);
++    try std.testing.expectApproxEqAbs(expected.y, actual.y, 0.0001);
++}
++
++test "a move is a matrix now, and two moves add up" {
++    try expectPoint(.{ .x = 5, .y = 1 }, put(move(3, -1), .{ .x = 2, .y = 2 }));
++    try std.testing.expectEqual(move(4, 6).cells, chain(&.{ move(1, 2), move(3, 4) }).cells);
++}
++
++test "the order matters: move and turn, or turn and move" {
++    const quarter = from(matrix.rotation(angle.radians(90)));
++    const p: Point = .{ .x = 1, .y = 0 };
++    try expectPoint(.{ .x = 0, .y = 4 }, put(chain(&.{ move(3, 0), quarter }), p));
++    try expectPoint(.{ .x = 3, .y = 1 }, put(chain(&.{ quarter, move(3, 0) }), p));
++}
++
++test "turning round a point leaves that point alone" {
++    const p: Point = .{ .x = 2, .y = 1 };
++    const round = around(p, matrix.rotation(angle.radians(90)));
++    try expectPoint(p, put(round, p));
++    try expectPoint(.{ .x = 2, .y = 2 }, put(round, .{ .x = 3, .y = 1 }));
++}
++
++test "a camera has what it looks at in the middle" {
++    const at: Point = .{ .x = 3, .y = 1 };
++    try expectPoint(.{ .x = 0, .y = 0 }, put(camera(at, 2), at));
++    try expectPoint(.{ .x = 2, .y = 0 }, put(camera(at, 2), .{ .x = 4, .y = 1 }));
++}
++
++test "undoing every change, the last one first, gives the point back" {
++    const there = chain(&.{ from(matrix.scale(2, 0.5)), from(matrix.rotation(0.7)), move(3, -1) });
++    const back = chain(&.{ move(-3, 1), from(matrix.rotation(-0.7)), from(matrix.scale(0.5, 2)) });
++    for (0..24) |i| {
++        const p: Point = .{ .x = @floatFromInt(i % 5), .y = @floatFromInt(i % 7) };
++        try expectPoint(p, put(back, put(there, p)));
++    }
++}

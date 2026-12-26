@@ -3,7 +3,7 @@ title: "Reading keys"
 description: "Check your understanding of raw mode, reading without waiting, decoding keys, and restoring the terminal."
 group: "A terminal game"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 36-raw-keys

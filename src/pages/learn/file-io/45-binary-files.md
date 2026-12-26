@@ -3,7 +3,7 @@ title: "Binary files"
 description: "Check your understanding of magic bytes, byte order, inline for over a struct's fields and reading untrusted bytes."
 group: "File I/O"
 order: 3
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 45-binary-file

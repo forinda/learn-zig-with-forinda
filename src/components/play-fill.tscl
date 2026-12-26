@@ -1,0 +1,120 @@
+{{-- A triangle filled pixel by pixel, with its corners' colours mixed (the Filled triangles page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { hex, type Color } from '~/blend.ts'
+  import { grid } from '~/grid.ts'
+  import { partFor } from '~/light.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  type Pixel = { x: number; y: number }
+  let x = state(4)
+  let y = state(0)
+  // How many pixels of the box have been looked at; it may be more than there are.
+  let looked = state(999)
+  let running = state(false)
+  const green: Pixel = { x: 11, y: 7 }
+  const blue: Pixel = { x: 0, y: 8 }
+  const cross = (a: Pixel, b: Pixel, p: Pixel) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+  /** Every pixel in the box, row by row, with the shares of red, green and blue. They're 0 outside. */
+  const box = () => {
+    const red = { x, y }
+    const whole = cross(red, green, blue)
+    const all: { x: number; y: number; shares: number[]; inside: boolean }[] = []
+    for (let py = Math.min(y, 7); py <= 8; py++) {
+      for (let px = 0; px <= 11; px++) {
+        const p = { x: px, y: py }
+        const sides = [
+          [green, blue],
+          [blue, red],
+          [red, green],
+        ] as const
+        const areas = sides.map(([a, b]) => cross(a, b, p))
+        const inside =
+          whole > 0 &&
+          sides.every(([a, b], i) => {
+            const area = areas[i] ?? 0
+            return area > 0 || (area === 0 && (b.y < a.y || (b.y === a.y && b.x > a.x)))
+          })
+        all.push({ ...p, inside, shares: areas.map((area) => area / whole) })
+      }
+    }
+    return all
+  }
+  const done = () => box().slice(0, looked)
+  const colour = (shares: number[]) => {
+    const one = (i: number) => Math.round(partFor(shares[i] ?? 0) * 255)
+    const mixed: Color = [one(0), one(1), one(2)]
+    return hex(mixed)
+  }
+  const says = () => {
+    const last = done().at(-1)
+    if (!last || looked >= box().length)
+      return `${box().filter((p) => p.inside).length} of ${box().length} pixels are inside`
+    if (!last.inside) return `${last.x}, ${last.y}: outside`
+    const [r = 0, g = 0, b = 0] = last.shares.map((share) => Math.round(share * 100))
+    return `${last.x}, ${last.y}: ${r} % red, ${g} % green, ${b} % blue`
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // At the end it rests for a moment, and then it starts again.
+    const all = box().length
+    looked = looked >= all ? 1 : looked + 1
+    timer = setTimeout(tick, looked >= all ? 1500 : 120)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a row at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      looked = looked >= box().length ? 6 : looked + 12
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 100)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -0.6 13.2 10.2"
+    role="img"
+    aria-label="Pixels in a triangle with a red, a green and a blue corner. In between, the colours run into each other"
+  >
+    @for (p of done(); track $index) {
+      @if (p.inside) {
+        <rect width="1.01" height="1.01" [x]="p.x" [y]="p.y" [fill]="colour(p.shares)" />
+      }
+    }
+    <path class="grid" style="opacity: 0.35" [d]="grid(0, 0, 12, 9)" />
+    <path class="goal" [d]="'M' + (x + 0.5) + ' ' + (y + 0.5) + 'L11.5 7.5L0.5 8.5Z'" />
+    @if (looked < box().length) {
+      <rect class="path" width="1" height="1" [x]="done().at(-1)?.x ?? 0" [y]="done().at(-1)?.y ?? 0" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Red: across
+      <input type="range" min="0" max="11" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x }}</output></label
+    >
+    <label
+      >Red: down
+      <input type="range" min="0" max="6" [value]="y" (input)="y = Number($event.target.value)" />
+      <output>{{ y }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ says() }}</p>
+  <figcaption>
+    A square is one pixel. Press Run: it looks at each pixel in the box, row by row, asks whether its middle is inside,
+    and mixes the three colours by their shares.
+  </figcaption>
+</figure>

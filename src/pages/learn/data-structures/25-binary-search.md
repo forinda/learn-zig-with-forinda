@@ -3,7 +3,7 @@ title: "Binary search"
 description: "Check your understanding of binary search, its precondition, the std.sort searches and boundaries."
 group: "Data structures and algorithms"
 order: 4
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 25-binary-search

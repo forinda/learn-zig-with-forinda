@@ -1,0 +1,266 @@
+diff --git src/color.zig src/color.zig
+new file mode 100644
+--- /dev/null
++++ src/color.zig
+@@ -0,0 +1,76 @@
++//! Colours as three numbers: how much red, green and blue light.
++
++const std = @import("std");
++const ease = @import("ease.zig");
++
++/// Each light goes from 0, which is off, to 255, which is as bright as it gets.
++pub const Color = struct {
++    r: u8,
++    g: u8,
++    b: u8,
++
++    /// Both lights on the same spot. A light that's full stays full.
++    pub fn plus(a: Color, b: Color) Color {
++        return .{ .r = a.r +| b.r, .g = a.g +| b.g, .b = a.b +| b.b };
++    }
++
++    /// Part `t` of the way from `a` to `b`, with `t` from 0 to 1.
++    pub fn mix(a: Color, b: Color, t: f32) Color {
++        return .{ .r = mixLight(a.r, b.r, t), .g = mixLight(a.g, b.g, t), .b = mixLight(a.b, b.b, t) };
++    }
++
++    fn mixLight(a: u8, b: u8, t: f32) u8 {
++        return @intFromFloat(@round(ease.mix(@floatFromInt(a), @floatFromInt(b), t)));
++    }
++
++    /// Reads a colour like `#ff8000`.
++    pub fn parse(text: []const u8) error{NotAColor}!Color {
++        if (text.len != 7 or text[0] != '#') return error.NotAColor;
++        var lights: [3]u8 = undefined;
++        _ = std.fmt.hexToBytes(&lights, text[1..]) catch return error.NotAColor;
++        return .{ .r = lights[0], .g = lights[1], .b = lights[2] };
++    }
++
++    /// Writes it the same way, for `{f}`.
++    pub fn format(color: Color, out: *std.Io.Writer) std.Io.Writer.Error!void {
++        try out.print("#{x:0>2}{x:0>2}{x:0>2}", .{ color.r, color.g, color.b });
++    }
++
++    /// Writes `text` on this colour, and then switches the colour off again.
++    pub fn paint(color: Color, out: *std.Io.Writer, text: []const u8) !void {
++        try out.print("\x1b[48;2;{d};{d};{d}m{s}\x1b[0m", .{ color.r, color.g, color.b, text });
++    }
++};
++
++const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++const green: Color = .{ .r = 0, .g = 255, .b = 0 };
++const orange: Color = .{ .r = 255, .g = 128, .b = 0 };
++
++test "red and green light make yellow, and full stays full" {
++    try std.testing.expectEqual(Color{ .r = 255, .g = 255, .b = 0 }, red.plus(green));
++    try std.testing.expectEqual(Color{ .r = 255, .g = 255, .b = 0 }, orange.plus(green));
++}
++
++test "a mix starts at one colour, ends at the other, and is between them on the way" {
++    try std.testing.expectEqual(red, red.mix(green, 0));
++    try std.testing.expectEqual(green, red.mix(green, 1));
++    try std.testing.expectEqual(Color{ .r = 191, .g = 64, .b = 0 }, red.mix(green, 0.25));
++}
++
++test "to text and back" {
++    var buffer: [7]u8 = undefined;
++    try std.testing.expectEqualStrings("#ff8000", try std.fmt.bufPrint(&buffer, "{f}", .{orange}));
++    try std.testing.expectEqual(orange, try Color.parse("#ff8000"));
++    try std.testing.expectEqual(orange, try Color.parse("#FF8000"));
++    for ([_][]const u8{ "", "ff8000", "#ff800", "#ff80000", "#gg8000", "#+f8000" }) |wrong| {
++        try std.testing.expectError(error.NotAColor, Color.parse(wrong));
++    }
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,141 +1,88 @@
+-//! gfx: the mathematics of drawing and motion. Step 22: balls that come to rest, and a hunter that can't turn on the spot.
+-//! `zig build run` prints the bounces and two hunts; `zig build run -- bounce` drops three balls, and
+-//! `zig build run -- move` lets a hunter chase a bouncing ball. Both go on until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 23: colours, as three numbers.
++//! `zig build run` prints some colours and a mix; `zig build run -- move` goes through all of the colours, one slice of the
++//! cube after another, until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const Body = @import("motion.zig").Body;
+-const bounce = @import("bounce.zig");
+-const Canvas = @import("canvas.zig").Canvas;
+-const chase = @import("chase.zig");
+-const Clock = @import("motion.zig").Clock;
+-const direction = @import("direction.zig");
+-const geometry = @import("geometry.zig");
+-const Hunter = chase.Hunter;
++const Color = @import("color.zig").Color;
+ 
+ pub fn main(init: std.process.Init) !void {
+-    var buffer: [1024]u8 = undefined;
++    var buffer: [4096]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "bounce")) return drop(init.io, out);
+ 
+-    var pictures: [3]Canvas = @splat(.{});
+-
+-    // A ball that's dropped from 8 above the ground, and keeps 0.75 of its speed.
+-    var ball: Body = .{ .at = .{ .x = -5.5, .y = 4 }, .speed = .{ .x = 1.5, .y = 0 } };
+-    try out.writeAll("bounce  height\n");
+-    var top: f32 = 0;
+-    var bounces: usize = 0;
+-    while (ball.at.x < 5.5) {
+-        pictures[0].plot(ball.at, 'o');
+-        top = @max(top, ball.at.y - ground);
+-        if (!bounce.fall(&ball, 12, ground, 0.75)) continue;
+-        if (bounces > 0 and bounces < 6) try out.print("{d:>6}  {d:>6.2}\n", .{ bounces, top });
+-        bounces += 1;
+-        top = 0;
++    const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++    const green: Color = .{ .r = 0, .g = 255, .b = 0 };
++    const blue: Color = .{ .r = 0, .g = 0, .b = 255 };
++    const named = [_]struct { []const u8, Color }{
++        .{ "red", red },
++        .{ "green", green },
++        .{ "blue", blue },
++        .{ "red + green", red.plus(green) },
++        .{ "green + blue", green.plus(blue) },
++        .{ "blue + red", blue.plus(red) },
++        .{ "all three", red.plus(green).plus(blue) },
++        .{ "a bit of each", .{ .r = 90, .g = 90, .b = 90 } },
++        .{ "orange", try .parse("#ff8000") },
++    };
++    for (named) |entry| {
++        const name, const color = entry;
++        try color.paint(out, "      ");
++        try out.print("  {s:<14}{f}  {d:>3} {d:>3} {d:>3}\n", .{ name, color, color.r, color.g, color.b });
+     }
+ 
+-    // Two hunters, 8 seconds each. The first can turn four times as fast.
+-    for (pictures[1..], [_]f32{ 6, 1.5 }) |*picture, agility| {
+-        const target: geometry.Point = .{ .x = 0, .y = 1 };
+-        var hunter: Hunter = .{ .at = .{ .x = 0, .y = -1.5 }, .looks = 0, .speed = 4, .agility = agility };
+-        for (0..8 * 128) |_| {
+-            picture.plot(hunter.at, '.');
+-            if (geometry.distance(hunter.at, target) < 0.3) break;
+-            hunter.advance(target, Clock.step);
+-        }
+-        picture.plot(target, 'X');
+-    }
+-    try out.print("\n{s:<25}{s:<25}{s}\n", .{ "a ball comes to rest", "turns 6 a second", "turns 1.5 a second" });
+-    for (0..Canvas.height) |row| {
+-        for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
+-        try out.writeAll("\n");
+-    }
++    try out.writeAll("\nfrom blue to orange\n");
++    const orange: Color = try .parse("#ff8000");
++    for (0..5) |i| try out.print("{f} ", .{blue.mix(orange, @as(f32, @floatFromInt(i)) / 4)});
++    try out.writeAll("\n");
++    for (0..40) |i| try blue.mix(orange, @as(f32, @floatFromInt(i)) / 39).paint(out, " ");
++    try out.writeAll("\n");
+ }
+ 
+-const ground = -4;
+-
+-/// Three balls fall at the same time and keep different parts of their speed. After 6 seconds they're dropped again, until
+-/// you press Ctrl+C.
+-fn drop(io: std.Io, out: *std.Io.Writer) !void {
+-    const keeps = [_]f32{ 0.85, 0.7, 0.5 };
+-    while (true) {
+-        var balls: [keeps.len]Body = undefined;
+-        for (&balls, 0..) |*ball, i| {
+-            ball.* = .{ .at = .{ .x = @as(f32, @floatFromInt(i)) * 4 - 4, .y = 5 }, .speed = .{ .x = 0, .y = 0 } };
+-        }
+-        var clock: Clock = .{};
+-        for (0..6 * 30) |_| {
+-            for (0..clock.steps(0.033)) |_| {
+-                for (&balls, keeps) |*ball, keep| _ = bounce.fall(ball, 12, ground, keep);
+-            }
+-            var canvas: Canvas = .{};
+-            canvas.cells[Canvas.height - 1] = @splat('=');
+-            for (balls) |ball| canvas.plot(ball.at, 'o');
+-            try canvas.write(out);
+-            try out.print("{d:>5}{d:>8}{d:>8}\n", .{ keeps[0], keeps[1], keeps[2] });
+-            try out.flush();
+-            try io.sleep(.fromMilliseconds(33), .awake);
+-            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height + 1});
+-        }
+-    }
+-}
+-
+-/// A hunter chases a bouncing ball. When it has it, or the ball lies still, there's a new ball. Until you press Ctrl+C.
++/// A slice of the cube of all colours: red grows to the right, green grows upwards, and the blue is the same everywhere.
++/// The blue goes from 0 to 255 and back, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    var hunter: Hunter = .{ .at = .{ .x = 4, .y = 3 }, .looks = std.math.pi, .speed = 5, .agility = 4 };
+-    var clock: Clock = .{};
+-    while (true) for ([_]f32{ 1, -1 }) |side| {
+-        // Thrown in from the left, and next time from the right.
+-        var ball: Body = .{ .at = .{ .x = -5 * side, .y = 2 }, .speed = .{ .x = 4 * side, .y = 6 } };
+-        var caught = false;
+-        while (!caught and (ball.speed.y != 0 or ball.at.y > ground)) {
+-            for (0..clock.steps(0.033)) |_| {
+-                _ = bounce.fall(&ball, 14, ground, 0.8);
+-                if (@abs(ball.at.x) > 5.4) {
+-                    const wall: f32 = if (ball.at.x > 0) -1 else 1;
+-                    ball.speed = bounce.rebound(ball.speed, .{ .x = wall, .y = 0 }, 0.8);
+-                }
+-                // Aim ahead of the ball, but not behind the wall. The hunter stays inside as well.
+-                var aim = chase.lead(hunter.at, hunter.speed, ball.at, .{ .x = ball.speed.x, .y = 0 });
+-                aim.x = std.math.clamp(aim.x, -5.4, 5.4);
+-                hunter.advance(aim, Clock.step);
+-                hunter.at.x = std.math.clamp(hunter.at.x, -5.4, 5.4);
+-                hunter.at.y = std.math.clamp(hunter.at.y, ground, 5.4);
+-                caught = caught or geometry.distance(hunter.at, ball.at) < 0.5;
++    const size = 16; // 16 steps of 17 are 0 to 255
++    var blue: u8 = 0;
++    var up = true;
++    while (true) {
++        for (0..size) |row| {
++            for (0..size) |column| {
++                const color: Color = .{ .r = @intCast(column * 17), .g = @intCast((size - 1 - row) * 17), .b = blue };
++                try color.paint(out, "  ");
+             }
+-            var canvas: Canvas = .{};
+-            canvas.cells[Canvas.height - 1] = @splat('=');
+-            canvas.plot(ball.at, 'o');
+-            canvas.plot(hunter.at, if (caught) '*' else direction.arrow(hunter.looks));
+-            try canvas.write(out);
+-            try out.flush();
+-            try io.sleep(.fromMilliseconds(if (caught) 600 else 33), .awake);
+-            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++            try out.writeAll("\n");
+         }
+-    };
++        try out.print("blue {d:>3}\n", .{blue});
++        try out.flush();
++        try io.sleep(.fromMilliseconds(50), .awake);
++        try out.print("\x1b[{d}A", .{size + 1});
++
++        if (blue == 255) up = false;
++        if (blue == 0) up = true;
++        if (up) blue += 5 else blue -= 5;
++    }
+ }
+ 
+ test {
+     _ = @import("angle.zig");
+     _ = @import("ball.zig");
+-    _ = bounce;
++    _ = @import("bounce.zig");
+     _ = @import("canvas.zig");
+-    _ = chase;
++    _ = @import("chase.zig");
+     _ = @import("circle.zig");
++    _ = @import("color.zig");
+     _ = @import("cube.zig");
+-    _ = direction;
++    _ = @import("direction.zig");
+     _ = @import("ease.zig");
+-    _ = geometry;
++    _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");

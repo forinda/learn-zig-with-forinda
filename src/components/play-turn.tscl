@@ -1,0 +1,61 @@
+{{-- Turning a point: "across" and "up" are two arrows, which turn, and the point is the same number of each as before
+     (the Adding angles page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  let across = state(3)
+  let up = state(1)
+  let degrees = state(30)
+  const c = () => Math.cos((degrees * Math.PI) / 180)
+  const s = () => Math.sin((degrees * Math.PI) / 180)
+  const x = () => across * c() - up * s()
+  const y = () => across * s() + up * c()
+  const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-5.2 -4.6 10.4 9.2"
+    role="img"
+    aria-label="A point reached by steps across and steps up, and the same steps after both directions have turned"
+  >
+    <path class="grid" [d]="grid(-5.2, -4.6, 10.4, 9.2)" />
+    <path class="ring" d="M-5 0H5M0 -4.4V4.4" />
+    <path class="ring" [d]="'M0 0H' + across + 'V' + -up" />
+    <circle class="ring" r="0.13" [cx]="across" [cy]="-up" />
+    <path class="path" [d]="'M0 0L' + across * c() + ' ' + -across * s() + 'L' + x() + ' ' + -y()" />
+    <path class="goal" [d]="'M0 0L' + c() + ' ' + -s() + 'M0 0L' + -s() + ' ' + -c()" />
+    <circle class="rider" r="0.15" [cx]="x()" [cy]="-y()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Across
+      <input type="range" min="0" max="4" step="1" [value]="across" (input)="across = Number($event.target.value)" />
+      <output>{{ across }}</output></label
+    >
+    <label
+      >Up <input type="range" min="0" max="2" step="1" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+    <label
+      >Turn
+      <input
+        type="range"
+        min="0"
+        max="360"
+        step="5"
+        [value]="degrees"
+        (input)="degrees = Number($event.target.value)"
+      />
+      <output>{{ degrees }}°</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    x = {{ across }} × {{ show(c()) }} - {{ up }} × {{ show(s()) }} = {{ show(x()) }}<br />
+    y = {{ across }} × {{ show(s()) }} + {{ up }} × {{ show(c()) }} = {{ show(y()) }}
+  </p>
+  <figcaption>
+    The two short blue arrows are "one across" and "one up" after the turn. The orange way uses as many of each as the
+    pale one did before it.
+  </figcaption>
+</figure>

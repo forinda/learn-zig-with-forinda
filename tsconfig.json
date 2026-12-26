@@ -11,6 +11,6 @@
     "skipLibCheck": true,
     "paths": { "~/*": ["./src/*"] }
   },
-  "include": ["src", ".clarusjs/views.d.ts", ".clarusjs/routes.d.ts"],
+  "include": ["src", "tests", "scripts", "vite.config.ts", ".clarusjs/views.d.ts", ".clarusjs/routes.d.ts"],
   "contentMappers": [{ "package": "clarusjs", "extensions": [".tscl"] }]
 }

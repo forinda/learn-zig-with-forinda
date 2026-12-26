@@ -1,0 +1,82 @@
+diff --git src/angle.zig src/angle.zig
+new file mode 100644
+--- /dev/null
++++ src/angle.zig
+@@ -0,0 +1,33 @@
++//! Angles in degrees and in radians, and the distance a turning wheel rolls.
++
++const std = @import("std");
++
++/// Half a turn is 180 degrees, and pi radians.
++pub fn radians(degrees_: f32) f32 {
++    return degrees_ * std.math.pi / 180;
++}
++
++pub fn degrees(radians_: f32) f32 {
++    return radians_ * 180 / std.math.pi;
++}
++
++/// The length of an arc: how far a wheel of this radius rolls when it turns by `angle` radians.
++pub fn rolled(angle: f32, radius: f32) f32 {
++    return angle * radius;
++}
++
++test "half a turn is pi, and converting back gives the same angle" {
++    try std.testing.expectApproxEqAbs(std.math.pi, radians(180), 0.0001);
++    for ([_]f32{ -90, 0, 1, 57.3, 360, 725 }) |d| try std.testing.expectApproxEqAbs(d, degrees(radians(d)), 0.001);
++}
++
++test "one whole turn rolls the wheel's way round, 2 pi r" {
++    try std.testing.expectApproxEqAbs(2 * std.math.pi * 0.34, rolled(radians(360), 0.34), 0.0001);
++    try std.testing.expectApproxEqAbs(0.34, rolled(1, 0.34), 0.0001); // one radian: one radius
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,8 +1,8 @@
+-//! gfx: the mathematics of drawing and motion. Step 1: how far apart two points are.
++//! gfx: the mathematics of drawing and motion. Step 2: angles, and a wheel that rolls.
+ 
+ const std = @import("std");
++const angle = @import("angle.zig");
+ const geometry = @import("geometry.zig");
+-const Point = geometry.Point;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -11,30 +11,22 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+-    const bike: Point = .{ .x = 0, .y = 0 };
+-    const riders = [_]Point{ .{ .x = 3, .y = 4 }, .{ .x = 5, .y = 1 }, .{ .x = -2, .y = -2 }, .{ .x = 0, .y = -6 } };
+-    try out.writeAll("along    up   away   in reach\n");
+-    for (riders) |r| {
+-        const near = if (geometry.within(bike, r, 5)) "yes" else "no";
+-        try out.print("{d:>5}  {d:>4}  {d:>5.2}   {s}\n", .{ r.x, r.y, geometry.distance(bike, r), near });
++    const wheel = 0.34; // metres from the hub to the road
++    try out.writeAll("degrees  radians  rolled\n");
++    for ([_]f32{ 30, 57.3, 90, 180, 360 }) |d| {
++        const a = angle.radians(d);
++        try out.print("{d:>7}  {d:>7.3}  {d:.3} m\n", .{ d, a, angle.rolled(a, wheel) });
+     }
+-    try out.writeAll("\n");
+ 
+-    // Everywhere within 5 of the bike. A character is about twice as tall as it is wide, so one step across is half.
+-    var y: f32 = 5;
+-    while (y >= -5) : (y -= 1) {
+-        var x: f32 = -5;
+-        while (x <= 5) : (x += 0.5) {
+-            const here: Point = .{ .x = x, .y = y };
+-            try out.writeByte(if (geometry.distance(bike, here) == 0) 'o' else if (geometry.within(bike, here, 5)) '#' else ' ');
+-        }
+-        try out.writeByte('\n');
+-    }
++    // The other way round: a kilometre of road, as turns of the wheel.
++    const turned = 1000.0 / wheel; // radians
++    try out.print("\n1 km turns the wheel {d:.0} radians, {d:.0} times round\n", .{ turned, turned / (2 * std.math.pi) });
+ }
+ 
+ test {
++    _ = angle;
+     _ = geometry;
+ }

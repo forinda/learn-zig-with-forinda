@@ -1,0 +1,82 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,24 +1,28 @@
+-//! neuro: a neural network from nothing. Step 3: layers, and two of them answering "exactly one".
++//! neuro: a neural network from nothing. Step 5: scores turned into probabilities, and how wrong they were.
+ 
+ const std = @import("std");
+-const layer = @import("layer.zig");
++const probability = @import("probability.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+-    const arena = init.arena.allocator();
+ 
+-    try out.writeAll("a b   exactly one?\n");
+-    for ([4][2]f32{ .{ 0, 0 }, .{ 0, 1 }, .{ 1, 0 }, .{ 1, 1 } }) |in| {
+-        try out.print("{d} {d}   {d}\n", .{ in[0], in[1], try layer.exactlyOne(arena, in[0], in[1]) });
++    const answers = [_][]const u8{ "verb", "noun", "determiner" };
++    const scores = [_]f32{ 2, 1, -1 };
++    var p = scores;
++    probability.softmax(&p);
++    try out.writeAll("answer       score  probability  loss if right\n");
++    for (answers, scores, p, 0..) |answer, score, prob, i| {
++        try out.print("{s:<11} {d:>6.1} {d:>12.3} {d:>14.3}\n", .{ answer, score, prob, probability.loss(&p, i) });
+     }
+ }
+ 
+ test {
+-    _ = layer;
++    _ = probability;
++    _ = @import("layer.zig");
+     _ = @import("matrix.zig");
+ }
+diff --git src/probability.zig src/probability.zig
+new file mode 100644
+--- /dev/null
++++ src/probability.zig
+@@ -0,0 +1,46 @@
++//! From scores to probabilities, and from a probability to how wrong it was.
++
++const std = @import("std");
++
++/// Turns scores into probabilities, in place: all above 0, adding up to 1, the biggest score still the biggest.
++pub fn softmax(values: []f32) void {
++    const top = std.mem.max(f32, values); // subtracted first: e^100 doesn't fit in an f32
++    var total: f32 = 0;
++    for (values) |*v| {
++        v.* = @exp(v.* - top);
++        total += v.*;
++    }
++    for (values) |*v| v.* /= total;
++}
++
++/// How wrong the probabilities were, given which answer was right: 0 when it was certain of it, larger the less it
++/// believed it (cross-entropy).
++pub fn loss(probabilities: []const f32, right: usize) f32 {
++    return -@log(@max(probabilities[right], 1e-30)); // log(0) would be -inf
++}
++
++test "softmax by hand" {
++    var p = [_]f32{ 2, 1, -1 };
++    softmax(&p);
++    for (p, [_]f32{ 0.705, 0.259, 0.035 }) |got, want| try std.testing.expectApproxEqAbs(want, got, 0.001);
++}
++
++test "only the differences between scores count" {
++    var small = [_]f32{ 0, 1 };
++    var large = [_]f32{ 1000, 1001 };
++    softmax(&small);
++    softmax(&large);
++    try std.testing.expectEqualSlices(f32, &small, &large);
++}
++
++test "a guess among n answers loses ln(n)" {
++    var p: [6]f32 = @splat(0);
++    softmax(&p);
++    try std.testing.expectApproxEqAbs(@log(6.0), loss(&p, 3), 0.0001);
++}

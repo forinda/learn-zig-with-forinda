@@ -3,7 +3,7 @@ title: "Calling C"
 description: "Check your understanding of translate-c, compiling C in build.zig, C types and C strings."
 group: "C libraries"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 51-calling-c

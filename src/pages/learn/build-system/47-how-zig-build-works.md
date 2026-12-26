@@ -3,7 +3,7 @@ title: "How zig build works"
 description: "Check your understanding of the build graph, steps and artifacts, the cache, optimize modes and -D options."
 group: "The build system"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 15
 step: 47-build-options

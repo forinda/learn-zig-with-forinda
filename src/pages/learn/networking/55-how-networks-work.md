@@ -3,7 +3,7 @@ title: "How networks work"
 description: "Check your understanding of the layers, encapsulation, IP addresses and subnets, routing, ports, TCP and UDP, and reading a packet header."
 group: "Networking"
 order: 1
-layout: /src/layouts/lesson.tscl
+layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 20
 step: 55-ip-and-subnets

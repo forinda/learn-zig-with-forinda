@@ -1,0 +1,122 @@
+{{-- Three planks, each over the next one: painted in some order, or with a depth for every pixel (the What is in front
+     page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let phase = state(0)
+  let order = state(0)
+  let depth = state(false)
+  let running = state(false)
+  const WIDTH = 44
+  const HEIGHT = 36
+  const colors = ['#e2572b', '#4aa35c', '#2f6fe0']
+  const names = ['red', 'green', 'blue']
+  const orders = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ]
+  type Arrow = [number, number, number]
+  const dot = (a: Arrow, b: Arrow) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+  /** They swing to and fro, 50 degrees to each side. */
+  const angle = () => Math.sin((phase * Math.PI) / 180) * 0.87
+  /** For each plank and each pixel, how near it is there. 0 if it isn't there. */
+  function seen(): number[][] {
+    const swing = angle()
+    const c = Math.cos(swing)
+    const s = Math.sin(swing)
+    const round = (p: Arrow): Arrow => [p[0] * c - p[2] * s, p[1], p[0] * s + p[2] * c]
+    return names.map((_, number) => {
+      const a = (number * 2 * Math.PI) / 3
+      const [x, y] = [Math.cos(a), Math.sin(a)]
+      const along = round([x, y, 0.35])
+      const up = round([-y, x, 0])
+      const middle = round([-y * 1.1, x * 1.1, 0])
+      middle[2] += 10.5
+      const out: Arrow = [
+        along[1] * up[2] - along[2] * up[1],
+        along[2] * up[0] - along[0] * up[2],
+        along[0] * up[1] - along[1] * up[0],
+      ]
+      return Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
+        const ray: Arrow = [((i % WIDTH) + 0.5 - WIDTH / 2) / 50, (HEIGHT / 2 - Math.floor(i / WIDTH) - 0.5) / 50, 1]
+        const ahead = dot(middle, out) / dot(ray, out)
+        const p: Arrow = [ray[0] * ahead - middle[0], ray[1] * ahead - middle[1], ahead - middle[2]]
+        const there = ahead > 0 && Math.abs(dot(p, along)) <= 3 * 1.1225 && Math.abs(dot(p, up)) <= 0.5
+        return there ? 1 / ahead : 0
+      })
+    })
+  }
+  /** Which plank each pixel shows, or -1. */
+  function picture() {
+    const near = seen()
+    const nearest = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
+      const most = Math.max(...near.map((plank) => plank[i]!))
+      return most === 0 ? -1 : near.findIndex((plank) => plank[i] === most)
+    })
+    const painted = nearest.map((_, i) => orders[order]!.findLast((number) => near[number]![i]! > 0) ?? -1)
+    const shown = depth ? nearest : painted
+    return {
+      paths: colors.map((_, number) =>
+        shown.map((n, i) => (n === number ? `M${i % WIDTH} ${Math.floor(i / WIDTH)}h1v1h-1z` : '')).join(''),
+      ),
+      wrong: shown.filter((n, i) => n !== nearest[i]).length,
+    }
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    phase = (phase + 4) % 360
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      phase = (phase + 45) % 360
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 60)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 44 36"
+    role="img"
+    aria-label="Three planks in a ring: red, green and blue. Seen rightly, each one lies over the next"
+  >
+    <g shape-rendering="crispEdges">
+      @for (path of picture().paths; track $index; let i = $index) {
+        <path [fill]="colors[i]" [d]="path" />
+      }
+    </g>
+    <path class="grid" [d]="grid(0, 0, 44, 36)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="order = (order + 1) % 6">Next order</button>
+    <button type="button" [aria-pressed]="depth" (click)="depth = !depth">Depth</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ orders[order]!.map((number) => names[number]).join(', ') }}: {{ picture().wrong }} wrong
+  </p>
+  <figcaption>
+    A square is a pixel. The planks are painted one after another, in the order below the picture. Is there an order
+    without wrong pixels? Then press Depth.
+  </figcaption>
+</figure>

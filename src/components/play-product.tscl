@@ -1,0 +1,57 @@
+{{-- Two matrices multiplied one number at a time: the row and the column that meet are lit (the What a matrix is page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  const needs = [
+    [1, 3],
+    [2, 1],
+    [0, 2],
+  ]
+  const orders = [
+    [3, 1],
+    [2, 4],
+  ]
+  let step = state(0)
+  const row = () => Math.floor(step / 2)
+  const column = () => step % 2
+  const at = (m: number[][], r: number, c: number) => m[r]?.[c] ?? 0
+  const sum = (r: number, c: number) => at(needs, r, 0) * at(orders, 0, c) + at(needs, r, 1) * at(orders, 1, c)
+  const worked = () =>
+    `${at(needs, row(), 0)} × ${at(orders, 0, column())} + ${at(needs, row(), 1)} × ${at(orders, 1, column())} = ${sum(row(), column())}`
+</script>
+
+<figure class="play">
+  <div class="play-product">
+    <div class="play-grid" role="img" aria-label="Needs: rows 1 3, 2 1 and 0 2">
+      @for (line of needs; track $index; let r = $index) {
+        @for (n of line; track $index) {
+          <span [class]="r === row() ? 'lit' : ''">{{ n }}</span>
+        }
+      }
+    </div>
+    <span>×</span>
+    <div class="play-grid" role="img" aria-label="Orders: rows 3 1 and 2 4">
+      @for (line of orders; track $index) {
+        @for (n of line; track $index; let c = $index) {
+          <span [class]="c === column() ? 'lit' : ''">{{ n }}</span>
+        }
+      }
+    </div>
+    <span>=</span>
+    <div class="play-grid">
+      @for (line of needs; track $index; let r = $index) {
+        @for (n of orders; track $index; let c = $index) {
+          <span [class]="r * 2 + c === step ? 'lit' : ''">{{ r * 2 + c <= step ? sum(r, c) : '·' }}</span>
+        }
+      }
+    </div>
+  </div>
+  <p class="play-numbers" aria-live="polite">row {{ row() + 1 }}, column {{ column() + 1 }}: {{ worked() }}</p>
+  <div class="play-controls">
+    <button type="button" [disabled]="step === 0" (click)="step--">Back</button>
+    <button type="button" (click)="step = (step + 1) % 6">{{ step === 5 ? 'Again' : 'Next number' }}</button>
+  </div>
+  <figcaption>
+    The lit row meets the lit column, and they make one number. Work out the next one in your head before you press.
+  </figcaption>
+</figure>
