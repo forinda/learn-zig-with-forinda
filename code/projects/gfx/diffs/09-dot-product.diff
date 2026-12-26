@@ -1,0 +1,222 @@
+diff --git src/ball.zig src/ball.zig
+new file mode 100644
+--- /dev/null
++++ src/ball.zig
+@@ -0,0 +1,49 @@
++//! A ball in the light, made of characters.
++
++const std = @import("std");
++const Canvas = @import("canvas.zig").Canvas;
++
++/// An arrow in space: right, up, and towards you.
++pub const Arrow3 = @Vector(3, f32);
++
++/// The dot product again, with one more pair: multiply pair by pair, and add it all up.
++pub fn dot3(a: Arrow3, b: Arrow3) f32 {
++    return @reduce(.Add, a * b);
++}
++
++/// From dark to bright.
++const ramp = ".:-=+*#%@";
++
++/// The ball, lit from the direction `light`, which is 1 long.
++pub fn lit(light: Arrow3) Canvas {
++    var canvas: Canvas = .{};
++    for (0..Canvas.height) |row| {
++        for (0..Canvas.width) |column| {
++            // Where on a ball of radius 1 is this character? Off its edge, there's nothing to draw.
++            const x = (@as(f32, @floatFromInt(column)) - 11) / 10.5;
++            const y = (5 - @as(f32, @floatFromInt(row))) / 5.25;
++            const rest = 1 - x * x - y * y;
++            if (rest < 0) continue;
++            // On a ball of radius 1, the place itself is the arrow that points straight out.
++            const out: Arrow3 = .{ x, y, @sqrt(rest) };
++            const light_here = std.math.clamp(dot3(out, light), 0, 1);
++            canvas.cells[row][column] = ramp[@intFromFloat(@round(light_here * (ramp.len - 1)))];
++        }
++    }
++    return canvas;
++}
++
++test "bright where the light comes from, dark on the other side" {
++    const canvas = lit(.{ -1, 0, 0 });
++    try std.testing.expectEqual('@', canvas.cells[5][1]);
++    try std.testing.expectEqual('.', canvas.cells[5][11]);
++    try std.testing.expectEqual('.', canvas.cells[5][21]);
++    try std.testing.expectEqual(' ', canvas.cells[0][0]);
++    try std.testing.expectEqual('@', lit(.{ 0, 0, 1 }).cells[5][11]);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,7 +1,9 @@
+-//! gfx: the mathematics of drawing and motion. Step 8: how long an arrow is, and which way it points.
+-//! `zig build run` prints two ways to move by keys; `zig build run -- move` sends a guard round three posts until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 9: the dot product, and light on a ball.
++//! `zig build run` prints the numbers and a ball; `zig build run -- move` takes the light round it until you press Ctrl+C.
+ 
+ const std = @import("std");
++const angle = @import("angle.zig");
++const ball = @import("ball.zig");
+ const Canvas = @import("canvas.zig").Canvas;
+ const geometry = @import("geometry.zig");
+ const vector = @import("vector.zig");
+@@ -17,67 +19,47 @@ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    // Every pair of keys: left, none or right, with down, none or up. The player should move 4 each second.
+-    const speed = 4;
+-    const middle: Point = .{ .x = 0, .y = 0 };
+-    var canvas: Canvas = .{};
+-    for ([_]f32{ -1, 0, 1 }) |x| {
+-        for ([_]f32{ -1, 0, 1 }) |y| {
+-            const keys: Arrow = .{ .x = x, .y = y };
+-            canvas.plot(vector.moved(middle, keys.times(speed)), 'x');
+-            const direction = keys.unit() orelse continue; // no key: stay
+-            canvas.plot(vector.moved(middle, direction.times(speed)), 'o');
+-        }
++    // A guard in the middle looks to the right, and sees 60 degrees to each side.
++    const guard: Point = .{ .x = 0, .y = 0 };
++    const facing: Arrow = .{ .x = 1, .y = 0 };
++    try out.writeAll("target    dot  angle  seen\n");
++    for ([_]Point{ .{ .x = 4, .y = 0 }, .{ .x = 3, .y = 3 }, .{ .x = 0, .y = 4 }, .{ .x = -3, .y = 4 } }) |p| {
++        const d = vector.way(guard, p).unit().?.dot(facing);
++        const seen = if (vector.sees(guard, facing, angle.radians(60), p)) "yes" else "no";
++        try out.print("{d:>2}, {d} {d:>8.2} {d:>6.0}  {s}\n", .{ p.x, p.y, d, angle.degrees(std.math.acos(d)), seen });
+     }
+-    try canvas.write(out);
+ 
+-    const diagonal: Arrow = .{ .x = 1, .y = 1 };
+-    try out.print("\nright and up: {d:.3} long, so {d:.2} a second\n", .{ diagonal.length(), diagonal.times(speed).length() });
+-    const fixed = diagonal.unit().?;
+-    try out.print("made 1 long: {d:.3}, {d:.3}, so {d:.2} a second\n", .{ fixed.x, fixed.y, fixed.times(speed).length() });
++    const speed: Arrow = .{ .x = 1, .y = -2 };
++    const wall: Arrow = .{ .x = 0.6, .y = 0.8 };
++    const left = vector.slide(speed, wall);
++    try out.print("\ninto the wall: {d:.1}, along it: {d:.1}, {d:.1}\n\n", .{ -speed.dot(wall), left.x, left.y });
+ 
+-    // Two walkers go to a coin at 1, 0, in steps of 0.3. The first never looks how far it still is.
+-    const coin: Point = .{ .x = 1, .y = 0 };
+-    var blind = middle;
+-    var careful = middle;
+-    try out.writeAll("\nblind careful\n");
+-    for (0..7) |_| {
+-        if (vector.way(blind, coin).unit()) |d| blind = vector.moved(blind, d.times(0.3));
+-        careful = vector.stepTowards(careful, coin, 0.3);
+-        try out.print("{d:>5.1} {d:>7.1}\n", .{ blind.x, careful.x });
+-    }
++    // From the top left, and a little towards you. Each number is 1 / √3, so the arrow is 1 long.
++    try ball.lit(.{ -0.577, 0.577, 0.577 }).write(out);
+ }
+ 
+-const posts = [_]Point{ .{ .x = -5, .y = -4 }, .{ .x = 5, .y = -4 }, .{ .x = 0, .y = 4 } };
+-
+-/// Sends the guard round and round, until you press Ctrl+C.
++/// Takes the light round the ball in 4 seconds, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    const speed = 5;
+-    const frame_seconds = 1.0 / 30.0;
+-    var guard = posts[0];
+-    var next: usize = 1;
+-    while (true) {
+-        var canvas: Canvas = .{};
+-        for (posts) |post| canvas.plot(post, '+');
+-        canvas.plot(guard, 'G');
+-        try canvas.write(out);
++    while (true) for (0..120) |frame| {
++        const a = angle.radians(@floatFromInt(frame * 3));
++        try ball.lit(.{ @sin(a), 0, @cos(a) }).write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+         try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+-
+-        guard = vector.stepTowards(guard, posts[next], speed * frame_seconds);
+-        if (std.meta.eql(guard, posts[next])) next = (next + 1) % posts.len;
+-    }
++    };
+ }
+ 
+ test {
+-    _ = @import("angle.zig");
++    _ = angle;
++    _ = ball;
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+     _ = @import("direction.zig");
+diff --git src/vector.zig src/vector.zig
+--- src/vector.zig
++++ src/vector.zig
+@@ -32,6 +32,14 @@ pub const Arrow = struct {
+         return a.times(1 / len);
+     }
++
++    /// Above 0 if the two point roughly the same way, 0 if they're square to each other, below 0 if they point apart.
++    /// If `b` is 1 long, it's how far `a` goes in the direction of `b`.
++    pub fn dot(a: Arrow, b: Arrow) f32 {
++        return a.x * b.x + a.y * b.y;
++    }
+ };
+ 
+@@ -57,6 +65,23 @@ pub fn stepTowards(p: Point, target: Point, step: f32) Point {
+ }
+ 
++/// Does someone at `from` who looks along `facing` (1 long) see `target`? They see `half` radians to each side.
++pub fn sees(from: Point, facing: Arrow, half: f32, target: Point) bool {
++    const there = way(from, target).unit() orelse return true; // in the same place
++    return there.dot(facing) >= @cos(half);
++}
++
++/// What's left of `speed` at a wall. `out` is 1 long and points straight out of the wall.
++pub fn slide(speed: Arrow, out: Arrow) Arrow {
++    const outward = speed.dot(out);
++    if (outward >= 0) return speed; // already on the way out
++    return speed.plus(out.times(-outward));
++}
++
+ test "following the way there takes you there, and back again" {
+     const here: Point = .{ .x = -4, .y = -2 };
+@@ -100,3 +125,46 @@ test "steps are equally long, and the last one stops at the target" {
+     try std.testing.expectEqual(target, stepTowards(p, target, 2));
+ }
++
++test "the same way, square, and apart" {
++    const right: Arrow = .{ .x = 1, .y = 0 };
++    try std.testing.expectEqual(3, right.dot(.{ .x = 3, .y = 4 }));
++    try std.testing.expectEqual(0, right.dot(.{ .x = 0, .y = 4 }));
++    try std.testing.expectEqual(-3, right.dot(.{ .x = -3, .y = 4 }));
++}
++
++test "for two unit arrows it's the cosine of the angle between them" {
++    const angle = @import("angle.zig");
++    for (0..24) |i| {
++        for (0..24) |j| {
++            const a = angle.radians(@floatFromInt(i * 15));
++            const b = angle.radians(@floatFromInt(j * 15));
++            const u: Arrow = .{ .x = @cos(a), .y = @sin(a) };
++            const v: Arrow = .{ .x = @cos(b), .y = @sin(b) };
++            try std.testing.expectApproxEqAbs(@cos(a - b), u.dot(v), 0.0001);
++        }
++    }
++}
++
++test "how far away it is doesn't change what's in view" {
++    const angle = @import("angle.zig");
++    const me: Point = .{ .x = 0, .y = 0 };
++    const right: Arrow = .{ .x = 1, .y = 0 };
++    for ([_]f32{ 0.1, 1, 10 }) |k| {
++        try std.testing.expect(sees(me, right, angle.radians(60), .{ .x = 2 * k, .y = 3 * k })); // 56 degrees
++        try std.testing.expect(!sees(me, right, angle.radians(60), .{ .x = 1 * k, .y = 2 * k })); // 63 degrees
++        try std.testing.expect(!sees(me, right, angle.radians(60), .{ .x = -1 * k, .y = 0 }));
++    }
++}
++
++test "at a wall only the part along it is left" {
++    const out: Arrow = .{ .x = 0.6, .y = 0.8 };
++    const left = slide(.{ .x = 1, .y = -2 }, out);
++    try std.testing.expectApproxEqAbs(1.6, left.x, 0.0001);
++    try std.testing.expectApproxEqAbs(-1.2, left.y, 0.0001);
++    try std.testing.expectApproxEqAbs(0, left.dot(out), 0.0001);
++    const leaving: Arrow = .{ .x = 1, .y = 2 };
++    try std.testing.expectEqual(leaving, slide(leaving, out));
++}
