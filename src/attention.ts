@@ -35,3 +35,12 @@ export function look(words: readonly number[]): { shares: number[]; says: number
   const scores = through(found, out)
   return { shares, says: scores.indexOf(Math.max(...scores)) }
 }
+
+/** Numbers in pairs, as arrows, turned by their place. Each further pair turns more slowly. */
+export const turnedRow = (row: readonly number[], place: number) =>
+  row.map((v, i) => {
+    const angle = place * 100 ** ((-2 * Math.floor(i / 2)) / row.length)
+    return i % 2
+      ? Math.sin(angle) * row[i - 1]! + Math.cos(angle) * v
+      : Math.cos(angle) * v - Math.sin(angle) * row[i + 1]!
+  })

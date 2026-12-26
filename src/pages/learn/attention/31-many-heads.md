@@ -105,10 +105,8 @@ Then switch heads off in Zig. Give `Guesser` a way to replace what one head foun
 
 Tests first: with all heads on, nothing changes. With all heads off, the network only knows the last word, so changing any earlier word makes no difference. Then train a second network with another seed. Do its heads have the same jobs, in the same order?
 
+If you'd like more: all heads do the same work, only with other weights. So do it all at once: one large grid each for questions, labels and values, and the shares of all heads in a single operation of the graph. Compare the results and all slopes with those of `look`. Then measure how much faster it is, with 4 and with 16 heads, and texts of 30 and 300 words.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-All heads do the same work, only with other weights. So do it all at once: one large grid each for questions, labels and values, and the shares of all heads in a single operation of the graph. Compare the results and all slopes with those of `look`. Then measure how much faster it is, with 4 and with 16 heads, and texts of 30 and 300 words.

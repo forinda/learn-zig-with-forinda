@@ -1,0 +1,97 @@
+{{-- What the last word finds when the words before it change places (the Word order page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { fit, softmax, turnedRow } from '~/attention.ts'
+  import { chance } from '~/chance.ts'
+  const names = ['dog', 'bites', 'man', 'today']
+  const orders = [
+    [0, 1, 2],
+    [2, 1, 0],
+    [1, 0, 2],
+    [0, 2, 1],
+    [2, 0, 1],
+    [1, 2, 0],
+  ]
+  // Questions, labels and values of four words, at random.
+  const draw = chance(7)
+  const row = (size: number) => Array.from({ length: size }, () => 4 * draw() - 2)
+  const [ask, labels, values] = [row(6), names.map(() => row(6)), names.map(() => row(8))]
+  let order = state(0)
+  let marks = state(0)
+  const text = () => [...orders[order]!, 3]
+  const found = (order: number[], marked: number) => {
+    const turn = (numbers: number[], place: number) => (marked ? turnedRow(numbers, place) : numbers)
+    const shares = softmax(order.map((word, place) => fit(turn(ask, 3), turn(labels[word]!, place)) / Math.sqrt(6)))
+    return values[0]!.map((_, k) => order.reduce((sum, word, i) => sum + shares[i]! * values[word]![k]!, 0))
+  }
+  const first = () => found([0, 1, 2, 3], marks)
+  const now = derived(() => found(text(), marks))
+  const same = () => first().every((v, i) => Math.abs(v - now[i]!) < 1e-9)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    order = (order + 1) % orders.length
+    if (order === 0) marks = 1 - marks
+    timer = setTimeout(tick, 1100)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      order = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 64 28" role="img" aria-label="Four words in a row, and eight bars for what the last one finds">
+    @for (word of text(); track $index; let i = $index) {
+      <rect class="fill" [x]="1 + 15.7 * i" y="1" width="14.7" height="6" />
+      <text font-size="3" text-anchor="middle" [x]="8.35 + 15.7 * i" y="5">{{ names[word] }}</text>
+    }
+    <path class="grid" [d]="grid(0, 8, 64, 20, 4)" />
+    @for (value of now; track $index; let k = $index) {
+      <rect
+        class="ring"
+        [x]="1 + 8 * k"
+        [y]="18 - Math.max(0, 5 * first()[k]!)"
+        width="6"
+        [height]="Math.abs(5 * first()[k]!)"
+      />
+      <rect class="rider" [x]="2 + 8 * k" [y]="18 - Math.max(0, 5 * value)" width="4" [height]="Math.abs(5 * value)" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Order
+      <input type="range" min="0" max="5" step="1" [value]="order" (input)="order = Number($event.target.value)" />
+      <output>{{ order + 1 }}</output></label
+    >
+    <label
+      >Marks
+      <input type="range" min="0" max="1" step="1" [value]="marks" (input)="marks = Number($event.target.value)" />
+      <output>{{ marks ? 'turned' : 'none' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">“today” finds {{ same() ? 'exactly the same as in the first order' : 'something else' }}</p>
+  <figcaption>
+    The orange bars are the eight numbers that "today" finds in the words before it and in itself. The blue frames show
+    them for "dog bites man". A square is 0.8 high. Change the order without marks, and then with them.
+  </figcaption>
+</figure>
