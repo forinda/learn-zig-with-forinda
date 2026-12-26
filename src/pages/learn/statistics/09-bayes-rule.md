@@ -100,10 +100,8 @@ A wrong answer isn't always equally bad. Spam in your inbox is a nuisance, but a
 
 Add five nasty mails yourself, for example real ones with *free* and *win*, and spam with *the ride on sunday*. Tests first: at cost 1, the limit makes no more mistakes than 50% does. A higher cost never makes more real mails disappear. And which limit would you use for your own mails?
 
+If you'd like more: afilter that has only words can't tell *not free* from *free*. Count **pairs** of words as well, so *click here* gets a weight of its own. How many different pairs are there in 40 mails, and how often do you see most of them? Does the filter get better with them, or only surer? And why would you need far more mails for three words in a row?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-A filter that has only words can't tell *not free* from *free*. Count **pairs** of words as well, so *click here* gets a weight of its own. How many different pairs are there in 40 mails, and how often do you see most of them? Does the filter get better with them, or only surer? And why would you need far more mails for three words in a row?

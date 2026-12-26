@@ -384,11 +384,12 @@ export const ai: Project[] = [
     slug: 'statistics',
     code: 'ai',
     title: 'Statistics',
-    summary: 'Numbers by chance, and what you can learn from them: why averages settle down, how fast, and what evidence does to a belief.',
+    summary: 'Numbers by chance, and what you can learn from them: why averages settle down, how fast, what evidence does to a belief, and which numbers fit the data best.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can draw numbers by chance, and say how far their average is from the truth',
       "I can work out how much a piece of evidence changes what's likely",
+      'I can find the numbers that make data most probable, and say where a loss comes from',
     ],
   },
 ]
