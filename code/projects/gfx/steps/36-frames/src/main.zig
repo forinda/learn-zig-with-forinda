@@ -1,7 +1,7 @@
-//! gfx: the mathematics of drawing and motion. Step 35: undo.
-//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters. `zig build run`
-//! types a house into it and takes some of it back, and `zig build run -- move` goes back and forth, until you press
-//! Ctrl+C.
+//! gfx: the mathematics of drawing and motion. Step 36: frames.
+//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters, and `bird` starts
+//! it with a bird that flaps its wings. `zig build run` shows its frames, and `zig build run -- move` lets it fly, until
+//! you press Ctrl+C.
 
 const std = @import("std");
 const Color = @import("color.zig").Color;
