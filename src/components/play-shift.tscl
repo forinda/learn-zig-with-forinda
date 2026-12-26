@@ -1,0 +1,117 @@
+{{-- A digit that wanders, and what two trained networks say to it (the Convolutions page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { digit, shades } from '~/digits.ts'
+  import { look, moved } from '~/filters.ts'
+  import { forward, Graph, make, share } from '~/graph.ts'
+  import eight from '~/nets/eight.ts'
+  import plain from '~/nets/plain.ts'
+  import { read } from '~/nets/read.ts'
+  const filters = read(eight, [
+    [8, 10],
+    [1352, 10],
+    [1, 10],
+  ])
+  const straight = read(plain, [
+    [784, 32],
+    [1, 32],
+    [32, 10],
+    [1, 10],
+  ])
+  const draw = chance(31)
+  const all = Array.from({ length: 10 }, (_, which) => digit(which, draw))
+  let which = state(2)
+  let right = state(3)
+  let down = state(0)
+  let time = 0
+  const here = derived(() => moved(all[which]!, right, down))
+  const both = derived(() => {
+    const now = here
+    const { values } = forward(
+      new Graph(),
+      straight,
+      make(1, 784, (i) => now[i]!),
+    )
+    return [look(filters, now), Array.from({ length: 10 }, (_, d) => share(values, d))]
+  })
+  const best = (chances: number[]) => chances.indexOf(Math.max(...chances))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time++
+    const angle = (2 * Math.PI * time) / 48
+    right = Math.round(4 * Math.sin(angle))
+    down = Math.round(3 * Math.sin(2 * angle))
+    if (time % 48 === 0) which = (which + 1) % 10
+    timer = setTimeout(tick, 130)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ;[right, down] = [4, 2]
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 58 28" role="img" aria-label="A digit in a field, and two rows of ten bars">
+    <path class="grid" [d]="grid(0, 0, 28, 28)" />
+    @for (shade of shades(here, 28); track $index; let i = $index) {
+      <path class="dot" [d]="shade" [opacity]="(i + 1) / 8" />
+    }
+    @for (chances of both; track $index; let k = $index) {
+      <path class="grid" [d]="grid(30 + 14 * k, 1, 14, 25, 14)" />
+      @for (p of chances; track $index; let i = $index) {
+        <text font-size="2.2" [x]="30.5 + 14 * k" [y]="3.4 + 2.5 * i">{{ i }}</text>
+        <rect
+          [class]="i === which ? 'rider' : 'dot'"
+          [x]="32.5 + 14 * k"
+          [y]="1.8 + 2.5 * i"
+          height="1.6"
+          [width]="0.1 + 11 * p"
+        />
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Digit
+      <input type="range" min="0" max="9" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which }}</output></label
+    >
+    <label
+      >Right
+      <input type="range" min="-6" max="6" step="1" [value]="right" (input)="right = Number($event.target.value)" />
+      <output>{{ right }}</output></label
+    >
+    <label
+      >Down
+      <input type="range" min="-6" max="6" step="1" [value]="down" (input)="down = Number($event.target.value)" />
+      <output>{{ down }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">filters: {{ best(both[0]!) }}, plain: {{ best(both[1]!) }}</p>
+  <figcaption>
+    A square is a pixel. The bars are the probabilities, in the middle from the network with filters, on the right from
+    the plain one with 32 neurons. Orange is the right answer. How far can you move each digit until one of them gets it
+    wrong?
+  </figcaption>
+</figure>

@@ -99,10 +99,8 @@ Then find the best plain network that you can. You may change the number of neur
 
 Tests first: the pictures for choosing never get into a batch. And a network that's kept and restored gives the same answers. Write down each try in a table, with its number of weights. How much better than 97.71% do you get? And how large is the difference between two runs with the same settings and different seeds?
 
+If you'd like more: the network always answers, even if it's shown nonsense. Teach it to say "I don't know": if the highest probability is below some limit, it doesn't answer. Draw a line for all limits from 0 to 1: how many of the 10,000 does it still answer, and how many of these are right? Where would you put the limit for sorting letters, if a person can look at the rest?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-The network always answers, even if it's shown nonsense. Teach it to say "I don't know": if the highest probability is below some limit, it doesn't answer. Draw a line for all limits from 0 to 1: how many of the 10,000 does it still answer, and how many of these are right? Where would you put the limit for sorting letters, if a person can look at the rest?

@@ -1,0 +1,627 @@
+diff --git src/filters.zig src/filters.zig
+new file mode 100644
+--- /dev/null
++++ src/filters.zig
+@@ -0,0 +1,88 @@
++//! A network that slides small filters over a picture.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const graphs = @import("graph.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++const Shape = graphs.Shape;
++
++pub const Filters = struct {
++    /// The filters, then the weights and the biases for the ten answers.
++    params: []Grid,
++
++    pub const picture: Shape = .{ .high = 28, .wide = 28 };
++
++    pub fn init(arena: Allocator, random: std.Random, count: usize) !Filters {
++        const params = try arena.alloc(Grid, 3);
++        params[0] = try .init(arena, count, 10);
++        params[1] = try .init(arena, count * 13 * 13, 10);
++        params[2] = try .init(arena, 1, 10);
++        for (params[0].values, 0..) |*w, i| w.* = if (i % 10 == 9) 0 else random.floatNorm(f64) / 3;
++        for (params[1].values) |*w| w.* = random.floatNorm(f64) / @sqrt(@as(f64, @floatFromInt(params[1].rows)));
++        return .{ .params = params };
++    }
++
++    /// What the filters find: 28 x 28 pixels become 26 x 26 places for each filter, and then 13 x 13.
++    pub fn found(filters: Filters, graph: *Graph, inputs: Grid) !Id {
++        const count = filters.params[0].rows;
++        const x = try graph.slide(try graph.leaf(inputs), try graph.leaf(filters.params[0]), picture, 0);
++        return graph.pool(try graph.relu(x), Graph.after(picture, count, 0));
++    }
++
++    pub fn forward(filters: Filters, graph: *Graph, inputs: Grid) !Id {
++        const x = try graph.dot(try filters.found(graph, inputs), try graph.leaf(filters.params[1]));
++        return graph.add(x, try graph.leaf(filters.params[2]));
++    }
++};
++
++/// The same picture, moved to the right and down by some pixels. What's left empty is paper.
++pub fn moved(picture: []const u8, right: isize, down: isize) [784]u8 {
++    var out: [784]u8 = @splat(0);
++    for (&out, 0..) |*pixel, i| {
++        const row = @as(isize, @intCast(i / 28)) - down;
++        const column = @as(isize, @intCast(i % 28)) - right;
++        if (row < 0 or row > 27 or column < 0 or column > 27) continue;
++        pixel.* = picture[@intCast(28 * row + column)];
++    }
++    return out;
++}
++
++test "80 weights for eight filters, and 13,610 in all" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(1);
++    const filters: Filters = try .init(arena.allocator(), prng.random(), 8);
++    var sum: usize = 0;
++    for (filters.params) |param| sum += param.values.len;
++    try std.testing.expectEqual(80, filters.params[0].values.len);
++    try std.testing.expectEqual(13_610, sum);
++}
++
++test "if the picture moves, what the filters find moves too" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(2);
++    const filters: Filters = try .init(arena.allocator(), prng.random(), 3);
++    var ink: [784]u8 = @splat(0);
++    for (0..60) |_| ink[28 * prng.random().intRangeLessThan(usize, 5, 20) + prng.random().intRangeLessThan(usize, 5, 20)] = prng.random().int(u8);
++    var found: [2][]f64 = undefined;
++    for (&found, [_][784]u8{ ink, moved(&ink, 2, 4) }) |*out, picture| {
++        const inputs: Grid = try .fixed(arena.allocator(), 1, 784);
++        for (inputs.values, picture) |*x, pixel| x.* = @as(f64, @floatFromInt(pixel)) / 255;
++        var graph: Graph = .{ .arena = arena.allocator() };
++        out.* = graph.at(try filters.found(&graph, inputs)).values;
++    }
++    // 2 pixels to the right and 4 down: after pooling, that's one place to the right and two down.
++    for (0..3) |f| for (0..11) |row| for (0..12) |column| {
++        const from = 169 * f + 13 * row + column;
++        try std.testing.expectApproxEqAbs(found[0][from], found[1][from + 2 * 13 + 1], 1e-12);
++    };
++}
+diff --git src/graph.zig src/graph.zig
+--- src/graph.zig
++++ src/graph.zig
+@@ -27,6 +27,19 @@ pub const Grid = struct {
+ };
+ 
++/// How the numbers of a row form a picture: one layer after another, and each one row by row.
++pub const Shape = struct {
++    layers: usize = 1,
++    high: usize,
++    wide: usize,
++
++    pub fn size(shape: Shape) usize {
++        return shape.layers * shape.high * shape.wide;
++    }
++};
++
+ /// The place of a result in the graph.
+ pub const Id = enum(usize) { _ };
+@@ -41,6 +54,8 @@ const Op = union(enum) {
+     relu: Id,
+     mean: Id,
+     level: Id,
++    slide: struct { pictures: Id, filters: Id, shape: Shape, edge: usize },
++    pool: struct { pictures: Id, shape: Shape },
+     cost: struct { scores: Id, answers: []const usize },
+ };
+ 
+@@ -145,6 +160,60 @@ pub const Graph = struct {
+     }
+ 
++    /// How far a filter of 3 x 3 weights gets in a picture. With `edge` 1, it may stick out by a pixel, and the result is just
++    /// as large as the picture.
++    pub fn after(shape: Shape, filters: usize, edge: usize) Shape {
++        return .{ .layers = filters, .high = shape.high + 2 * edge - 2, .wide = shape.wide + 2 * edge - 2 };
++    }
++
++    /// Slides small filters over pictures. Each row of `filters` is one: 9 weights for each layer of the picture, and a bias.
++    pub fn slide(graph: *Graph, pictures: Id, filters: Id, shape: Shape, edge: usize) !Id {
++        const x = graph.at(pictures);
++        const w = graph.at(filters);
++        std.debug.assert(x.cols == shape.size() and w.cols == 9 * shape.layers + 1);
++        const to = after(shape, w.rows, edge);
++        const id = try graph.new(x.rows, to.size(), .{ .slide = .{ .pictures = pictures, .filters = filters, .shape = shape, .edge = edge } });
++        const out = graph.at(id).values;
++        for (0..w.rows) |f| for (0..x.rows) |r| {
++            @memset(out[r * to.size() + f * to.high * to.wide ..][0 .. to.high * to.wide], w.values[f * w.cols + w.cols - 1]);
++        };
++        var pairs: Pairs = .{ .shape = shape, .to = to, .edge = edge, .examples = x.rows };
++        while (pairs.next()) |p| {
++            const weight = w.values[p.weight];
++            for (0..p.high) |row| {
++                for (out[p.to + row * to.wide ..][0..p.wide], x.values[p.from + row * shape.wide ..][0..p.wide]) |*sum, v| sum.* += weight * v;
++            }
++        }
++        return id;
++    }
++
++    /// Of every 2 x 2 numbers, only the largest one stays. The picture gets half as high and half as wide.
++    pub fn pool(graph: *Graph, pictures: Id, shape: Shape) !Id {
++        const x = graph.at(pictures);
++        std.debug.assert(x.cols == shape.size());
++        const to: Shape = .{ .layers = shape.layers, .high = shape.high / 2, .wide = shape.wide / 2 };
++        const id = try graph.new(x.rows, to.size(), .{ .pool = .{ .pictures = pictures, .shape = shape } });
++        for (graph.at(id).values, 0..) |*out, i| out.* = x.values[largest(x, shape, i)];
++        return id;
++    }
++
++    /// Where the largest of the four numbers for the result `i` is.
++    fn largest(x: Grid, shape: Shape, i: usize) usize {
++        const high = shape.high / 2;
++        const wide = shape.wide / 2;
++        const layer = i / (high * wide); // counted over all examples
++        const corner = layer * shape.high * shape.wide + 2 * (i / wide % high) * shape.wide + 2 * (i % wide);
++        var best = corner;
++        for ([_]usize{ corner + 1, corner + shape.wide, corner + shape.wide + 1 }) |other| {
++            if (x.values[other] > x.values[best]) best = other;
++        }
++        return best;
++    }
++
+     /// Softmax, and then the average of -ln p. Each row has the scores of one example, and `answers` says which one is right.
+     pub fn cost(graph: *Graph, scores: Id, answers: []const usize) !Id {
+         const x = graph.at(scores);
+@@ -233,6 +302,30 @@ pub const Graph = struct {
+                     }
+                 },
++                .slide => |of| {
++                    const x = graph.at(of.pictures);
++                    const w = graph.at(of.filters);
++                    const to = after(of.shape, w.rows, of.edge);
++                    for (out.slopes, 0..) |s, k| w.slopes[k % to.size() / (to.high * to.wide) * w.cols + w.cols - 1] += s;
++                    var pairs: Pairs = .{ .shape = of.shape, .to = to, .edge = of.edge, .examples = x.rows };
++                    while (pairs.next()) |p| {
++                        const weight = w.values[p.weight];
++                        for (0..p.high) |row| {
++                            const from = p.from + row * of.shape.wide;
++                            const slopes = out.slopes[p.to + row * to.wide ..][0..p.wide];
++                            w.slopes[p.weight] += products(slopes, x.values[from..][0..p.wide]);
++                            if (x.slopes.len > 0) for (x.slopes[from..][0..p.wide], slopes) |*a, s| {
++                                a.* += weight * s;
++                            };
++                        }
++                    }
++                },
++                .pool => |of| {
++                    const x = graph.at(of.pictures);
++                    for (out.slopes, 0..) |s, k| x.slopes[largest(x, of.shape, k)] += s;
++                },
+                 .cost => |of| {
+                     const x = graph.at(of.scores);
+                     for (of.answers, 0..) |answer, r| {
+@@ -249,6 +342,50 @@ pub const Graph = struct {
+ };
+ 
++/// Which numbers a filter brings together. Instead of moving all nine weights from place to place, take one weight at a time: it
++/// meets nearly the whole picture, only moved by a pixel. So the numbers lie side by side, and that's fast.
++const Pairs = struct {
++    shape: Shape,
++    to: Shape,
++    edge: usize,
++    examples: usize,
++    i: usize = 0,
++
++    /// One weight, and where its first row begins in the picture and in the result.
++    const Pair = struct { weight: usize, from: usize, to: usize, high: usize, wide: usize };
++
++    fn next(pairs: *Pairs) ?Pair {
++        const shape = pairs.shape;
++        const to = pairs.to;
++        const spot = pairs.i % 9; // of the 3 x 3 weights
++        const layer = pairs.i / 9 % shape.layers;
++        const filter = pairs.i / 9 / shape.layers % to.layers;
++        const example = pairs.i / 9 / shape.layers / to.layers;
++        if (example == pairs.examples) return null;
++        pairs.i += 1;
++        // The first and the last place where this weight is still inside of the picture.
++        const top = pairs.edge -| spot / 3;
++        const left = pairs.edge -| spot % 3;
++        return .{
++            .weight = filter * (9 * shape.layers + 1) + 9 * layer + spot,
++            .from = example * shape.size() + (layer * shape.high + top + spot / 3 - pairs.edge) * shape.wide + left + spot % 3 - pairs.edge,
++            .to = example * to.size() + (filter * to.high + top) * to.wide + left,
++            .high = @min(to.high, shape.high + pairs.edge - spot / 3) - top,
++            .wide = @min(to.wide, shape.wide + pairs.edge - spot % 3) - left,
++        };
++    }
++};
++
++/// The sum of all products. The order of the additions doesn't matter here, and so the processor may do several at once.
++fn products(a: []const f64, b: []const f64) f64 {
++    @setFloatMode(.optimized);
++    var sum: f64 = 0;
++    for (a, b) |x, y| sum += x * y;
++    return sum;
++}
++
+ /// The mean and the standard deviation of a row. The tiny bit is for rows whose numbers are all the same.
+ fn usual(row: []const f64) [2]f64 {
+     const count: f64 = @floatFromInt(row.len);
+@@ -324,6 +461,68 @@ test "inputs without slopes change nothing for the weights" {
+     try std.testing.expectEqualSlices(f64, found[0], found[1]);
+ }
+ 
++test "a filter that finds edges, worked out by hand" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++    // Dark on the left, bright on the right.
++    const picture: Grid = try .fixed(arena.allocator(), 1, 20);
++    for (picture.values, 0..) |*v, i| v.* = if (i % 5 >= 2) 1 else 0;
++    const filter: Grid = try .init(arena.allocator(), 1, 10);
++    @memcpy(filter.values, &[_]f64{ -1, 0, 1, -1, 0, 1, -1, 0, 1, 0.5 });
++    const shape: Shape = .{ .high = 4, .wide = 5 };
++    const x = try graph.leaf(picture);
++    const w = try graph.leaf(filter);
++    const small = graph.at(try graph.slide(x, w, shape, 0));
++    try std.testing.expectEqualSlices(f64, &.{ 3.5, 3.5, 0.5, 3.5, 3.5, 0.5 }, small.values);
++    // With an edge, there's nothing outside of the picture. In the corners, only four of the nine weights are inside.
++    const large = graph.at(try graph.slide(x, w, shape, 1));
++    try std.testing.expectEqualSlices(f64, &.{ 0.5, 2.5, 2.5, 0.5, -1.5 }, large.values[0..5]);
++    try std.testing.expectEqualSlices(f64, &.{ 0.5, 3.5, 3.5, 0.5, -2.5 }, large.values[5..10]);
++}
++
++test "the largest of every four" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const picture: Grid = try .init(arena.allocator(), 1, 16);
++    @memcpy(picture.values, &[_]f64{ 1, 2, 0, 0, 3, 4, 0, 9, 5, 0, 1, 1, 0, 0, 1, 8 });
++    const small = graph.at(try graph.pool(try graph.leaf(picture), .{ .high = 4, .wide = 4 }));
++    try std.testing.expectEqualSlices(f64, &.{ 4, 9, 5, 8 }, small.values);
++}
++
++/// Two layers of pictures, two rounds of filters with and without an edge, and pooling.
++fn vision(graph: *Graph, x: Grid, first: Grid, second: Grid) !Id {
++    const shape: Shape = .{ .layers = 2, .high = 4, .wide = 5 };
++    const a = try graph.tanh(try graph.slide(try graph.leaf(x), try graph.leaf(first), shape, 1));
++    const b = try graph.slide(a, try graph.leaf(second), Graph.after(shape, 3, 1), 0);
++    return graph.cost(try graph.pool(b, .{ .layers = 4, .high = 2, .wide = 3 }), &.{ 3, 0 });
++}
++
++test "the slopes of filters agree with the measured ones" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(24);
++    const grids = [_]Grid{ try .init(arena.allocator(), 2, 40), try .init(arena.allocator(), 3, 19), try .init(arena.allocator(), 4, 28) };
++    for (grids) |grid| for (grid.values) |*value| {
++        value.* = prng.random().floatNorm(f64);
++    };
++    var graph: Graph = .{ .arena = arena.allocator() };
++    graph.backward(try vision(&graph, grids[0], grids[1], grids[2]));
++    const h = 1e-5;
++    for (grids) |grid| for (grid.values, grid.slopes) |*value, slope| {
++        const before = value.*;
++        var sides: [2]f64 = undefined;
++        for (&sides, [_]f64{ before + h, before - h }) |*side, moved| {
++            value.* = moved;
++            var again: Graph = .{ .arena = arena.allocator() };
++            side.* = again.at(try vision(&again, grids[0], grids[1], grids[2])).values[0];
++        }
++        value.* = before;
++        try std.testing.expectApproxEqAbs((sides[0] - sides[1]) / (2 * h), slope, 1e-7);
++    };
++}
++
+ /// Something of everything: two layers with both bends, and a loss made of two parts.
+ fn mixture(graph: *Graph, x: Grid, w: Grid, b: Grid, v: Grid) !Id {
+     const inputs = try graph.leaf(x);
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,16 @@
+-//! ai: artificial intelligence from the ground up. Step 23: a plain network that reads digits.
+-//! `zig build run` prints numbers. `zig build run -- train`, `guess` and `looks` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 24: small filters that slide over a picture.
++//! `zig build run` prints numbers. `zig build run -- slide`, `pool` and `shift` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const digits = @import("digits.zig");
++const filters = @import("filters.zig");
++const graphs = @import("graph.zig");
+ const training = @import("training.zig");
++const Filters = filters.Filters;
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
+ const Network = @import("network.zig").Network;
+ const Optimizer = @import("optimizer.zig").Optimizer;
+-const Pictures = digits.Pictures;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -15,9 +19,9 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, train, guess, looks };
++    const Mode = enum { all, slide, pool, shift };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("train, guess or looks\n");
++        return out.writeAll("slide, pool or shift\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+@@ -25,9 +29,9 @@ pub fn main(init: std.process.Init) !void {
+     const random = prng.random();
+     const done = switch (mode) {
+         .all => all(init.io, out),
+-        .train => train(init.io, random, out),
+-        .guess => guess(init.io, random, out),
+-        .looks => looks(init.io, random, out),
++        .slide => slide(init.io, random, out),
++        .pool => pool(init.io, random, out),
++        .shift => shift(init.io, random, out),
+     };
+     done catch |err| switch (err) {
+         error.FileNotFound => try out.writeAll(digits.help),
+@@ -35,144 +39,170 @@ pub fn main(init: std.process.Init) !void {
+     };
+ }
+ 
++/// Five rounds, and then the network goes into a file.
++fn study(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, net: anytype, name: []const u8, random: std.Random) !void {
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const learn = try digits.load(io, arena, .learn);
++    const others = try digits.load(io, arena, .judge);
++    const order = try training.inOrder(arena, learn.answers.len);
++    var weights: usize = 0;
++    for (net.params) |param| weights += param.values.len;
++    try out.print("{d} weights\n round     loss   what it learned   others\n", .{weights});
++    var optimizer: Optimizer = try .init(arena, .adam, 0.002, net.params);
++    for (1..6) |number| {
++        const loss = try training.round(&scratch, net, &optimizer, learn, order, 64, random);
++        const known = try training.judge(&scratch, net, learn, 10_000);
++        const fresh = try training.judge(&scratch, net, others, 10_000);
++        try out.print("{d:>6} {d:>8.4} {d:>16.2}% {d:>7.2}%\n", .{ number, loss, 100 * known, 100 * fresh });
++        try out.flush();
++    }
++    try training.save(io, arena, name, net.params);
++    try out.print("kept in {s}\n\n", .{name});
++}
++
+ fn all(io: std.Io, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    var prng: std.Random.DefaultPrng = .init(23);
++    var prng: std.Random.DefaultPrng = .init(24);
+     const random = prng.random();
+-    const learn = try digits.load(io, arena.allocator(), .learn);
+     const others = try digits.load(io, arena.allocator(), .judge);
+-    const order = try training.inOrder(arena.allocator(), learn.answers.len);
++    const eight: Filters = try .init(arena.allocator(), random, 8);
++    const plain: Network = try .init(arena.allocator(), random, &.{ 784, 128, 10 });
++    try study(io, arena.allocator(), out, eight, "filters.net", random);
++    try study(io, arena.allocator(), out, plain, "plain-101770.net", random);
+ 
+-    // Without a hidden layer, with a small one, and with a larger one.
+-    for ([_][]const usize{ &.{ 784, 10 }, &.{ 784, 32, 10 }, &.{ 784, 128, 10 } }) |sizes| {
+-        const net: Network = try .init(arena.allocator(), random, sizes);
+-        var weights: usize = 0;
+-        for (net.params) |param| weights += param.values.len;
+-        try out.print("{any}: {d} weights\n round     loss   what it learned   others\n", .{ sizes, weights });
+-        var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.002, net.params);
+-        for (1..6) |number| {
+-            const loss = try training.round(&scratch, net, &optimizer, learn, order, 64, random);
+-            const known = try training.judge(&scratch, net, learn, 10_000);
+-            const fresh = try training.judge(&scratch, net, others, 10_000);
+-            try out.print("{d:>6} {d:>8.4} {d:>16.2}% {d:>7.2}%\n", .{ number, loss, 100 * known, 100 * fresh });
+-            try out.flush();
++    try out.writeAll("all digits moved to the right\npixels   filters     plain\n");
++    for ([_]isize{ 0, 1, 2, 3, 4 }) |far| {
++        var right: [2]f64 = @splat(0);
++        for (0..5000) |i| {
++            const picture = filters.moved(others.one(i), far, 0);
++            const a = try training.chances(&scratch, eight, &picture);
++            const b = try training.chances(&scratch, plain, &picture);
++            if (std.mem.findMax(f64, &a) == others.answers[i]) right[0] += 1;
++            if (std.mem.findMax(f64, &b) == others.answers[i]) right[1] += 1;
+         }
+-        const name = try std.fmt.allocPrint(arena.allocator(), "plain-{d}.net", .{weights});
+-        try training.save(io, arena.allocator(), name, net.params);
+-        try out.print("kept in {s}\n\n", .{name});
++        try out.print("{d:>6} {d:>8.1}% {d:>8.1}%\n", .{ @abs(far), right[0] / 50, right[1] / 50 });
+     }
+ }
+ 
+-/// Digits side by side, and below each one what the network says.
+-fn say(scratch: *std.heap.ArenaAllocator, out: *std.Io.Writer, net: Network, pictures: Pictures, which: []const usize) !void {
+-    var some: [4][]const u8 = undefined;
+-    for (which, some[0..which.len]) |i, *one| one.* = pictures.one(i);
+-    try digits.draw(out, 28, some[0..which.len]);
+-    for (which) |i| {
+-        const chances = try training.chances(scratch, net, pictures.one(i));
+-        const best = std.mem.findMax(f64, &chances);
+-        try out.print("{s} {d}, sure by {d:>3.0}%            ", .{ if (best == pictures.answers[i]) "    yes:" else "NO, not:", best, 100 * chances[best] });
++/// Filters made by hand, as in Edges.
++const kinds = [_]struct { name: []const u8, weights: [10]f64 }{
++    .{ .name = "left edges", .weights = .{ -1, 0, 1, -1, 0, 1, -1, 0, 1, 0 } },
++    .{ .name = "right edges", .weights = .{ 1, 0, -1, 1, 0, -1, 1, 0, -1, 0 } },
++    .{ .name = "upper edges", .weights = .{ -1, -1, -1, 0, 0, 0, 1, 1, 1, 0 } },
++    .{ .name = "lower edges", .weights = .{ 1, 1, 1, 0, 0, 0, -1, -1, -1, 0 } },
++    .{ .name = "slanted lines", .weights = .{ -1, -1, 2, -1, 2, -1, 2, -1, -1, 0 } },
++};
++
++/// What a filter finds in a picture: 26 x 26 numbers, and pooled 13 x 13. As bytes, in the upper left of 28 x 28.
++fn find(arena: std.mem.Allocator, picture: []const u8, weights: [10]f64) ![2][784]u8 {
++    var graph: Graph = .{ .arena = arena };
++    const inputs: Grid = try .fixed(arena, 1, 784);
++    for (inputs.values, picture) |*x, pixel| x.* = @floatFromInt(pixel);
++    const filter: Grid = try .init(arena, 1, 10);
++    @memcpy(filter.values, &weights);
++    const large = try graph.relu(try graph.slide(try graph.leaf(inputs), try graph.leaf(filter), Filters.picture, 0));
++    const small = try graph.pool(large, .{ .high = 26, .wide = 26 });
++    var out: [2][784]u8 = @splat(@splat(0));
++    for (&out, [_]graphs.Id{ large, small }, [_]usize{ 26, 13 }) |*bytes, id, side| {
++        for (graph.at(id).values, 0..) |v, i| bytes[28 * (i / side) + i % side] = @intFromFloat(@min(255, v / 3));
+     }
+-    try out.writeAll("\x1b[K\n");
++    return out;
+ }
+ 
+-/// A network learns, and after every few batches it says what it sees in the same three pictures.
+-fn train(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A filter moves over a digit, and what it finds appears on the right.
++fn slide(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    const others = try digits.load(io, arena.allocator(), .judge);
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    const learn = try digits.load(io, arena.allocator(), .learn);
+-    const others = try digits.load(io, arena.allocator(), .judge);
+-    const order = try training.inOrder(arena.allocator(), learn.answers.len);
+     while (true) {
+-        const net: Network = try .init(arena.allocator(), random, &.{ 784, 32, 10 });
+-        var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.002, net.params);
+-        random.shuffle(usize, order);
+-        const which = [_]usize{ random.uintLessThan(usize, 10_000), random.uintLessThan(usize, 10_000), random.uintLessThan(usize, 10_000) };
+-        for (0..150) |turn| {
+-            const right = try training.judge(&scratch, net, others, 500);
+-            try out.print("\x1b[Hafter {d} pictures: {d:.1}% of 500 others are right\x1b[K\n", .{ 320 * turn, 100 * right });
+-            const wide: usize = @intFromFloat(80 * right);
+-            for (0..80) |c| try out.writeByte(if (c < wide) '=' else if (c == 66) '|' else ' '); // the averages of the last step got to 82%
+-            try out.writeAll("\x1b[K\n");
+-            try say(&scratch, out, net, others, &which);
+-            try pause(io, out, 60);
+-            _ = try training.round(&scratch, net, &optimizer, learn, order[320 * turn ..][0..320], 32, random);
++        const picture = others.one(random.uintLessThan(usize, others.answers.len));
++        for (kinds) |kind| {
++            defer _ = scratch.reset(.retain_capacity);
++            const found = (try find(scratch.allocator(), picture, kind.weights))[0];
++            var place: usize = 0;
++            while (place <= 26 * 26) : (place += 13) {
++                var left: [784]u8 = undefined;
++                @memcpy(&left, picture);
++                var right: [784]u8 = @splat(0);
++                for (0..place) |i| right[28 * (i / 26) + i % 26] = found[28 * (i / 26) + i % 26];
++                if (place < 26 * 26) for (0..9) |spot| {
++                    left[28 * (place / 26 + spot / 3) + place % 26 + spot % 3] = 255; // the filter itself
++                };
++                try out.print("\x1b[Ha filter for {s}\x1b[K\n", .{kind.name});
++                try digits.draw(out, 28, &.{ &left, &right });
++                try pause(io, out, 50);
++            }
++            try pause(io, out, 1200);
+         }
+-        try pause(io, out, 2000);
+     }
+ }
+ 
+-/// The trained network and one picture after another, with its probability for each digit.
+-fn guess(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A digit moves to and fro. In the middle what a filter finds, on the right the same pooled, which changes less.
++fn pool(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    const others = try digits.load(io, arena.allocator(), .judge);
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    const others = try digits.load(io, arena.allocator(), .judge);
+-    const net: Network = try .init(arena.allocator(), random, &.{ 784, 128, 10 });
+-    training.load(io, arena.allocator(), "plain-101770.net", net.params) catch |err| switch (err) {
+-        error.FileNotFound => return out.writeAll("Train it first: zig build run -Doptimize=ReleaseFast\n"),
+-        else => return err,
+-    };
+-    var seen: usize = 0;
+-    while (true) {
+-        const i = random.uintLessThan(usize, others.answers.len);
+-        const chances = try training.chances(&scratch, net, others.one(i));
+-        const wrong = std.mem.findMax(f64, &chances) != others.answers[i];
+-        seen += 1;
+-        if (!wrong and seen % 5 != 0) continue; // all mistakes, but only some of the others
+-        try out.print("\x1b[H{s} It's a {d}.\x1b[K\n", .{ if (wrong) "WRONG!" else "Right.", others.answers[i] });
+-        try digits.draw(out, 28, &.{others.one(i)});
+-        for (chances, 0..) |chance, digit| {
+-            const bar: [50]u8 = @splat('=');
+-            try out.print("{d} {s} {d:.1}%\x1b[K\n", .{ digit, bar[0..@intFromFloat(50 * chance)], 100 * chance });
++    while (true) for (kinds) |kind| {
++        const picture = others.one(random.uintLessThan(usize, others.answers.len));
++        for ([_]isize{ 0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1 }) |far| {
++            defer _ = scratch.reset(.retain_capacity);
++            const here = filters.moved(picture, far, 0);
++            const found = try find(scratch.allocator(), &here, kind.weights);
++            try out.print("\x1b[H{s}, moved by {d:>2}: 26 x 26 numbers, and pooled 13 x 13\x1b[K\n", .{ kind.name, far });
++            try digits.draw(out, 28, &.{ &here, &found[0], &found[1] });
++            try pause(io, out, 350);
+         }
+-        try pause(io, out, if (wrong) 3000 else 1000);
+-    }
++    };
+ }
+ 
+-/// A network without a hidden layer has one weight for each pixel and digit. So its weights are pictures too: here's what
+-/// speaks for a digit, while the network learns.
+-fn looks(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A digit wanders around, and both trained networks say what they see.
++fn shift(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    const others = try digits.load(io, arena.allocator(), .judge);
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    const learn = try digits.load(io, arena.allocator(), .learn);
+-    const order = try training.inOrder(arena.allocator(), learn.answers.len);
+-    while (true) for ([_][3]usize{ .{ 0, 1, 2 }, .{ 3, 5, 7 }, .{ 4, 8, 9 } }) |three| {
+-        const net: Network = try .init(arena.allocator(), random, &.{ 784, 10 });
+-        for (net.params[0].values) |*w| w.* = 0; // so that you only see what it learned
+-        var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.002, net.params);
+-        random.shuffle(usize, order);
+-        for (0..60) |turn| {
+-            var pictures: [3][784]u8 = undefined;
+-            for (&pictures, three) |*picture, digit| {
+-                for (picture, 0..) |*pixel, place| {
+-                    pixel.* = @intFromFloat(std.math.clamp(600 * net.params[0].values[10 * place + digit], 0, 255));
+-                }
++    const eight: Filters = try .init(arena.allocator(), random, 8);
++    const plain: Network = try .init(arena.allocator(), random, &.{ 784, 128, 10 });
++    for ([_][]const Grid{ eight.params, plain.params }, [_][]const u8{ "filters.net", "plain-101770.net" }) |params, name| {
++        training.load(io, arena.allocator(), name, params) catch |err| switch (err) {
++            error.FileNotFound => return out.writeAll("Train them first: zig build run -Doptimize=ReleaseFast\n"),
++            else => return err,
++        };
++    }
++    while (true) {
++        const i = random.uintLessThan(usize, others.answers.len);
++        for (0..40) |turn| {
++            const angle = std.math.tau * @as(f64, @floatFromInt(turn)) / 40;
++            const right: isize = @intFromFloat(@round(4 * @sin(angle)));
++            const down: isize = @intFromFloat(@round(3 * @sin(2 * angle)));
++            const picture = filters.moved(others.one(i), right, down);
++            try out.print("\x1b[Ha {d}, moved by {d:>2} and {d:>2}\x1b[K\n", .{ others.answers[i], right, down });
++            try digits.draw(out, 28, &.{&picture});
++            for ([_][10]f64{ try training.chances(&scratch, eight, &picture), try training.chances(&scratch, plain, &picture) }, [_][]const u8{ "filters", "plain  " }) |chances, name| {
++                const best = std.mem.findMax(f64, &chances);
++                try out.print("{s} {s} {d}, sure by {d:.0}%\x1b[K\n", .{ name, if (best == others.answers[i]) "yes," else "NO, ", best, 100 * chances[best] });
+             }
+-            try out.print("\x1b[Hafter {d} pictures, this speaks for {d}, {d} and {d}:\x1b[K\n", .{ 640 * turn, three[0], three[1], three[2] });
+-            try digits.draw(out, 28, &.{ &pictures[0], &pictures[1], &pictures[2] });
+-            try pause(io, out, 60);
+-            _ = try training.round(&scratch, net, &optimizer, learn, order[640 * turn ..][0..640], 32, random);
++            try pause(io, out, 150);
+         }
+-        try pause(io, out, 2000);
+-    };
++    }
+ }
+ 
+ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+     try out.flush();
+@@ -188,6 +218,7 @@ test {
+     _ = @import("derivative.zig");
+     _ = @import("digits.zig");
+     _ = @import("eigen.zig");
++    _ = @import("filters.zig");
+     _ = @import("functions.zig");
+     _ = @import("gradient.zig");
+     _ = @import("graph.zig");
