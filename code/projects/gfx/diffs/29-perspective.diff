@@ -1,0 +1,307 @@
+diff --git src/camera.zig src/camera.zig
+new file mode 100644
+--- /dev/null
++++ src/camera.zig
+@@ -0,0 +1,72 @@
++//! From a place in space to a pixel.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const Arrow3 = @import("ball.zig").Arrow3;
++const Pixel = @import("picture.zig").Pixel;
++
++/// It looks straight ahead. A place is how far to the right, how far up, and how far **ahead**, in metres.
++pub const Camera = struct {
++    at: Arrow3,
++    /// The pixel in the middle of the picture.
++    middle: Pixel,
++    /// How many pixels one metre gets at a distance of one metre.
++    zoom: f32,
++
++    /// Nothing nearer than this is seen, and nothing behind you.
++    pub const near = 1;
++
++    /// For a picture of this size. `view` is the angle it sees from top to bottom, in degrees.
++    pub fn of(width: u31, height: u31, at: Arrow3, view: f32) Camera {
++        return .{
++            .at = at,
++            .middle = .{ .x = width / 2, .y = height / 2 },
++            .zoom = @as(f32, @floatFromInt(height)) / 2 / @tan(angle.radians(view / 2)),
++        };
++    }
++
++    /// The pixel where you see a place.
++    pub fn see(camera: Camera, place: Arrow3) ?Pixel {
++        const way = place - camera.at;
++        if (way[2] < near) return null;
++        const size = camera.zoom / way[2]; // pixels for each metre, that far away
++        return .{
++            .x = camera.middle.x + @as(i32, @intFromFloat(@round(way[0] * size))),
++            .y = camera.middle.y - @as(i32, @intFromFloat(@round(way[1] * size))), // rows count down
++        };
++    }
++};
++
++// 100 pixels high and a view of 90 degrees: one metre at one metre is 50 pixels.
++const eye: Camera = .of(200, 100, .{ 0, 2, 0 }, 90);
++
++test "twice as far is half as tall" {
++    for ([_]f32{ 5, 10, 20 }, [_]i32{ 40, 20, 10 }) |ahead, tall| {
++        const foot = eye.see(.{ 3, 0, ahead }).?;
++        const top = eye.see(.{ 3, 4, ahead }).?;
++        try std.testing.expectEqual(tall, foot.y - top.y);
++    }
++}
++
++test "what's as high as your eye is always on the middle row" {
++    for (1..100) |i| {
++        const there = eye.see(.{ 7, 2, @floatFromInt(i) }).?;
++        try std.testing.expectEqual(50, there.y);
++    }
++}
++
++test "the two edges of a road meet far away" {
++    const left = eye.see(.{ -3, 0, 5000 }).?;
++    const right = eye.see(.{ 3, 0, 5000 }).?;
++    try std.testing.expectEqual(left, right);
++    try std.testing.expectEqual(eye.middle, left);
++}
++
++test "behind you there's nothing to see" {
++    try std.testing.expectEqual(null, eye.see(.{ 1, 3, -5 }));
++    try std.testing.expectEqual(null, eye.see(.{ 1, 3, 0 }));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,19 +1,14 @@
+-//! gfx: the mathematics of drawing and motion. Step 28: filled triangles, with colours that run into each other.
+-//! `zig build run` draws one, `zig build run -- save wheel.ppm` saves a wheel of colours, and `zig build run -- move`
+-//! turns a small one until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 29: far things look small.
++//! `zig build run` prints how tall a pole looks and draws a road, `zig build run -- save road.ppm` saves a large picture
++//! of it, and `zig build run -- move` drives along it until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const angle = @import("angle.zig");
+-const circle = @import("circle.zig");
++const Camera = @import("camera.zig").Camera;
+ const Color = @import("color.zig").Color;
+-const fill = @import("fill.zig");
+-const geometry = @import("geometry.zig");
+-const picture_ = @import("picture.zig");
+-const Picture = picture_.Picture;
+-const Pixel = picture_.Pixel;
+-const Tone = @import("hue.zig").Tone;
++const Picture = @import("picture.zig").Picture;
++const road3d = @import("road3d.zig");
+ 
+-const paper: Color = .{ .r = 23, .g = 33, .b = 55 };
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -26,47 +21,27 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out);
+ 
+-    const picture: Picture = try .init(init.gpa, 25, 14, paper);
++    const camera: Camera = .of(960, 540, .{ 0, 1.6, 0 }, 55);
++    try out.writeAll("a pole of 5 m\naway  foot in row  tall\n");
++    for ([_]f32{ 5, 10, 20, 40, 80 }) |ahead| {
++        const top = camera.see(.{ 4, 5, ahead }).?;
++        const foot = camera.see(.{ 4, 0, ahead }).?;
++        try out.print("{d:>2} m  {d:>11}  {d:>4}\n", .{ ahead, @abs(foot.y), @abs(foot.y - top.y) });
++    }
++    try out.writeAll("\n");
++
++    const picture: Picture = try .init(init.gpa, 40, 22, black);
+     defer picture.deinit(init.gpa);
+-    fill.triangle(
+-        picture,
+-        .{ .at = .{ .x = 12, .y = 0 }, .color = .{ .r = 255, .g = 0, .b = 0 } },
+-        .{ .at = .{ .x = 24, .y = 13 }, .color = .{ .r = 0, .g = 255, .b = 0 } },
+-        .{ .at = .{ .x = 0, .y = 13 }, .color = .{ .r = 0, .g = 0, .b = 255 } },
+-    );
++    road3d.draw(picture, 0);
+     try picture.show(out);
+-
+-    try out.writeAll("\ncolumn  colour in row 9\n");
+-    for ([_]i32{ 4, 8, 12, 16, 20 }) |x| try out.print("{d:>6}  {f}\n", .{ @abs(x), picture.at(.{ .x = x, .y = 9 }).?.* });
+ }
+ 
+-/// A wheel of triangles that meet in the middle. The middle is a light grey, and each point on the rim has its own hue.
+-fn wheel(picture: Picture, radius: f32, count: usize, turned: f32) void {
+-    const middle: fill.Corner = .{
+-        .at = .{ .x = picture.width / 2, .y = picture.height / 2 },
+-        .color = (Tone{ .lightness = 0.95, .strength = 0, .hue = 0 }).toColor(),
+-    };
+-    for (0..count) |i| fill.triangle(picture, middle, rim(middle.at, radius, i, count, turned), rim(middle.at, radius, i + 1, count, turned));
+-}
+-
+-fn rim(middle: Pixel, radius: f32, i: usize, count: usize, turned: f32) fill.Corner {
+-    const hue = 360 * @as(f32, @floatFromInt(i % count)) / @as(f32, @floatFromInt(count));
+-    const from: geometry.Point = .{ .x = @floatFromInt(middle.x), .y = @floatFromInt(middle.y) };
+-    const p = circle.pointAt(from, radius, angle.radians(hue + turned));
+-    return .{
+-        .at = .{ .x = @intFromFloat(@round(p.x)), .y = @intFromFloat(@round(p.y)) },
+-        .color = (Tone{ .lightness = 0.7, .strength = 0.2, .hue = hue }).toColor(),
+-    };
+-}
+-
+ fn save(init: std.process.Init, path: []const u8) !void {
+-    const picture: Picture = try .init(init.gpa, 800, 800, paper);
++    const picture: Picture = try .init(init.gpa, 960, 540, black);
+     defer picture.deinit(init.gpa);
+-    wheel(picture, 380, 24, 0);
++    road3d.draw(picture, 70);
+     const file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
+     defer file.close(init.io);
+     var buffer: [4096]u8 = undefined;
+@@ -77,38 +52,37 @@ fn save(init: std.process.Init, path: []const u8) !void {
+ 
+-/// A wheel of six triangles that turns, until you press Ctrl+C.
++/// Drives along the road at 20 metres a second, until you press Ctrl+C.
+ fn move(init: std.process.Init, out: *std.Io.Writer) !void {
+-    const size = 25;
+-    const picture: Picture = try .init(init.gpa, size, size, paper);
++    const picture: Picture = try .init(init.gpa, 40, 22, black);
+     defer picture.deinit(init.gpa);
+-    var turned: f32 = 0;
++    var driven: f32 = 0;
+     while (true) {
+-        @memset(picture.colors, paper);
+-        wheel(picture, 12, 6, turned);
++        road3d.draw(picture, driven);
+         try picture.show(out);
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(50), .awake);
+-        try out.print("\x1b[{d}A", .{size});
+-        turned = @mod(turned + 2, 360);
++        try init.io.sleep(.fromMilliseconds(40), .awake);
++        try out.print("\x1b[{d}A", .{picture.height});
++        driven += 0.8;
+     }
+ }
+ 
+ test {
+-    _ = angle;
++    _ = @import("angle.zig");
+     _ = @import("ball.zig");
+     _ = @import("blend.zig");
+     _ = @import("bounce.zig");
++    _ = @import("camera.zig");
+     _ = @import("canvas.zig");
+     _ = @import("chase.zig");
+-    _ = circle;
++    _ = @import("circle.zig");
+     _ = @import("color.zig");
+     _ = @import("cube.zig");
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
+-    _ = geometry;
+-    _ = fill;
++    _ = @import("geometry.zig");
++    _ = @import("fill.zig");
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+     _ = @import("light.zig");
+@@ -117,10 +91,11 @@ test {
+     _ = @import("motion.zig");
+     _ = @import("orbit.zig");
+     _ = @import("part.zig");
+-    _ = picture_;
++    _ = @import("picture.zig");
+     _ = @import("place.zig");
+     _ = @import("quaternion.zig");
+     _ = @import("road.zig");
++    _ = road3d;
+     _ = @import("spring.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+diff --git src/road3d.zig src/road3d.zig
+new file mode 100644
+--- /dev/null
++++ src/road3d.zig
+@@ -0,0 +1,86 @@
++//! A road to the horizon, with poles beside it and fog at the end.
++
++const std = @import("std");
++const Arrow3 = @import("ball.zig").Arrow3;
++const blend = @import("blend.zig");
++const Camera = @import("camera.zig").Camera;
++const Color = @import("color.zig").Color;
++const fill = @import("fill.zig");
++const light = @import("light.zig");
++const Picture = @import("picture.zig").Picture;
++
++const sky: Color = .{ .r = 80, .g = 140, .b = 220 };
++const mist: Color = .{ .r = 205, .g = 215, .b = 230 };
++const grass = [_]Color{ .{ .r = 60, .g = 120, .b = 50 }, .{ .r = 75, .g = 140, .b = 60 } };
++const stone = [_]Color{ .{ .r = 70, .g = 70, .b = 78 }, .{ .r = 82, .g = 82, .b = 90 } };
++const paint: Color = .{ .r = 240, .g = 240, .b = 230 };
++const wood: Color = .{ .r = 110, .g = 70, .b = 40 };
++
++const strip = 4; // metres
++const far = 200;
++
++/// What a driver sees after `driven` metres.
++pub fn draw(picture: Picture, driven: f32) void {
++    const camera: Camera = .of(picture.width, picture.height, .{ 1.5, 1.6, 0 }, 55);
++    for (picture.colors, 0..) |*color, i| {
++        const row: f32 = @floatFromInt(i / picture.width);
++        color.* = light.mix(sky, mist, @min(1, row / @as(f32, @floatFromInt(camera.middle.y))));
++    }
++
++    // From far to near, so that near things cover what's behind them.
++    var ahead: f32 = far - @mod(driven, strip);
++    while (ahead > -strip) : (ahead -= strip) {
++        const number: usize = @intFromFloat(@round((driven + ahead) / strip));
++        const from = @max(ahead, Camera.near);
++        const to = ahead + strip;
++        if (to <= from) continue;
++        flat(picture, camera, driven, .{ -250, 250 }, .{ from, to }, grass[number % 2]);
++        flat(picture, camera, driven, .{ -4, 4 }, .{ from, to }, stone[number % 2]);
++        if (number % 2 == 0) flat(picture, camera, driven, .{ -0.12, 0.12 }, .{ from, to }, paint);
++        if (number % 4 == 0) for ([_]f32{ -5.5, 5.2 }) |x| {
++            const left = x + bend(driven, from);
++            side(picture, camera, .{ .{ left, 0, from }, .{ left, 5, from }, .{ left + 0.3, 5, from }, .{ left + 0.3, 0, from } }, wood);
++        };
++    }
++}
++
++/// How far the road has gone to the side, that far ahead. It bends to the left and to the right as you drive.
++fn bend(driven: f32, ahead: f32) f32 {
++    return @sin(driven * 0.015) * ahead * ahead * 0.002;
++}
++
++/// A piece of ground: from one side to the other, and from near to far.
++fn flat(picture: Picture, camera: Camera, driven: f32, x: [2]f32, z: [2]f32, color: Color) void {
++    const near_bend = bend(driven, z[0]);
++    const far_bend = bend(driven, z[1]);
++    side(picture, camera, .{
++        .{ x[0] + near_bend, 0, z[0] }, .{ x[0] + far_bend, 0, z[1] },
++        .{ x[1] + far_bend, 0, z[1] },  .{ x[1] + near_bend, 0, z[0] },
++    }, color);
++}
++
++/// Four corners, as two triangles. The fog hides more of it the further away it is.
++fn side(picture: Picture, camera: Camera, places: [4]Arrow3, color: Color) void {
++    const seen = blend.over(mist, blend.fog(places[0][2], 45), color);
++    var corners: [4]fill.Corner = undefined;
++    for (&corners, places) |*corner, place| corner.* = .{ .at = camera.see(place) orelse return, .color = seen };
++    fill.triangle(picture, corners[0], corners[1], corners[2]);
++    fill.triangle(picture, corners[0], corners[2], corners[3]);
++}
++
++test "sky at the top, road at the bottom, wherever you are" {
++    const picture: Picture = try .init(std.testing.allocator, 80, 50, paint);
++    defer picture.deinit(std.testing.allocator);
++    for (0..50) |i| {
++        draw(picture, @as(f32, @floatFromInt(i)) * 3.7);
++        const up = picture.at(.{ .x = 40, .y = 0 }).?.*;
++        const down = picture.at(.{ .x = 45, .y = 49 }).?.*;
++        try std.testing.expect(up.b > 200);
++        // Grey: the three lights are nearly equal.
++        try std.testing.expect(@max(down.r, down.g, down.b) - @min(down.r, down.g, down.b) < 15);
++    }
++}

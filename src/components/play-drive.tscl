@@ -1,0 +1,94 @@
+{{-- A straight road with poles, seen by a driver (the Perspective page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let eye = state(1.5)
+  let view = state(55)
+  let driven = state(3)
+  let running = state(false)
+  const NEAR = 1
+  /** From a place to the picture, which is 12 wide and 7 high. */
+  const zoom = () => 3.5 / Math.tan((view * Math.PI) / 360)
+  const see = (x: number, y: number, z: number) =>
+    `${(6 + (x * zoom()) / z).toFixed(3)} ${(3.5 - ((y - eye) * zoom()) / z).toFixed(3)}`
+  const ground = (left: number, right: number, from: number, to: number) =>
+    `M${see(left, 0, from)}L${see(left, 0, to)}L${see(right, 0, to)}L${see(right, 0, from)}Z`
+  /** How far away the poles are, from far to near. There's one every 16 metres. */
+  const poles = () => Array.from({ length: 12 }, (_, i) => (12 - i) * 16 - (driven % 16)).filter((z) => z > NEAR)
+  const dashes = () =>
+    Array.from({ length: 25 }, (_, i) => i * 8 - (driven % 8))
+      .filter((z) => z + 4 > NEAR)
+      .map((z) => ground(-0.12, 0.12, Math.max(NEAR, z), z + 4))
+      .join('')
+  const pole = (z: number) =>
+    [-5.2, 5].map((x) => `M${see(x, 0, z)}L${see(x, 5, z)}L${see(x + 0.3, 5, z)}L${see(x + 0.3, 0, z)}Z`).join('')
+  const nearest = () => poles().at(-1) ?? 16
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    driven = (driven + 0.4) % 16
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      driven = (driven + 4) % 16
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -0.6 13.2 8.2"
+    role="img"
+    aria-label="A road that runs straight to the horizon, with poles on both sides that get smaller the further away they are"
+  >
+    <defs>
+      <clipPath id="drive-window"><rect width="12" height="7" /></clipPath>
+    </defs>
+    <path class="grid" [d]="grid(-0.6, -0.6, 13.2, 8.2)" />
+    <g clip-path="url(#drive-window)">
+      <rect width="12" height="3.5" fill="#b9cdec" />
+      <rect y="3.5" width="12" height="3.5" fill="#6f9f63" />
+      <path fill="#5a5a64" [d]="ground(-4, 4, NEAR, 400)" />
+      <path fill="#f0f0e6" [d]="dashes()" />
+      @for (z of poles(); track $index) {
+        <path fill="#6e4628" [d]="pole(z)" />
+      }
+    </g>
+    <path class="grid" style="stroke: #fff; opacity: 0.25" [d]="grid(0, 0, 12, 7)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Eye height
+      <input type="range" min="0.5" max="8" step="0.5" [value]="eye" (input)="eye = Number($event.target.value)" />
+      <output>{{ eye }}</output></label
+    >
+    <label
+      >View
+      <input type="range" min="20" max="110" step="5" [value]="view" (input)="view = Number($event.target.value)" />
+      <output>{{ view }}°</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    nearest pole: {{ nearest().toFixed(1) }} m away, {{ ((5 * zoom()) / nearest()).toFixed(2) }} squares tall
+  </p>
+  <figcaption>
+    Press Run to drive. All the poles are 5 metres high. Move the eye up to 5 metres: where are the tops of the poles
+    now? And what does a narrow view do?
+  </figcaption>
+</figure>
