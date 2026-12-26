@@ -1,0 +1,408 @@
+diff --git src/blobs.zig src/blobs.zig
+new file mode 100644
+--- /dev/null
++++ src/blobs.zig
+@@ -0,0 +1,206 @@
++//! Shapes in a picture of yes and no: grow them, shrink them, and count them.
++
++const std = @import("std");
++const edges = @import("edges.zig");
++const Picture = @import("picture.zig").Picture;
++
++/// Yes or no for each pixel.
++pub const Mask = struct {
++    width: usize,
++    on: []bool,
++
++    fn height(mask: Mask) usize {
++        return mask.on.len / mask.width;
++    }
++
++    /// Yes, where at least one of the nine pixels around it is on.
++    pub fn grown(mask: Mask, gpa: std.mem.Allocator) !Mask {
++        return mask.around(gpa, true);
++    }
++
++    /// Yes, where all nine are on. It's growing, seen from the side of the no.
++    pub fn shrunk(mask: Mask, gpa: std.mem.Allocator) !Mask {
++        return mask.around(gpa, false);
++    }
++
++    /// `wanted` if one of the nine is `wanted`, and otherwise the opposite. Past the edge, it's always off.
++    fn around(mask: Mask, gpa: std.mem.Allocator, wanted: bool) !Mask {
++        const on = try gpa.alloc(bool, mask.on.len);
++        for (on, 0..) |*new, i| {
++            const x = i % mask.width;
++            const y = i / mask.width;
++            const at_edge = x == 0 or y == 0 or x + 1 == mask.width or y + 1 == mask.height();
++            new.* = !wanted;
++            if (at_edge and !wanted) new.* = false;
++            for (y -| 1..@min(y + 2, mask.height())) |q| for (x -| 1..@min(x + 2, mask.width)) |p| {
++                if (mask.on[q * mask.width + p] == wanted) new.* = wanted;
++            };
++        }
++        return .{ .width = mask.width, .on = on };
++    }
++
++    /// The opposite.
++    pub fn turnedAround(mask: Mask, gpa: std.mem.Allocator) !Mask {
++        const on = try gpa.alloc(bool, mask.on.len);
++        for (on, mask.on) |*new, old| new.* = !old;
++        return .{ .width = mask.width, .on = on };
++    }
++};
++
++/// Pixels that hang together.
++pub const Blob = struct {
++    size: usize = 0,
++    /// The average of all their places.
++    x: f32 = 0,
++    y: f32 = 0,
++    /// Whether it touches the edge of the picture.
++    at_edge: bool = false,
++};
++
++/// One blob after another, from the top down. In `names`, each pixel gets the number of its blob, counted from 1, and 0
++/// is none.
++pub fn find(gpa: std.mem.Allocator, mask: Mask, names: []u32) ![]Blob {
++    var blobs: std.ArrayList(Blob) = .empty;
++    errdefer blobs.deinit(gpa);
++    var waiting: std.ArrayList(usize) = .empty;
++    defer waiting.deinit(gpa);
++    @memset(names, 0);
++
++    for (mask.on, 0..) |on, start| {
++        if (!on or names[start] != 0) continue;
++        // Nobody has been here, so it's a new one. Pour paint into it, and count along.
++        var blob: Blob = .{};
++        const name: u32 = @intCast(blobs.items.len + 1);
++        names[start] = name;
++        try waiting.append(gpa, start);
++        while (waiting.pop()) |i| {
++            const x = i % mask.width;
++            const y = i / mask.width;
++            blob.size += 1;
++            blob.x += @floatFromInt(x);
++            blob.y += @floatFromInt(y);
++            if (x == 0 or y == 0 or x + 1 == mask.width or y + 1 == mask.height()) blob.at_edge = true;
++            for ([_]?usize{
++                if (x > 0) i - 1 else null,
++                if (x + 1 < mask.width) i + 1 else null,
++                if (y > 0) i - mask.width else null,
++                if (y + 1 < mask.height()) i + mask.width else null,
++            }) |near| {
++                const j = near orelse continue;
++                if (!mask.on[j] or names[j] != 0) continue;
++                names[j] = name;
++                try waiting.append(gpa, j);
++            }
++        }
++        blob.x /= @floatFromInt(blob.size);
++        blob.y /= @floatFromInt(blob.size);
++        try blobs.append(gpa, blob);
++    }
++    return blobs.toOwnedSlice(gpa);
++}
++
++/// The things in a photo: everything that has an outline all around it. What touches the edge of the photo is taken for
++/// the ground. Everything it returns is from `arena`.
++pub fn things(arena: std.mem.Allocator, photo: Picture) ![]Blob {
++    const outline: Mask = .{ .width = photo.width, .on = try edges.find(arena, photo, 2, 0.15, 0.4) };
++    // Growing closes the gaps in it.
++    const inside = try (try outline.grown(arena)).turnedAround(arena);
++    // Shrinking and growing again takes away what's tiny.
++    const clean = try (try inside.shrunk(arena)).grown(arena);
++
++    const names = try arena.alloc(u32, clean.on.len);
++    var some: std.ArrayList(Blob) = .empty;
++    for (try find(arena, clean, names)) |blob| {
++        if (!blob.at_edge) try some.append(arena, blob);
++    }
++    return some.items;
++}
++
++fn expectMask(expected: []const u8, mask: Mask) !void {
++    var text: [64]u8 = undefined;
++    for (mask.on, 0..) |on, i| text[i] = if (on) '#' else '.';
++    try std.testing.expectEqualStrings(expected, text[0..mask.on.len]);
++}
++
++fn testMask(text: []const u8, on: []bool) Mask {
++    for (text, on[0..text.len]) |c, *is| is.* = c == '#';
++    return .{ .width = 7, .on = on[0..text.len] };
++}
++
++test "growing closes a gap, and shrinking brings back the size" {
++    const gpa = std.testing.allocator;
++    var on: [64]bool = undefined;
++    const line = testMask("......." ++ "......." ++ ".##.##." ++ "......." ++ ".......", &on);
++    const grown = try line.grown(gpa);
++    defer gpa.free(grown.on);
++    try expectMask("......." ++ "#######" ++ "#######" ++ "#######" ++ ".......", grown);
++    const back = try grown.shrunk(gpa);
++    defer gpa.free(back.on);
++    try expectMask("......." ++ "......." ++ ".#####." ++ "......." ++ ".......", back);
++}
++
++test "shrinking and growing takes away a speck, and leaves the square" {
++    const gpa = std.testing.allocator;
++    var on: [64]bool = undefined;
++    const old = "......." ++ ".###..." ++ ".###.#." ++ ".###..." ++ ".......";
++    const less = try testMask(old, &on).shrunk(gpa);
++    defer gpa.free(less.on);
++    const again = try less.grown(gpa);
++    defer gpa.free(again.on);
++    try expectMask("......." ++ ".###..." ++ ".###..." ++ ".###..." ++ ".......", again);
++}
++
++test "blobs that only touch at a corner are two" {
++    const gpa = std.testing.allocator;
++    var on: [64]bool = undefined;
++    var names: [21]u32 = undefined;
++    const found = try find(gpa, testMask("......." ++ ".##..##" ++ "...#...", &on), &names);
++    defer gpa.free(found);
++    try std.testing.expectEqual(3, found.len);
++    try std.testing.expectEqual(Blob{ .size = 2, .x = 1.5, .y = 1 }, found[0]);
++    try std.testing.expect(found[1].at_edge);
++    try std.testing.expectEqual(3, names[2 * 7 + 3]);
++}
++
++test "the end of a row and the start of the next aren't neighbours" {
++    const gpa = std.testing.allocator;
++    var on: [64]bool = undefined;
++    var names: [14]u32 = undefined;
++    const found = try find(gpa, testMask("......#" ++ "#......", &on), &names);
++    defer gpa.free(found);
++    try std.testing.expectEqual(2, found.len);
++}
++
++test "ten coins, with little noise and with more, small and large" {
++    const coins = @import("coins.zig");
++    for ([_]u31{ 1, 2, 3 }) |times| for ([_]f32{ 0, 0.12, 0.25 }) |noise| {
++        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++        defer arena.deinit();
++        const some = try things(arena.allocator(), try coins.photo(arena.allocator(), times, noise));
++        try std.testing.expectEqual(coins.coins.len, some.len);
++        // Each one is where a coin is.
++        for (some) |thing| {
++            const each: f32 = @floatFromInt(times);
++            var close = false;
++            for (coins.coins) |coin| {
++                if (std.math.hypot(thing.x / each - coin.x, thing.y / each - coin.y) < 1.5) close = true;
++            }
++            try std.testing.expect(close);
++        }
++    };
++}
++
++test "an empty table has nothing on it" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const table: Picture = try .init(arena.allocator(), 40, 30, .{ .r = 70, .g = 88, .b = 82 });
++    try std.testing.expectEqual(0, (try things(arena.allocator(), table)).len);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,12 @@
+-//! gfx: the mathematics of drawing and motion. Step 43: few colours.
+-//! `zig build run` shows the photo in black and white only, and finds the six colours that suit it best. `zig build run --
+-//! colors photo.ppm 8` makes a photo of your own of eight colours. `zig build run -- move` goes from two colours to
+-//! twelve, over and over, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 44: shapes and counting, the last step of Image processing.
++//! `zig build run` counts the coins in the photo. `zig build run -- count photo.ppm` counts the things in a photo of your
++//! own, on a plain ground. `zig build run -- move` shows how it does that, step by step, until you press Ctrl+C.
+ 
+ const std = @import("std");
++const blobs = @import("blobs.zig");
+ const coins = @import("coins.zig");
+ const Color = @import("color.zig").Color;
+-const few = @import("few.zig");
++const edges = @import("edges.zig");
+ const half = @import("half.zig");
+ const photo_ = @import("photo.zig");
+ const picture_ = @import("picture.zig");
+@@ -24,31 +24,44 @@ pub fn main(init: std.process.Init) !void {
+     const arena = init.arena.allocator();
+ 
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, colors, move };
+-    const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("colors or move, and then a PPM file\n");
++    const Mode = enum { count, move };
++    const mode = if (args.len < 2) Mode.count else std.meta.stringToEnum(Mode, args[1]) orelse
++        return out.writeAll("count or move, and then a PPM file\n");
+     const photo = if (args.len > 2) load(init, args[2]) catch |e|
+         return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 1, 0.12);
+ 
++    // For counting, more than 320 pixels across only take longer.
++    const enough = if (photo.width > 320) try sized(arena, photo, 320) else photo;
+     switch (mode) {
+-        .all => try all(init, out, photo),
+-        .colors => {
+-            const count = std.fmt.parseInt(usize, if (args.len > 3) args[3] else "8", 10) catch 0;
+-            if (count == 0 or count > 256) return out.writeAll("the last one should be a number from 1 to 256\n");
+-            try finish(init, out, try withFew(arena, photo, count), "colors.ppm");
+-        },
+-        .move => try move(init, out, photo),
++        .count => try count(arena, out, enough),
++        .move => try move(init, out, enough),
+     }
+ }
+ 
+-fn withFew(arena: std.mem.Allocator, photo: Picture, count: usize) !Picture {
+-    const palette = try arena.alloc(Color, count);
+-    // For choosing the colours, a small copy will do.
+-    try few.choose(arena, try small(arena, photo), palette);
+-    return few.dither(arena, photo, palette);
++fn count(arena: std.mem.Allocator, out: *std.Io.Writer, photo: Picture) !void {
++    const things = try blobs.things(arena, photo);
++    const marked: Picture = .{ .width = photo.width, .height = photo.height, .colors = try arena.dupe(Color, photo.colors) };
++    const arm: i32 = @max(photo.width / 40, 1);
++    for (things) |thing| {
++        const x: i32 = @intFromFloat(@round(thing.x));
++        const y: i32 = @intFromFloat(@round(thing.y));
++        var k = -arm;
++        while (k <= arm) : (k += 1) {
++            marked.set(.{ .x = x + k, .y = y }, white);
++            marked.set(.{ .x = x, .y = y + k }, white);
++        }
++    }
++    try half.show(try small(arena, marked), out);
++    for (things, 1..) |thing, i| {
++        const color = photo.at(.{ .x = @intFromFloat(thing.x), .y = @intFromFloat(thing.y) }).?.*;
++        try out.print("{d:>2}  ", .{i});
++        try color.paint(out, "    ");
++        try out.print("  at {d:>3.0}, {d:>3.0}   {d:>4} pixels inside\n", .{ thing.x, thing.y, thing.size });
++    }
++    try out.print("{d} things\n", .{things.len});
+ }
+ 
+ /// As wide as this, and as high as it has to be, so that a circle stays a circle.
+@@ -67,75 +80,56 @@ fn load(init: std.process.Init, path: []const u8) !Picture {
+     return photo_.read(arena, bytes);
+ }
+ 
+-/// Shows it, and saves it.
+-fn finish(init: std.process.Init, out: *std.Io.Writer, picture: Picture, name: []const u8) !void {
+-    try half.show(try small(init.arena.allocator(), picture), out);
+-    const file = try std.Io.Dir.cwd().createFile(init.io, name, .{});
+-    defer file.close(init.io);
+-    var buffer: [4096]u8 = undefined;
+-    var writer = file.writer(init.io, &buffer);
+-    try picture.save(&writer.interface);
+-    try writer.interface.flush();
+-    try out.print("{s}: {d} x {d}\n", .{ name, picture.width, picture.height });
+-}
+-
+ /// At most 80 columns wide, for the terminal.
+ fn small(arena: std.mem.Allocator, picture: Picture) !Picture {
+     return if (picture.width <= 80) picture else sized(arena, picture, 80);
+ }
+ 
+-/// Two pictures of the same height, side by side.
+-fn beside(arena: std.mem.Allocator, a: Picture, b: Picture) !Picture {
+-    const both: Picture = try .init(arena, a.width + 2 + b.width, a.height, black);
+-    for (0..a.height) |y| {
+-        const row = both.colors[y * both.width ..][0..both.width];
+-        @memcpy(row[0..a.width], a.colors[y * a.width ..][0..a.width]);
+-        @memcpy(row[a.width + 2 ..], b.colors[y * b.width ..][0..b.width]);
+-    }
+-    return both;
+-}
+-
+-fn all(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
++/// The photo, its outlines, the outlines grown, and then one thing after another.
++fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+     const arena = init.arena.allocator();
+-    const piece = (try photo_.crop(arena, photo, .{ .x = 0, .y = 0 }, 39, 44)).?;
+-    const two = [_]Color{ black, white };
+-    const plain: Picture = try .init(arena, piece.width, piece.height, black);
+-    for (plain.colors, piece.colors) |*color, was| color.* = two[few.nearest(&two, photo_.gray(was))];
+-    photo_.makeGray(piece);
+-    try half.show(try beside(arena, plain, try few.dither(arena, piece, &two)), out);
+-    try out.writeAll("two colours: the nearest one, and with the rest passed on\n\n");
++    const outline: blobs.Mask = .{ .width = photo.width, .on = try edges.find(arena, photo, 2, 0.15, 0.4) };
++    const grown = try outline.grown(arena);
++    const clean = try (try (try grown.turnedAround(arena)).shrunk(arena)).grown(arena);
++    const names = try arena.alloc(u32, clean.on.len);
++    const found = try blobs.find(arena, clean, names);
+ 
+-    var palette: [6]Color = undefined;
+-    few.guess(photo, &palette);
+-    var rounds: usize = 1;
+-    while (try few.round(arena, photo, &palette)) rounds += 1;
+-    var counts: [6]usize = @splat(0);
+-    for (photo.colors) |color| counts[few.nearest(&palette, color)] += 1;
+-    try half.show(try few.dither(arena, photo, &palette), out);
+-    try out.print("six colours, after {d} rounds\n", .{rounds});
+-    for (palette, counts) |color, count| {
+-        try color.paint(out, "      ");
+-        try out.print("  {f}  {d:>2} of 100 pixels\n", .{ color, (100 * count + photo.colors.len / 2) / photo.colors.len });
++    try out.writeAll("\x1b[2J");
++    while (true) {
++        try frame(init, out, photo, "the photo", 1200);
++        try frame(init, out, try drawn(arena, outline, photo.height), "its outlines", 1200);
++        try frame(init, out, try drawn(arena, grown, photo.height), "grown, so that the gaps close", 1200);
++        const now = try drawn(arena, grown, photo.height);
++        var number: usize = 0;
++        for (found, 1..) |blob, name| {
++            if (blob.at_edge) continue;
++            number += 1;
++            for (now.colors, names, photo.colors) |*color, one, was| if (one == name) {
++                color.* = was;
++            };
++            var text: [32]u8 = undefined;
++            try frame(init, out, now, try std.fmt.bufPrint(&text, "{d}", .{number}), 300);
++        }
++        try init.io.sleep(.fromMilliseconds(1500), .awake);
+     }
+ }
+ 
+-/// From two colours to twelve, and from the start again.
+-fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+-    const picture = try small(init.arena.allocator(), photo);
+-    try out.writeAll("\x1b[2J");
+-    while (true) for (2..13) |count| {
+-        var memory: std.heap.ArenaAllocator = .init(init.gpa);
+-        defer memory.deinit();
+-        try out.writeAll("\x1b[H");
+-        try half.show(try withFew(memory.allocator(), picture, count), out);
+-        try out.print("{d} colours   ", .{count});
+-        try out.flush();
+-        try init.io.sleep(.fromMilliseconds(900), .awake);
++fn frame(init: std.process.Init, out: *std.Io.Writer, picture: Picture, text: []const u8, rest: i64) !void {
++    try out.writeAll("\x1b[H");
++    try half.show(try small(init.arena.allocator(), picture), out);
++    try out.print("{s}\x1b[K", .{text});
++    try out.flush();
++    try init.io.sleep(.fromMilliseconds(rest), .awake);
++}
++
++fn drawn(arena: std.mem.Allocator, mask: blobs.Mask, height: u31) !Picture {
++    const picture: Picture = try .init(arena, @intCast(mask.width), height, black);
++    for (picture.colors, mask.on) |*color, on| if (on) {
++        color.* = white;
+     };
++    return picture;
+ }
+ 
+@@ -145,6 +139,7 @@ test {
+     _ = @import("ball.zig");
+     _ = @import("bird.zig");
+     _ = @import("blend.zig");
++    _ = blobs;
+     _ = @import("bounce.zig");
+     _ = @import("camera.zig");
+     _ = @import("canvas.zig");
+@@ -156,8 +151,8 @@ test {
+     _ = @import("depth.zig");
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
+-    _ = @import("edges.zig");
+-    _ = few;
++    _ = edges;
++    _ = @import("few.zig");
+     _ = @import("geometry.zig");
+     _ = @import("editor.zig");
+     _ = @import("fill.zig");

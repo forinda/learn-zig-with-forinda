@@ -1,0 +1,75 @@
+{{-- A piece of a photo made larger in two ways: the nearest pixel, and something in between (the Resizing page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, at, between, coinPhoto, make, nearest } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const photo = coinPhoto(80, 60)
+  const MIDDLE = 17
+  const SWING = 12
+  // How many pixels of the photo you see, in each direction.
+  let size = state(10)
+  // Around the place where two coins touch.
+  const piece = () => {
+    const [left, top] = [Math.round(39 - size / 2), Math.min(Math.round(50 - size / 2), 60 - size)]
+    return make(size, size, (x, y) => at(photo, left + x, top + y))
+  }
+  const left = () => address(nearest(piece(), 40, 40))
+  const right = () => address(between(piece(), 40, 40))
+  let running = state(false)
+  let time = 0
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.05
+    size = Math.round(MIDDLE - SWING * Math.cos(time))
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a jump at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      time += 0.7
+      tick()
+      stop()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 60)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 82 40" role="img" aria-label="Two coins, enlarged in two ways">
+    <foreignObject width="40" height="40"><img class="pixels" alt="" [src]="left()" /></foreignObject>
+    <foreignObject x="42" width="40" height="40"><img class="pixels" alt="" [src]="right()" /></foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.22" [d]="grid(0, 0, 40, 40, 40 / size)" />
+    <path
+      class="grid"
+      style="stroke: #fff; opacity: 0.22"
+      [d]="grid(0, 0, 40, 40, 40 / size)"
+      transform="translate(42)"
+    />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Pixels
+      <input type="range" min="5" max="30" [value]="size" (input)="size = Number($event.target.value)" />
+      <output>{{ size }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    A square is a pixel of the photo, and both sides show the same ones. On the left each new pixel takes the nearest,
+    and on the right it mixes the four around it. Fewer pixels, larger squares.
+  </figcaption>
+</figure>

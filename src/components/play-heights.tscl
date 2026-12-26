@@ -1,0 +1,72 @@
+{{-- Bars that jump to their new heights, or glide there (the Animated charts page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { chance } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const next = chance(7)
+  let glide = state(true)
+  let half = state(0.2)
+  let goals = state([4, 9, 6, 2, 7])
+  let heights = state([4, 9, 6, 2, 7])
+  let running = state(false)
+  let time = 0
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  const fresh = () => goals.map(() => 1 + Math.round(9 * next()))
+  function tick() {
+    time += 0.04
+    if (time >= 1.6) {
+      time = 0
+      goals = fresh()
+    }
+    const part = glide && half > 0 ? 1 - 2 ** (-0.04 / half) : 1
+    heights = heights.map((some, i) => some + (goals[i]! - some) * part)
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: straight to the next numbers.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      goals = fresh()
+      heights = goals
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 20 11" role="img" aria-label="Five bars with their goals">
+    <path class="grid" [d]="grid(0, 0, 20, 11)" />
+    @for (some of heights; track $index; let i = $index) {
+      <rect width="3" fill="#2f6fe0" [x]="4 * i + 0.5" [y]="11 - some" [height]="some" />
+      <path stroke="#f8682f" stroke-width="0.2" [d]="`M${4 * i + 0.2} ${11 - goals[i]!}h3.6`" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="glide ? 'false' : 'true'" (click)="glide = false">Jump</button>
+    <button type="button" [aria-pressed]="glide ? 'true' : 'false'" (click)="glide = true">Glide</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Half
+      <input type="range" min="0.05" max="1" step="0.05" [value]="half" (input)="half = Number($event.target.value)" />
+      <output>{{ half.toFixed(2) }}</output></label
+    >
+  </div>
+  <figcaption>
+    A square is one unit. The orange lines are the new numbers, and after "Half" seconds a bar has done half of its way.
+    Press Run, then Jump: could you say which bars grew?
+  </figcaption>
+</figure>

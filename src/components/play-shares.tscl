@@ -1,0 +1,81 @@
+{{-- A line of characters shared among three parts, with a gap or without (the Panels and keys page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const shares = [1, 2, 2]
+  let width = state(24)
+  let borders = state(false)
+  let running = state(false)
+  let step = 1
+  const parts = () => {
+    let before = 0
+    let sum = 0
+    return shares.map((share) => {
+      const from = borders ? Math.floor((width * sum) / 5) : before
+      sum += share
+      const to = borders ? Math.floor((width * sum) / 5) : before + Math.floor((width * share) / 5)
+      before = to
+      return { from, to }
+    })
+  }
+  const missing = () => width - parts()[2]!.to
+  const boxes = Array.from({ length: 40 }, (_, i) => i)
+  const color = (i: number) => {
+    const part = parts().findIndex(({ from, to }) => i >= from && i < to)
+    return part >= 0 ? ['#2f6fe0', '#8a94a6', '#3f9f7f'][part]! : i < width ? '#f8682f' : 'transparent'
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (width + step > 40 || width + step < 5) step = -step
+    width += step
+    timer = setTimeout(tick, 250)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: one step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      width = width >= 40 ? 5 : width + 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 250)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 6" role="img" aria-label="Characters in three colours, and orange ones that belong to nobody">
+    @for (i of boxes; track i) {
+      <rect width="0.9" height="4" y="1" [x]="i + 0.05" [fill]="color(i)" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="borders ? 'false' : 'true'" (click)="borders = false">Round the sizes</button>
+    <button type="button" [aria-pressed]="borders ? 'true' : 'false'" (click)="borders = true">
+      Round the borders
+    </button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Width
+      <input type="range" min="5" max="40" [value]="width" (input)="width = Number($event.target.value)" />
+      <output>{{ width }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    {{ parts()
+      .map(({ from, to }) => to - from)
+      .join(' + ')
+    }}, {{ missing() }} missing
+  </p>
+  <figcaption>A box is one character. The shares are 1, 2 and 2 of 5. Orange ones belong to nobody.</figcaption>
+</figure>

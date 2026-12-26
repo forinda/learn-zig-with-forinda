@@ -1,0 +1,70 @@
+{{-- A ring that turns in the light, made of letters (the ASCII art page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { donut } from '~/ascii.ts'
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let tip = state(55)
+  let spin = state(20)
+  let running = state(false)
+  const lines = () => donut((tip * Math.PI) / 180, (spin * Math.PI) / 180).map((line) => line.replaceAll(' ', '\u00a0'))
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    tip = (tip + 3) % 360
+    spin = (spin + 1) % 360
+    timer = setTimeout(tick, 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: one step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tip = (tip + 30) % 360
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 50)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 48 46" role="img" aria-label="A ring made of letters">
+    <rect width="48" height="46" fill="#101418" />
+    @for (line of lines(); track $index; let i = $index) {
+      <text
+        x="0"
+        textLength="48"
+        fill="#e8eef4"
+        style="font-family: monospace; font-size: 1.66px; white-space: pre"
+        [y]="2 * i + 1.5"
+      >
+        {{ line }}
+      </text>
+    }
+    <path class="grid" style="stroke: #888; opacity: 0.2" [d]="grid(0, 0, 48, 46, 4)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Tip
+      <input type="range" min="0" max="360" [value]="tip" (input)="tip = Number($event.target.value)" />
+      <output>{{ tip }}°</output></label
+    >
+    <label
+      >Spin
+      <input type="range" min="0" max="360" [value]="spin" (input)="spin = Number($event.target.value)" />
+      <output>{{ spin }}°</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    A square is four letters wide and two lines high. Tip leans the ring forward, and Spin turns it like a wheel.
+  </figcaption>
+</figure>

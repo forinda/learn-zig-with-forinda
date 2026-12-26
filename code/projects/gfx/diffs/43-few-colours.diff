@@ -1,0 +1,343 @@
+diff --git src/few.zig src/few.zig
+new file mode 100644
+--- /dev/null
++++ src/few.zig
+@@ -0,0 +1,175 @@
++//! Pictures with only a few colours, and how to choose them.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const light = @import("light.zig");
++const Picture = @import("picture.zig").Picture;
++
++/// How different two colours are: the distance between them, with red, green and blue as three directions. It's squared,
++/// which is enough for comparing.
++fn apart(a: Color, b: Color) i32 {
++    const r = @as(i32, a.r) - b.r;
++    const g = @as(i32, a.g) - b.g;
++    const c = @as(i32, a.b) - b.b;
++    return r * r + g * g + c * c;
++}
++
++/// Which colour of the palette is closest.
++pub fn nearest(palette: []const Color, color: Color) usize {
++    var best: usize = 0;
++    for (palette, 0..) |some, i| {
++        if (apart(some, color) < apart(palette[best], color)) best = i;
++    }
++    return best;
++}
++
++/// Each pixel gets a colour of the palette. What's then missing or too much is passed on to the neighbours that are still
++/// to come, so that from afar the light is right again.
++pub fn dither(gpa: std.mem.Allocator, old: Picture, palette: []const Color) !Picture {
++    // What each pixel owes, for this row and the next. One more on each side, so that nobody has to ask for the edge.
++    const width: usize = old.width;
++    const owed = try gpa.alloc([3]f32, 2 * (width + 2));
++    defer gpa.free(owed);
++    @memset(owed, @splat(0));
++    var here = owed[0 .. width + 2];
++    var below = owed[width + 2 ..];
++
++    const new: Picture = try .init(gpa, old.width, old.height, .{ .r = 0, .g = 0, .b = 0 });
++    for (0..old.height) |y| {
++        for (0..width) |x| {
++            const color = old.colors[y * width + x];
++            var wanted: [3]f32 = undefined;
++            for (&wanted, [_]u8{ color.r, color.g, color.b }, here[x + 1]) |*w, n, some| {
++                // Below 0 and above 1 is fine, it's only a debt. But it mustn't grow for ever.
++                w.* = std.math.clamp(light.amount(n) + some, -1, 2);
++            }
++            const got = palette[
++                nearest(palette, .{
++                    .r = light.numberFor(wanted[0]),
++                    .g = light.numberFor(wanted[1]),
++                    .b = light.numberFor(wanted[2]),
++                })
++            ];
++            new.colors[y * width + x] = got;
++            for (wanted, [_]u8{ got.r, got.g, got.b }, 0..) |w, n, k| {
++                const rest = w - light.amount(n);
++                here[x + 2][k] += rest * 7.0 / 16.0;
++                below[x][k] += rest * 3.0 / 16.0;
++                below[x + 1][k] += rest * 5.0 / 16.0;
++                below[x + 2][k] += rest * 1.0 / 16.0;
++            }
++        }
++        std.mem.swap([][3]f32, &here, &below);
++        @memset(below, @splat(0));
++    }
++    return new;
++}
++
++/// The first guess: the first pixel's colour, and then always the one that's furthest from all that are chosen.
++pub fn guess(picture: Picture, palette: []Color) void {
++    palette[0] = picture.colors[0];
++    for (1..palette.len) |i| {
++        var furthest: i32 = -1;
++        for (picture.colors) |color| {
++            const far = apart(color, palette[nearest(palette[0..i], color)]);
++            if (far > furthest) {
++                furthest = far;
++                palette[i] = color;
++            }
++        }
++    }
++}
++
++/// One round: each pixel goes to its nearest colour, and each colour moves to the middle of its pixels. False if nothing
++/// moved.
++pub fn round(gpa: std.mem.Allocator, picture: Picture, palette: []Color) !bool {
++    const Group = struct { r: u64 = 0, g: u64 = 0, b: u64 = 0, count: u64 = 0 };
++    const groups = try gpa.alloc(Group, palette.len);
++    defer gpa.free(groups);
++    @memset(groups, .{});
++    for (picture.colors) |color| {
++        const group = &groups[nearest(palette, color)];
++        group.r += color.r;
++        group.g += color.g;
++        group.b += color.b;
++        group.count += 1;
++    }
++    var moved = false;
++    for (palette, groups) |*color, group| {
++        if (group.count == 0) continue; // nobody chose it, so it stays
++        const middle: Color = .{
++            .r = @intCast(group.r / group.count),
++            .g = @intCast(group.g / group.count),
++            .b = @intCast(group.b / group.count),
++        };
++        if (!std.meta.eql(color.*, middle)) moved = true;
++        color.* = middle;
++    }
++    return moved;
++}
++
++/// The colours that suit a picture best. Usually ten or twenty rounds are enough.
++pub fn choose(gpa: std.mem.Allocator, picture: Picture, palette: []Color) !void {
++    guess(picture, palette);
++    for (0..50) |_| if (!try round(gpa, picture, palette)) return;
++}
++
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const white: Color = .{ .r = 255, .g = 255, .b = 255 };
++const red: Color = .{ .r = 200, .g = 30, .b = 30 };
++
++test "an even grey of black and white gives the same light" {
++    const gpa = std.testing.allocator;
++    for ([_]u8{ 60, 128, 188, 230 }) |n| {
++        const old: Picture = try .init(gpa, 64, 64, .{ .r = n, .g = n, .b = n });
++        defer old.deinit(gpa);
++        const new = try dither(gpa, old, &.{ black, white });
++        defer new.deinit(gpa);
++        var whites: f32 = 0;
++        for (new.colors) |color| whites += @floatFromInt(@intFromBool(color.r == 255));
++        try std.testing.expectApproxEqAbs(light.amount(n), whites / (64 * 64), 0.02);
++    }
++}
++
++test "colours that are in the palette stay as they are" {
++    const gpa = std.testing.allocator;
++    var colors = [_]Color{ black, red, white, red, red, black };
++    const old: Picture = .{ .width = 3, .height = 2, .colors = &colors };
++    const new = try dither(gpa, old, &.{ white, red, black });
++    defer new.deinit(gpa);
++    try std.testing.expectEqualSlices(Color, &colors, new.colors);
++}
++
++test "three heaps of colours, and the palette finds their middles" {
++    const gpa = std.testing.allocator;
++    const picture: Picture = try .init(gpa, 30, 10, black);
++    defer picture.deinit(gpa);
++    var random: std.Random.DefaultPrng = .init(43);
++    for (picture.colors, 0..) |*color, i| {
++        const middle = ([_]Color{ black, red, white })[i % 3];
++        const off = random.random().uintLessThan(u8, 20);
++        color.* = .{ .r = @min(middle.r +| off, 235 + off), .g = middle.g -| off, .b = middle.b };
++    }
++    var palette: [3]Color = undefined;
++    try choose(gpa, picture, &palette);
++    for ([_]Color{ black, red, white }) |wanted| {
++        try std.testing.expect(apart(palette[nearest(&palette, wanted)], wanted) < 600);
++    }
++}
++
++test "more colours than the picture has" {
++    const gpa = std.testing.allocator;
++    var colors = [_]Color{ red, red, white };
++    var palette: [5]Color = undefined;
++    try choose(gpa, .{ .width = 3, .height = 1, .colors = &colors }, &palette);
++    try std.testing.expectEqual(red, palette[nearest(&palette, red)]);
++    try std.testing.expectEqual(white, palette[nearest(&palette, white)]);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,15 +1,13 @@
+-//! gfx: the mathematics of drawing and motion. Step 42: edges.
+-//! `zig build run` finds the edges in the photo, step by step. `zig build run -- edges photo.ppm` finds them in a photo of
+-//! your own. `zig build run -- move` turns the two thresholds down and up, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 43: few colours.
++//! `zig build run` shows the photo in black and white only, and finds the six colours that suit it best. `zig build run --
++//! colors photo.ppm 8` makes a photo of your own of eight colours. `zig build run -- move` goes from two colours to
++//! twelve, over and over, until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const coins = @import("coins.zig");
+ const Color = @import("color.zig").Color;
+-const edges = @import("edges.zig");
+-const filter = @import("filter.zig");
++const few = @import("few.zig");
+ const half = @import("half.zig");
+-const Tone = @import("hue.zig").Tone;
+-const light = @import("light.zig");
+ const photo_ = @import("photo.zig");
+ const picture_ = @import("picture.zig");
+ const Picture = picture_.Picture;
+@@ -26,27 +24,31 @@ pub fn main(init: std.process.Init) !void {
+     const arena = init.arena.allocator();
+ 
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, edges, move };
++    const Mode = enum { all, colors, move };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("edges or move, and then a PPM file\n");
++        return out.writeAll("colors or move, and then a PPM file\n");
+     const photo = if (args.len > 2) load(init, args[2]) catch |e|
+         return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 1, 0.12);
+ 
+     switch (mode) {
+         .all => try all(init, out, photo),
+-        .edges => try finish(init, out, try drawn(arena, photo, try edges.find(arena, photo, 2, 0.15, 0.4)), "edges.ppm"),
++        .colors => {
++            const count = std.fmt.parseInt(usize, if (args.len > 3) args[3] else "8", 10) catch 0;
++            if (count == 0 or count > 256) return out.writeAll("the last one should be a number from 1 to 256\n");
++            try finish(init, out, try withFew(arena, photo, count), "colors.ppm");
++        },
+         .move => try move(init, out, photo),
+     }
+ }
+ 
+-/// White lines on black.
+-fn drawn(arena: std.mem.Allocator, photo: Picture, edge: []const bool) !Picture {
+-    const picture: Picture = try .init(arena, photo.width, photo.height, black);
+-    for (picture.colors, edge) |*color, is| if (is) {
+-        color.* = white;
+-    };
+-    return picture;
++fn withFew(arena: std.mem.Allocator, photo: Picture, count: usize) !Picture {
++    const palette = try arena.alloc(Color, count);
++    // For choosing the colours, a small copy will do.
++    try few.choose(arena, try small(arena, photo), palette);
++    return few.dither(arena, photo, palette);
+ }
+ 
+ /// As wide as this, and as high as it has to be, so that a circle stays a circle.
+@@ -94,60 +96,46 @@ fn beside(arena: std.mem.Allocator, a: Picture, b: Picture) !Picture {
+     return both;
+ }
+ 
+-/// The steepness as light, and the direction as a hue.
+-fn colored(arena: std.mem.Allocator, slope: edges.Slope, steep: filter.Plane) !Picture {
+-    const picture: Picture = try .init(arena, @intCast(steep.width), @intCast(steep.height), black);
+-    for (picture.colors, steep.values, slope.right.values, slope.down.values) |*color, value, x, y| {
+-        if (value < 0.05) continue;
+-        const way = std.math.atan2(y, x) * 180 / std.math.pi;
+-        const tone: Tone = .{ .lightness = 0.75, .strength = 0.15, .hue = @mod(way, 360) };
+-        color.* = light.mix(black, tone.toColor(), @min(value, 1));
+-    }
+-    return picture;
+-}
+-
+ fn all(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+     const arena = init.arena.allocator();
+-    const soft = try filter.blur(arena, try edges.gray(arena, photo), 2);
+-    const slope: edges.Slope = try .of(arena, soft);
+-    const steep = try slope.steepness(arena);
+-    const ridges = try edges.thin(arena, slope, steep);
+-    const edge = try edges.follow(arena, ridges, 0.15, 0.4);
+-
+-    for ([_]Picture{
+-        try colored(arena, slope, steep), try colored(arena, slope, ridges), try drawn(arena, photo, edge),
+-    }, [_][]const u8{ "how steep, and which way", "only the ridges", "only the lines that begin strong" }) |picture, name| {
+-        try half.show(try small(arena, picture), out);
+-        var some: usize = 0;
+-        for (picture.colors) |color| some += @intFromBool(!std.meta.eql(color, black));
+-        try out.print("{s}: {d} pixels\n\n", .{ name, some });
++    const piece = (try photo_.crop(arena, photo, .{ .x = 0, .y = 0 }, 39, 44)).?;
++    const two = [_]Color{ black, white };
++    const plain: Picture = try .init(arena, piece.width, piece.height, black);
++    for (plain.colors, piece.colors) |*color, was| color.* = two[few.nearest(&two, photo_.gray(was))];
++    photo_.makeGray(piece);
++    try half.show(try beside(arena, plain, try few.dither(arena, piece, &two)), out);
++    try out.writeAll("two colours: the nearest one, and with the rest passed on\n\n");
++
++    var palette: [6]Color = undefined;
++    few.guess(photo, &palette);
++    var rounds: usize = 1;
++    while (try few.round(arena, photo, &palette)) rounds += 1;
++    var counts: [6]usize = @splat(0);
++    for (photo.colors) |color| counts[few.nearest(&palette, color)] += 1;
++    try half.show(try few.dither(arena, photo, &palette), out);
++    try out.print("six colours, after {d} rounds\n", .{rounds});
++    for (palette, counts) |color, count| {
++        try color.paint(out, "      ");
++        try out.print("  {f}  {d:>2} of 100 pixels\n", .{ color, (100 * count + photo.colors.len / 2) / photo.colors.len });
+     }
+ }
+ 
+-/// Both thresholds go down until everything counts as an edge, and up again until nothing does.
++/// From two colours to twelve, and from the start again.
+ fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+-    const arena = init.arena.allocator();
+-    const picture = try small(arena, photo);
+-    const soft = try filter.blur(arena, try edges.gray(arena, picture), 1);
+-    const slope: edges.Slope = try .of(arena, soft);
+-    const ridges = try edges.thin(arena, slope, try slope.steepness(arena));
+-
++    const picture = try small(init.arena.allocator(), photo);
+     try out.writeAll("\x1b[2J");
+-    var time: f32 = 0;
+-    while (true) : (time += 0.03) {
++    while (true) for (2..13) |count| {
+         var memory: std.heap.ArenaAllocator = .init(init.gpa);
+         defer memory.deinit();
+-        const high = 0.02 * std.math.pow(f32, 100, 0.5 + 0.5 * @cos(time));
+-        const edge = try edges.follow(memory.allocator(), ridges, high * 0.4, high);
+         try out.writeAll("\x1b[H");
+-        try half.show(try drawn(memory.allocator(), picture, edge), out);
+-        try out.print("begins at {d:.2}, goes on at {d:.2}  ", .{ high, high * 0.4 });
++        try half.show(try withFew(memory.allocator(), picture, count), out);
++        try out.print("{d} colours   ", .{count});
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(40), .awake);
+-    }
++        try init.io.sleep(.fromMilliseconds(900), .awake);
++    };
+ }
+ 
+@@ -168,12 +156,13 @@ test {
+     _ = @import("depth.zig");
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
+-    _ = edges;
++    _ = @import("edges.zig");
++    _ = few;
+     _ = @import("geometry.zig");
+     _ = @import("editor.zig");
+     _ = @import("fill.zig");
+     _ = @import("film.zig");
+-    _ = filter;
++    _ = @import("filter.zig");
+     _ = half;
+     _ = @import("hills.zig");
+     _ = @import("history.zig");
+@@ -182,7 +171,7 @@ test {
+     _ = @import("keys.zig");
+     _ = @import("lamp.zig");
+     _ = @import("levels.zig");
+-    _ = light;
++    _ = @import("light.zig");
+     _ = @import("line.zig");
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");

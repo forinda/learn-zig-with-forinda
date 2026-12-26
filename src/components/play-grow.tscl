@@ -1,0 +1,54 @@
+{{-- A small picture of yes and no to draw in, and to grow and shrink (the Shapes and counting page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { blobs, grow, shrink } from '~/photo.ts'
+  const width = 20
+  // A frame with two gaps, a speck, and a square.
+  const start = [
+    '....................',
+    '.########......#....',
+    '.#......#...........',
+    '.#......#...........',
+    '.#..................',
+    '.#...........#####..',
+    '.#......#....#####..',
+    '.#......#....#####..',
+    '.#......#....#####..',
+    '.###..###....#####..',
+    '....................',
+    '....................',
+  ]
+    .join('')
+    .split('')
+    .map((c) => c === '#')
+  let on = state(start)
+  const toggle = (i: number) => (on = on.map((is, j) => (i === j ? !is : is)))
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 20 12" role="group" aria-label="A picture of 20 by 12 pixels. Click one to turn it on or off">
+    @for (is of on; track $index; let i = $index) {
+      <rect
+        width="1"
+        height="1"
+        style="cursor: pointer"
+        [x]="i % width"
+        [y]="Math.floor(i / width)"
+        [fill]="is ? '#2f6fe0' : 'transparent'"
+        (click)="toggle(i)"
+      />
+    }
+    <path class="grid" style="pointer-events: none" [d]="grid(0, 0, 20, 12)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="on = grow(on, width)">Grow</button>
+    <button type="button" (click)="on = shrink(on, width)">Shrink</button>
+    <button type="button" (click)="on = start">Start over</button>
+  </div>
+  <p class="play-numbers">{{ on.filter(Boolean).length }} pixels, {{ blobs(on, width).length }} blobs</p>
+  <figcaption>
+    A square is a pixel, and a click turns it on or off. Try Grow and then Shrink. Start over, and try it the other way
+    round.
+  </figcaption>
+</figure>

@@ -1,0 +1,73 @@
+{{-- A photo made of letters (the ASCII art page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { letter } from '~/ascii.ts'
+  import { grid } from '~/grid.ts'
+  import { at, average, brightness, coinPhoto } from '~/photo.ts'
+  const photo = coinPhoto(80, 60, 0.05)
+  let columns = state(48)
+  let tall = state(true)
+  let paper = state(false)
+  // A cell is 80 / columns wide, and twice as tall. Without thinking of that, there are too many lines.
+  const lines = () => Math.max(Math.round((columns * 60) / 80 / (tall ? 2 : 1)), 1)
+  const text = () => {
+    const small = average(photo, columns, lines())
+    const lights = Array.from({ length: columns * lines() }, (_, i) =>
+      brightness(at(small, i % columns, Math.floor(i / columns))),
+    )
+    const brightest = Math.max(...lights)
+    return Array.from({ length: lines() }, (_, y) =>
+      lights
+        .slice(y * columns, (y + 1) * columns)
+        .map((light) => letter(paper ? 1 - light / brightest : light / brightest))
+        .join('')
+        .replaceAll(' ', '\u00a0'),
+    )
+  }
+  const wide = () => 80 / columns
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 80 60" role="img" aria-label="Coins on a table, made of letters">
+    <rect width="80" height="60" [fill]="paper ? '#fff' : '#101418'" />
+    {{-- With square cells it's twice as high, so it's shown half as large. --}}
+    <g [transform]="tall ? '' : 'translate(20 0) scale(0.5)'">
+      @for (line of text(); track $index; let i = $index) {
+        <text
+          x="0"
+          textLength="80"
+          style="font-family: monospace; white-space: pre"
+          [y]="(i + 0.75) * 2 * wide()"
+          [style.font-size]="`${wide() / 0.602}px`"
+          [fill]="paper ? '#101418' : '#e8eef4'"
+        >
+          {{ line }}
+        </text>
+      }
+    </g>
+    <path class="grid" style="stroke: #888; opacity: 0.2" [d]="grid(0, 0, 80, 60, 10)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="paper ? 'false' : 'true'" (click)="paper = false">Dark</button>
+    <button type="button" [aria-pressed]="paper ? 'true' : 'false'" (click)="paper = true">Paper</button>
+    <button type="button" [aria-pressed]="tall ? 'false' : 'true'" (click)="tall = !tall">Square cells</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Columns
+      <input
+        type="range"
+        min="16"
+        max="80"
+        step="4"
+        [value]="columns"
+        (input)="columns = Number($event.target.value)"
+      />
+      <output>{{ columns }}</output></label
+    >
+  </div>
+  <figcaption>
+    A square is an eighth of the width. Look at it from further away. Square cells shows what happens if you forget that
+    letters are tall.
+  </figcaption>
+</figure>

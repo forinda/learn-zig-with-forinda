@@ -1,0 +1,66 @@
+{{-- A progress bar with whole characters and one with eighths (the Progress bars page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let part = state(37)
+  let columns = state(10)
+  let running = state(false)
+  const whole = () => Math.floor((part / 100) * columns)
+  const eighths = () => Math.floor((part / 100) * columns * 8)
+  const blocks = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
+  const last = () => blocks[eighths() % 8] || (eighths() > 0 ? '█' : 'a space')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    part = part >= 100 ? 0 : Math.min(Math.round((part + 0.5) * 2) / 2, 100)
+    timer = setTimeout(tick, part >= 100 ? 1000 : 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: one step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      part = part >= 100 ? 0 : Math.min(part + 5, 100)
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 50)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 13" role="img" aria-label="Two progress bars, one with whole characters and one with eighths">
+    <rect y="1" width="40" height="4.5" fill="#2f6fe0" opacity="0.12" />
+    <rect y="1" height="4.5" fill="#8a94a6" [width]="(whole() * 40) / columns" />
+    <rect y="7.5" width="40" height="4.5" fill="#2f6fe0" opacity="0.12" />
+    <rect y="7.5" height="4.5" fill="#2f6fe0" [width]="(eighths() * 5) / columns" />
+    @for (line of Array.from({ length: columns + 1 }, (_, i) => (i * 40) / columns); track $index) {
+      <path class="grid" style="opacity: 0.8" [d]="`M${line} 1v4.5M${line} 7.5v4.5`" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Done
+      <input type="range" min="0" max="100" step="0.5" [value]="part" (input)="part = Number($event.target.value)" />
+      <output>{{ part.toFixed(1) }}</output></label
+    >
+    <label
+      >Characters
+      <input type="range" min="4" max="30" [value]="columns" (input)="columns = Number($event.target.value)" />
+      <output>{{ columns }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ whole() }} whole ones · {{ eighths() }} eighths, and the last is {{ last() }}</p>
+  <figcaption>
+    A box is one character. The bar above only has whole ones, and the one below has eighths. Press Run, and watch how
+    each of them moves.
+  </figcaption>
+</figure>

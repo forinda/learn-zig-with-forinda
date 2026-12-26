@@ -1,0 +1,134 @@
+{{-- An app with three panels in a window that changes its size (the Panels and keys page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const kinds = ['sine', 'square', 'saw', 'triangle'] as const
+  const names = ['wave', 'chart', 'numbers'] as const
+  let columns = state(72)
+  let lines = state(20)
+  let focus = state(0)
+  let kind = state(0)
+  let speed = state(4)
+  let high = state(5)
+  let round = state(0)
+  let running = state(false)
+  let time = 0
+
+  type Area = { x: number; y: number; w: number; h: number }
+  const areas = (): (Area | undefined)[] => {
+    const h = lines - 1
+    const left = Math.floor(columns / (columns >= 60 ? 4 : 3))
+    const right = { x: left, y: 0, w: columns - left, h }
+    const above = Math.floor((h * 2) / 3)
+    const list = { x: 0, y: 0, w: left, h }
+    if (lines < 16) return [list, right, undefined]
+    return [list, { ...right, h: above }, { ...right, y: above, h: h - above }]
+  }
+  // A small window has no third panel, so the focus can't stay there.
+  const seen = () => (areas()[focus] ? focus : 0)
+  const wave = (t: number) =>
+    [Math.sin(t * 2 * Math.PI), t < 0.5 ? 1 : -1, 2 * t - 1, 1 - 4 * Math.abs(t - 0.5)][kind]! * high
+  const line = () => {
+    const { x, y, w, h } = areas()[1]!
+    return Array.from({ length: 81 }, (_, i) => {
+      const t = (((round - ((80 - i) * speed) / 160) % 1) + 1) % 1
+      // An area is as high as twice its lines, since a character is tall.
+      return `${i === 0 ? 'M' : 'L'}${(x + 1.5 + ((w - 3) * i) / 80).toFixed(2)} ${(2 * y + h - ((h - 3) * wave(t)) / 10).toFixed(2)}`
+    }).join('')
+  }
+
+  function tab() {
+    focus = (seen() + 1) % (areas()[2] ? 3 : 2)
+  }
+  function change(by: number) {
+    const now = seen()
+    if (now === 0) kind = (kind - by + 4) % 4
+    else if (now === 1) speed = Math.min(Math.max(speed + by, 1), 12)
+    else high = Math.min(Math.max(high + by, 1), 10)
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.05
+    round = (round + (speed / 10) * 0.05) % 1
+    // The window grows and shrinks.
+    columns = Math.round(57 - 23 * Math.cos(time * 0.8 + Math.PI))
+    lines = Math.round(17 - 7 * Math.cos(time * 0.8 + Math.PI))
+    timer = setTimeout(tick, 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a small window, and then a large one again.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ;[columns, lines] = columns > 60 ? [40, 10] : [80, 24]
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 50)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 80 48" role="img" aria-label="A window with three panels">
+    <rect fill="#101418" [width]="columns" [height]="2 * lines" />
+    <path class="grid" [d]="grid(0, 0, 80, 48, 4)" />
+    @for (area of areas(); track $index; let i = $index) {
+      @if (area) {
+        <rect
+          fill="none"
+          [x]="area.x + 0.5"
+          [y]="2 * area.y + 1"
+          [width]="Math.max(area.w - 1, 0)"
+          [height]="Math.max(2 * area.h - 2, 0)"
+          [stroke]="i === seen() ? '#00cdcd' : '#7f7f7f'"
+          [stroke-width]="i === seen() ? 0.8 : 0.25"
+        />
+        <text font-size="2.6" [x]="area.x + 2" [y]="2 * area.y + 4.4" [fill]="i === seen() ? '#00cdcd' : '#e5e5e5'">
+          {{ names[i] }}
+        </text>
+      }
+    }
+    @for (name of kinds; track name; let i = $index) {
+      <text font-size="2.4" x="2" [y]="8 + 2.8 * i" [fill]="i === kind ? '#e5e5e5' : '#7f7f7f'">
+        {{ i === kind ? '>' : '' }} {{ name }}
+      </text>
+    }
+    <path fill="none" stroke="#00cdcd" stroke-width="0.35" [d]="line()" />
+    @if (areas()[2]) {
+      <text font-size="2.4" fill="#e5e5e5" [x]="areas()[2]!.x + 2" [y]="2 * areas()[2]!.y + 8">
+        high {{ high }}, speed {{ speed }}
+      </text>
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="tab()">Tab</button>
+    <button type="button" (click)="change(1)">↑</button>
+    <button type="button" (click)="change(-1)">↓</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Columns
+      <input type="range" min="30" max="80" [value]="columns" (input)="columns = Number($event.target.value)" />
+      <output>{{ columns }}</output></label
+    >
+    <label
+      >Lines
+      <input type="range" min="10" max="24" [value]="lines" (input)="lines = Number($event.target.value)" />
+      <output>{{ lines }}</output></label
+    >
+  </div>
+  <figcaption>
+    A square is four columns wide and two lines high. Tab moves the focus, and the arrows change something in the panel
+    that has it. Make the window small, and see what happens to the panels.
+  </figcaption>
+</figure>

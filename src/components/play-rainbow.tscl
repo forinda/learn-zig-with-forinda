@@ -1,0 +1,75 @@
+{{-- The same rainbow with fewer and fewer colours (the Terminal colours page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { css, nearestOfAll, others, sixteen } from '~/palette.ts'
+  import { nearestColor, type Rgb } from '~/photo.ts'
+  import { toHex } from '~/tone.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let lightness = state(70)
+  let turned = state(0)
+  let running = state(false)
+  const colors = () =>
+    Array.from({ length: 40 }, (_, i): Rgb => {
+      const hex = toHex(lightness / 100, 0.3, (9 * i + turned) % 360)
+      return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb
+    })
+  const rows = () => {
+    const full = colors()
+    return [full, full.map((c) => others[nearestOfAll(c) - 16]!), full.map((c) => sixteen[nearestColor(sixteen, c)]!)]
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    turned = (turned + 3) % 360
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: one step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      turned = (turned + 30) % 360
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 60)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 26" role="img" aria-label="A rainbow in all colours, in 256 and in sixteen">
+    @for (row of rows(); track $index; let y = $index) {
+      @for (one of row; track $index; let x = $index) {
+        <rect width="1.02" height="8" [x]="x" [y]="9 * y" [fill]="css(one)" />
+      }
+    }
+    <path class="grid" style="stroke: #000; opacity: 0.2" [d]="grid(0, 0, 40, 26, 2)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Lightness
+      <input
+        type="range"
+        min="10"
+        max="95"
+        step="5"
+        [value]="lightness"
+        (input)="lightness = Number($event.target.value)"
+      />
+      <output>{{ lightness }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    A square is two characters wide and one line high. At the top are all colours, in the middle the nearest of the 256,
+    and at the bottom the nearest of the sixteen.
+  </figcaption>
+</figure>

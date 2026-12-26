@@ -336,6 +336,27 @@ export const maths: Project[] = [
     competencies: [
       'I can read a photo from a file, cut, flip and turn it, and make it grey the way eyes see it',
       'I can read a photo from its histogram, give it more contrast, and find the best cut between dark and bright',
+      "I can make a photo larger without squares, and smaller without patterns that aren't in it",
+      'I can blur and sharpen a photo with a small table of weights, and do a wide blur in two quick passes',
+      'I can find the outlines in a photo, one pixel wide, without noise and without gaps',
+      'I can show a photo with only a few colours, and let the program find out which ones it needs',
+      "I can count the things in a photo, and say where they are and what my program can't do",
+    ],
+  },
+  {
+    slug: 'terminal',
+    code: 'gfx',
+    title: 'Terminal',
+    summary: 'Letters, dots, colours, progress bars and charts that move, and at the end an app in the terminal that you really use.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      "I can draw a photo and a turning shape with letters, bright where there's light",
+      'I can draw thin lines and photos in a terminal, with eight dots in each character',
+      'I can use colours in every terminal, and my program is just as clear without them',
+      'I can show how far a long job is and how long it still takes, in a terminal and in a log',
+      'I can draw charts in a terminal that follow running numbers and have an axis you can read',
+      'I can split a terminal window into panels that fit at every size, and steer them with the keys',
+      'I can build an app for the terminal that works and draws at the same time, and leaves the terminal in order even after a crash',
     ],
   },
 ]

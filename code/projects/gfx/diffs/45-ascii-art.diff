@@ -1,0 +1,342 @@
+diff --git src/ascii.zig src/ascii.zig
+new file mode 100644
+--- /dev/null
++++ src/ascii.zig
+@@ -0,0 +1,80 @@
++//! Pictures made of letters: the more ink a letter has, the brighter it is.
++
++const std = @import("std");
++const photo = @import("photo.zig");
++const Picture = @import("picture.zig").Picture;
++const resize = @import("resize.zig");
++
++/// How much of its cell each letter fills, in hundredths. Measured, as the average of two fonts for terminals.
++const letters = [_]struct { char: u8, ink: f32 }{
++    .{ .char = ' ', .ink = 0 },  .{ .char = '.', .ink = 2 },  .{ .char = ':', .ink = 4 },
++    .{ .char = '!', .ink = 8 },  .{ .char = 'c', .ink = 12 }, .{ .char = 'o', .ink = 16 },
++    .{ .char = 'O', .ink = 21 }, .{ .char = '@', .ink = 26 },
++};
++const most = letters[letters.len - 1].ink;
++
++/// The letter that comes closest to this much light, from 0 to 1.
++pub fn letter(light: f32) u8 {
++    var best = letters[0];
++    for (letters) |some| {
++        if (@abs(some.ink - light * most) < @abs(best.ink - light * most)) best = some;
++    }
++    return best.char;
++}
++
++/// White letters on black, or black ones on white paper?
++pub const Ground = enum { dark, paper };
++
++/// The picture in letters, so many in each line. A cell is twice as tall as it's wide, so there are half as many lines.
++pub fn draw(gpa: std.mem.Allocator, picture: Picture, columns: u31, ground: Ground, out: *std.Io.Writer) !void {
++    const lines: u31 = @intCast(@max((@as(u64, picture.height) * columns + picture.width) / (2 * picture.width), 1));
++    const small = try resize.average(gpa, picture, columns, lines);
++    defer small.deinit(gpa);
++
++    // The brightest place gets the letter with the most ink. Otherwise nothing would ever get bright.
++    var brightest: f32 = 0.0001;
++    for (small.colors) |color| brightest = @max(brightest, photo.brightness(color));
++    for (small.colors, 1..) |color, i| {
++        const light = photo.brightness(color) / brightest;
++        try out.writeByte(letter(if (ground == .dark) light else 1 - light));
++        if (i % columns == 0) try out.writeByte('\n');
++    }
++}
++
++test "more light never gives less ink" {
++    try std.testing.expectEqual(' ', letter(0));
++    try std.testing.expectEqual('@', letter(1));
++    var before: usize = 0;
++    for (0..101) |i| {
++        const char = letter(@as(f32, @floatFromInt(i)) / 100);
++        const now = for (letters, 0..) |some, k| {
++            if (some.char == char) break k;
++        } else unreachable;
++        try std.testing.expect(now >= before);
++        before = now;
++    }
++    try std.testing.expectEqual(letters.len - 1, before);
++}
++
++test "a square has half as many lines as columns" {
++    const gpa = std.testing.allocator;
++    const picture: Picture = try .init(gpa, 40, 40, .{ .r = 0, .g = 0, .b = 0 });
++    defer picture.deinit(gpa);
++    // The right half is white.
++    for (picture.colors, 0..) |*color, i| if (i % 40 >= 20) {
++        color.* = .{ .r = 255, .g = 255, .b = 255 };
++    };
++    var text: std.Io.Writer.Allocating = .init(gpa);
++    defer text.deinit();
++    try draw(gpa, picture, 8, .dark, &text.writer);
++    try std.testing.expectEqualStrings("    @@@@\n    @@@@\n    @@@@\n    @@@@\n", text.written());
++    text.clearRetainingCapacity();
++    try draw(gpa, picture, 4, .paper, &text.writer);
++    try std.testing.expectEqualStrings("@@  \n@@  \n", text.written());
++}
+diff --git src/donut.zig src/donut.zig
+new file mode 100644
+--- /dev/null
++++ src/donut.zig
+@@ -0,0 +1,69 @@
++//! A ring that turns in the light, made of letters.
++
++const std = @import("std");
++const ascii = @import("ascii.zig");
++const ball = @import("ball.zig");
++const Arrow3 = ball.Arrow3;
++const lamp = @import("lamp.zig");
++const turn = @import("turn.zig");
++
++pub const columns = 48;
++pub const lines = 23;
++pub const Frame = [lines][columns]u8;
++
++/// The ring, tipped forward by `tip` and then turned like a wheel by `spin`, both in radians.
++pub fn draw(tip: f32, spin: f32) Frame {
++    var frame: Frame = @splat(@splat(' '));
++    // How near the nearest point so far is. Only something nearer may cover it.
++    var nearest: [lines][columns]f32 = @splat(@splat(-100));
++    const to_lamp = lamp.unit(.{ -0.5, 0.7, 0.8 });
++
++    // A small circle, 1 across the middle, that's led round a large one of 2.
++    for (0..180) |i| for (0..60) |j| {
++        const round = @as(f32, @floatFromInt(i)) * std.math.tau / 180;
++        const small = @as(f32, @floatFromInt(j)) * std.math.tau / 60;
++        // Straight out of the surface, and the place itself is the large circle and then that.
++        const flat: Arrow3 = .{ @cos(small) * @cos(round), @cos(small) * @sin(round), @sin(small) };
++        const out = turned(flat, tip, spin);
++        const at = turned(flat + Arrow3{ 2 * @cos(round), 2 * @sin(round), 0 }, tip, spin);
++
++        // Seen from 7 away. A line is twice as tall as a column is wide.
++        const scale = 46 / (7 - at[2]);
++        const column: usize = @intFromFloat(@round(columns / 2 + scale * at[0]));
++        const line: usize = @intFromFloat(@round(lines / 2 - scale * at[1] / 2));
++        if (column >= columns or line >= lines or at[2] <= nearest[line][column]) continue;
++        nearest[line][column] = at[2];
++        frame[line][column] = ascii.letter(0.1 + 0.9 * @max(0, ball.dot3(out, to_lamp)));
++    };
++    return frame;
++}
++
++fn turned(p: Arrow3, tip: f32, spin: f32) Arrow3 {
++    const forward = turn.turned(.{ .x = p[1], .y = p[2] }, tip);
++    const wheel = turn.turned(.{ .x = p[0], .y = forward.x }, spin);
++    return .{ wheel.x, wheel.y, forward.y };
++}
++
++test "from the front there's a hole in the middle, and it's round" {
++    const frame = draw(0, 0);
++    try std.testing.expectEqual(' ', frame[lines / 2][columns / 2]);
++    try std.testing.expect(frame[lines / 2][columns / 2 - 14] != ' ');
++    try std.testing.expect(frame[lines / 2 - 7][columns / 2] != ' ');
++    // From the side, there's none.
++    try std.testing.expect(draw(std.math.pi / 2.0, 0)[lines / 2][columns / 2] != ' ');
++}
++
++test "it always fits" {
++    for (0..64) |i| {
++        const a = @as(f32, @floatFromInt(i)) / 10;
++        const frame = draw(a, 2 * a);
++        for (frame) |line| {
++            try std.testing.expectEqual(' ', line[0]);
++            try std.testing.expectEqual(' ', line[columns - 1]);
++        }
++    }
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,20 +1,15 @@
+-//! gfx: the mathematics of drawing and motion. Step 44: shapes and counting, the last step of Image processing.
+-//! `zig build run` counts the coins in the photo. `zig build run -- count photo.ppm` counts the things in a photo of your
+-//! own, on a plain ground. `zig build run -- move` shows how it does that, step by step, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 45: ASCII art.
++//! `zig build run` draws the photo in letters. `zig build run -- dark photo.ppm 100` does it with a photo of your own, in
++//! 100 columns, and `paper` instead of `dark` is for black letters on white. `zig build run -- move` turns a ring in the
++//! light, until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const blobs = @import("blobs.zig");
++const ascii = @import("ascii.zig");
+ const coins = @import("coins.zig");
+-const Color = @import("color.zig").Color;
+-const edges = @import("edges.zig");
+-const half = @import("half.zig");
++const donut = @import("donut.zig");
+ const photo_ = @import("photo.zig");
+ const picture_ = @import("picture.zig");
+ const Picture = picture_.Picture;
+-const resize = @import("resize.zig");
+-
+-const white: Color = .{ .r = 255, .g = 255, .b = 255 };
+-const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -24,54 +19,17 @@ pub fn main(init: std.process.Init) !void {
+     const arena = init.arena.allocator();
+ 
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { count, move };
+-    const mode = if (args.len < 2) Mode.count else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("count or move, and then a PPM file\n");
+-    const photo = if (args.len > 2) load(init, args[2]) catch |e|
+-        return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 1, 0.12);
+-
+-    // For counting, more than 320 pixels across only take longer.
+-    const enough = if (photo.width > 320) try sized(arena, photo, 320) else photo;
+-    switch (mode) {
+-        .count => try count(arena, out, enough),
+-        .move => try move(init, out, enough),
+-    }
+-}
++    const Mode = enum { dark, paper, move };
++    const mode = if (args.len < 2) Mode.dark else std.meta.stringToEnum(Mode, args[1]) orelse
++        return out.writeAll("dark, paper or move, and then a PPM file and how many columns\n");
++    if (mode == .move) return move(init, out);
+ 
+-fn count(arena: std.mem.Allocator, out: *std.Io.Writer, photo: Picture) !void {
+-    const things = try blobs.things(arena, photo);
+-    const marked: Picture = .{ .width = photo.width, .height = photo.height, .colors = try arena.dupe(Color, photo.colors) };
+-    const arm: i32 = @max(photo.width / 40, 1);
+-    for (things) |thing| {
+-        const x: i32 = @intFromFloat(@round(thing.x));
+-        const y: i32 = @intFromFloat(@round(thing.y));
+-        var k = -arm;
+-        while (k <= arm) : (k += 1) {
+-            marked.set(.{ .x = x + k, .y = y }, white);
+-            marked.set(.{ .x = x, .y = y + k }, white);
+-        }
+-    }
+-    try half.show(try small(arena, marked), out);
+-    for (things, 1..) |thing, i| {
+-        const color = photo.at(.{ .x = @intFromFloat(thing.x), .y = @intFromFloat(thing.y) }).?.*;
+-        try out.print("{d:>2}  ", .{i});
+-        try color.paint(out, "    ");
+-        try out.print("  at {d:>3.0}, {d:>3.0}   {d:>4} pixels inside\n", .{ thing.x, thing.y, thing.size });
+-    }
+-    try out.print("{d} things\n", .{things.len});
+-}
+-
+-/// As wide as this, and as high as it has to be, so that a circle stays a circle.
+-fn sized(arena: std.mem.Allocator, picture: Picture, wide: u31) !Picture {
+-    const high: u31 = @intCast(@max((@as(u64, picture.height) * wide + picture.width / 2) / picture.width, 1));
+-    // Smaller: the average of all. Larger: something in between.
+-    if (wide < picture.width) return resize.average(arena, picture, wide, high);
+-    return resize.between(arena, picture, wide, high);
++    const photo = if (args.len > 2) load(init, args[2]) catch |e|
++        return out.print("{s} can't be read: {t}\n", .{ args[2], e }) else try coins.photo(arena, 4, 0.05);
++    const columns = std.fmt.parseInt(u31, if (args.len > 3) args[3] else "72", 10) catch 0;
++    if (columns == 0 or columns > 1000) return out.writeAll("the last one should be a number from 1 to 1000\n");
++    try ascii.draw(arena, photo, columns, if (mode == .paper) .paper else .dark, out);
+ }
+ 
+ fn load(init: std.process.Init, path: []const u8) !Picture {
+@@ -80,66 +38,28 @@ fn load(init: std.process.Init, path: []const u8) !Picture {
+     return photo_.read(arena, bytes);
+ }
+ 
+-/// At most 80 columns wide, for the terminal.
+-fn small(arena: std.mem.Allocator, picture: Picture) !Picture {
+-    return if (picture.width <= 80) picture else sized(arena, picture, 80);
+-}
+-
+-/// The photo, its outlines, the outlines grown, and then one thing after another.
+-fn move(init: std.process.Init, out: *std.Io.Writer, photo: Picture) !void {
+-    const arena = init.arena.allocator();
+-    const outline: blobs.Mask = .{ .width = photo.width, .on = try edges.find(arena, photo, 2, 0.15, 0.4) };
+-    const grown = try outline.grown(arena);
+-    const clean = try (try (try grown.turnedAround(arena)).shrunk(arena)).grown(arena);
+-    const names = try arena.alloc(u32, clean.on.len);
+-    const found = try blobs.find(arena, clean, names);
+-
++/// Turns the ring, both ways at once, until you press Ctrl+C.
++fn move(init: std.process.Init, out: *std.Io.Writer) !void {
+     try out.writeAll("\x1b[2J");
+-    while (true) {
+-        try frame(init, out, photo, "the photo", 1200);
+-        try frame(init, out, try drawn(arena, outline, photo.height), "its outlines", 1200);
+-        try frame(init, out, try drawn(arena, grown, photo.height), "grown, so that the gaps close", 1200);
+-        const now = try drawn(arena, grown, photo.height);
+-        var number: usize = 0;
+-        for (found, 1..) |blob, name| {
+-            if (blob.at_edge) continue;
+-            number += 1;
+-            for (now.colors, names, photo.colors) |*color, one, was| if (one == name) {
+-                color.* = was;
+-            };
+-            var text: [32]u8 = undefined;
+-            try frame(init, out, now, try std.fmt.bufPrint(&text, "{d}", .{number}), 300);
+-        }
+-        try init.io.sleep(.fromMilliseconds(1500), .awake);
++    var time: f32 = 0;
++    while (true) : (time += 0.04) {
++        try out.writeAll("\x1b[H");
++        for (donut.draw(time, time * 0.4)) |line| try out.print("{s}\n", .{line});
++        try out.flush();
++        try init.io.sleep(.fromMilliseconds(40), .awake);
+     }
+ }
+-
+-fn frame(init: std.process.Init, out: *std.Io.Writer, picture: Picture, text: []const u8, rest: i64) !void {
+-    try out.writeAll("\x1b[H");
+-    try half.show(try small(init.arena.allocator(), picture), out);
+-    try out.print("{s}\x1b[K", .{text});
+-    try out.flush();
+-    try init.io.sleep(.fromMilliseconds(rest), .awake);
+-}
+-
+-fn drawn(arena: std.mem.Allocator, mask: blobs.Mask, height: u31) !Picture {
+-    const picture: Picture = try .init(arena, @intCast(mask.width), height, black);
+-    for (picture.colors, mask.on) |*color, on| if (on) {
+-        color.* = white;
+-    };
+-    return picture;
+-}
+ 
+ test {
+     _ = @import("angle.zig");
+     _ = @import("art.zig");
++    _ = ascii;
+     _ = @import("ball.zig");
+     _ = @import("bird.zig");
+     _ = @import("blend.zig");
+-    _ = blobs;
++    _ = @import("blobs.zig");
+     _ = @import("bounce.zig");
+     _ = @import("camera.zig");
+     _ = @import("canvas.zig");
+@@ -150,15 +70,16 @@ test {
+     _ = @import("cube.zig");
+     _ = @import("depth.zig");
+     _ = @import("direction.zig");
++    _ = donut;
+     _ = @import("ease.zig");
+-    _ = edges;
+-    _ = @import("few.zig");
+-    _ = @import("geometry.zig");
++    _ = @import("edges.zig");
+     _ = @import("editor.zig");
++    _ = @import("few.zig");
+     _ = @import("fill.zig");
+     _ = @import("film.zig");
+     _ = @import("filter.zig");
+-    _ = half;
++    _ = @import("geometry.zig");
++    _ = @import("half.zig");
+     _ = @import("hills.zig");
+     _ = @import("history.zig");
+     _ = @import("hit.zig");
+@@ -177,7 +98,7 @@ test {
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+     _ = @import("quaternion.zig");
+-    _ = resize;
++    _ = @import("resize.zig");
+     _ = @import("ride.zig");
+     _ = @import("rider.zig");
+     _ = @import("road.zig");

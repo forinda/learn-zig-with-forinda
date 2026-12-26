@@ -1,0 +1,62 @@
+{{-- One braille character: eight dots, eight bits (the Braille dots page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  // Column, row, and the bit it stands for.
+  const places = [
+    [0, 0, 0],
+    [0, 1, 1],
+    [0, 2, 2],
+    [1, 0, 3],
+    [1, 1, 4],
+    [1, 2, 5],
+    [0, 3, 6],
+    [1, 3, 7],
+  ] as const
+  let dots = state(0b01010011)
+  const on = (bit: number) => ((dots >> bit) & 1) === 1
+  const flip = (bit: number) => (dots ^= 1 << bit)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 12 8" role="group" aria-label="Eight dots. Click one to turn it on or off">
+    <path class="grid" [d]="grid(4, 0, 4, 8, 2)" />
+    @for (place of places; track place[2]) {
+      <g style="cursor: pointer" (click)="flip(place[2])">
+        <rect width="2" height="2" fill="transparent" [x]="4 + 2 * place[0]" [y]="2 * place[1]" />
+        <circle
+          r="0.75"
+          stroke="#2f6fe0"
+          stroke-width="0.08"
+          [cx]="5 + 2 * place[0]"
+          [cy]="1 + 2 * place[1]"
+          [fill]="on(place[2]) ? '#2f6fe0' : 'transparent'"
+        />
+        <text
+          font-size="0.8"
+          text-anchor="middle"
+          [x]="5 + 2 * place[0]"
+          [y]="1.28 + 2 * place[1]"
+          [fill]="on(place[2]) ? '#fff' : '#2f6fe0'"
+        >
+          {{ 2 ** place[2] }}
+        </text>
+      </g>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Pattern
+      <input type="range" min="0" max="255" [value]="dots" (input)="dots = Number($event.target.value)" />
+      <output>{{ dots }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    {{ dots.toString(2).padStart(8, '0') }} · U+{{ (0x2800 + dots).toString(16) }} ·
+    {{ String.fromCodePoint(0x2800 + dots) }}
+  </p>
+  <figcaption>
+    A square holds one dot, and all eight are one character. Click a dot to turn it on or off. The number in it is what
+    it's worth. Or move the slider through all 256.
+  </figcaption>
+</figure>
