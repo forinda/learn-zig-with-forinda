@@ -1,0 +1,971 @@
+diff --git src/crew.zig src/crew.zig
+--- src/crew.zig
++++ src/crew.zig
+@@ -11,73 +11,88 @@ const Pictures = @import("digits.zig").Pictures;
+ const training = @import("training.zig");
+ 
+-pub const Crew = struct {
+-    helpers: []Helper,
++/// Several threads that find the slopes of a batch together. `Job` says what one helper does: it holds whatever that
++/// piece of work needs and has `run(graph, params) !Id`, which builds the graph with those weights and returns the loss.
++pub fn Crew(comptime Job: type) type {
++    return struct {
++        helpers: []Helper,
+ 
+-    /// The weights are the same for all helpers. But each one collects its slopes in a place of its own, so nobody gets in the
+-    /// way of the others.
+-    const Helper = struct {
+-        scratch: std.heap.ArenaAllocator,
+-        params: []Grid,
+-        result: anyerror!f64 = 0,
++        const Self = @This();
+ 
+-        fn work(helper: *Helper, net: anytype, inputs: Grid, answers: []const usize) void {
+-            helper.result = helper.learn(net, inputs, answers);
+-        }
++        /// The weights are the same for all helpers. But each one collects its slopes in a place of its own, so nobody gets in the
++        /// way of the others.
++        const Helper = struct {
++            scratch: std.heap.ArenaAllocator,
++            params: []Grid,
++            result: anyerror!f64 = 0,
+ 
+-        fn learn(helper: *Helper, net: anytype, inputs: Grid, answers: []const usize) !f64 {
+-            defer _ = helper.scratch.reset(.retain_capacity);
+-            var own = net;
+-            own.params = helper.params;
+-            var graph: Graph = .{ .arena = helper.scratch.allocator() };
+-            const loss = try graph.cost(try own.forward(&graph, inputs), answers);
+-            graph.backward(loss);
+-            return graph.at(loss).values[0];
+-        }
+-    };
++            fn work(helper: *Helper, job: Job) void {
++                helper.result = helper.learn(job);
++            }
+ 
+-    pub fn init(arena: Allocator, count: usize, params: []const Grid) !Crew {
+-        const helpers = try arena.alloc(Helper, count);
+-        for (helpers) |*helper| {
+-            helper.* = .{ .scratch = .init(std.heap.page_allocator), .params = try arena.dupe(Grid, params) };
+-            for (helper.params) |*param| {
+-                param.slopes = try arena.alloc(f64, param.values.len);
+-                @memset(param.slopes, 0);
++            fn learn(helper: *Helper, job: Job) !f64 {
++                defer _ = helper.scratch.reset(.retain_capacity);
++                var graph: Graph = .{ .arena = helper.scratch.allocator() };
++                const loss = try job.run(&graph, helper.params);
++                graph.backward(loss);
++                return graph.at(loss).values[0];
+             }
+-        }
+-        return .{ .helpers = helpers };
+-    }
++        };
+ 
+-    pub fn deinit(crew: Crew) void {
+-        for (crew.helpers) |helper| helper.scratch.deinit();
+-    }
++        pub fn init(arena: Allocator, count: usize, params: []const Grid) !Self {
++            const helpers = try arena.alloc(Helper, count);
++            for (helpers) |*helper| {
++                helper.* = .{ .scratch = .init(std.heap.page_allocator), .params = try arena.dupe(Grid, params) };
++                for (helper.params) |*param| {
++                    param.slopes = try arena.alloc(f64, param.values.len);
++                    @memset(param.slopes, 0);
++                }
++            }
++            return .{ .helpers = helpers };
++        }
+ 
+-    /// Adds the slopes of a batch to those of `net`, and returns its loss. Each helper gets an equal part of the rows.
+-    pub fn slopes(crew: Crew, net: anytype, inputs: Grid, answers: []const usize) !f64 {
+-        const part = answers.len / crew.helpers.len;
+-        std.debug.assert(part * crew.helpers.len == answers.len);
+-        var threads: [64]std.Thread = undefined;
+-        var started: usize = 0;
+-        defer for (threads[0..started]) |thread| thread.join();
+-        for (crew.helpers, 0..) |*helper, i| {
+-            const rows: Grid = .{ .rows = part, .cols = inputs.cols, .values = inputs.values[i * part * inputs.cols ..][0 .. part * inputs.cols], .slopes = &.{} };
+-            threads[i] = try std.Thread.spawn(.{}, Helper.work, .{ helper, net, rows, answers[i * part ..][0..part] });
+-            started += 1;
++        pub fn deinit(crew: Self) void {
++            for (crew.helpers) |helper| helper.scratch.deinit();
+         }
+-        for (threads[0..started]) |thread| thread.join();
+-        started = 0;
+-        var loss: f64 = 0;
+-        const share = 1 / @as(f64, @floatFromInt(crew.helpers.len));
+-        for (crew.helpers) |helper| {
+-            loss += share * try helper.result;
+-            for (net.params, helper.params) |param, own| {
+-                for (param.slopes, own.slopes) |*sum, *slope| {
+-                    sum.* += share * slope.*;
+-                    slope.* = 0;
++
++        /// Adds the slopes of one job each to those of `params`, and returns the mean loss. One job per helper.
++        pub fn slopes(crew: Self, params: []const Grid, jobs: []const Job) !f64 {
++            std.debug.assert(jobs.len == crew.helpers.len);
++            var threads: [64]std.Thread = undefined;
++            var started: usize = 0;
++            defer for (threads[0..started]) |thread| thread.join();
++            for (crew.helpers, jobs, 0..) |*helper, job, i| {
++                threads[i] = try std.Thread.spawn(.{}, Helper.work, .{ helper, job });
++                started += 1;
++            }
++            for (threads[0..started]) |thread| thread.join();
++            started = 0;
++            var loss: f64 = 0;
++            const share = 1 / @as(f64, @floatFromInt(crew.helpers.len));
++            for (crew.helpers) |helper| {
++                loss += share * try helper.result;
++                for (params, helper.params) |param, own| {
++                    for (param.slopes, own.slopes) |*sum, *slope| {
++                        sum.* += share * slope.*;
++                        slope.* = 0;
++                    }
+                 }
+             }
++            return loss;
+         }
+-        return loss;
++    };
++}
++
++/// One helper's share of a batch of pictures: the rows it was given, through the network.
++pub const Batch = struct {
++    net: Network,
++    inputs: Grid,
++    answers: []const usize,
++
++    pub fn run(job: Batch, graph: *Graph, params: []Grid) !graphs.Id {
++        var own = job.net;
++        own.params = params;
++        return graph.cost(try own.forward(graph, job.inputs), job.answers);
+     }
+ };
+@@ -85,7 +100,7 @@ pub const Crew = struct {
+ /// One round, as in training.zig, but with a crew. `vary` may change each picture before the network gets it.
+ pub fn round(
+-    crew: Crew,
++    crew: Crew(Batch),
+     scratch: *std.heap.ArenaAllocator,
+     net: anytype,
+     optimizer: *Optimizer,
+@@ -104,7 +119,14 @@ pub fn round(
+         const answers = try scratch.allocator().alloc(usize, size);
+         training.fill(pictures, order[b * size ..][0..size], inputs, answers);
+         if (vary) |change| for (0..size) |row| change(random, inputs.values[3072 * row ..][0..3072]);
+-        sum += try crew.slopes(net, inputs, answers);
++        const jobs = try scratch.allocator().alloc(Batch, crew.helpers.len);
++        const part = size / jobs.len;
++        for (jobs, 0..) |*job, i| job.* = .{
++            .net = net,
++            .inputs = .{ .rows = part, .cols = inputs.cols, .values = inputs.values[i * part * inputs.cols ..][0 .. part * inputs.cols], .slopes = &.{} },
++            .answers = answers[i * part ..][0..part],
++        };
++        sum += try crew.slopes(net.params, jobs);
+         optimizer.step(net.params);
+     }
+     return sum / @as(f64, @floatFromInt(batches));
+@@ -127,12 +149,18 @@ test "four helpers find the same slopes as one graph" {
+     graph.backward(cost);
+     const expected = try arena.allocator().dupe(f64, net.params[0].slopes);
+ 
+-    const crew: Crew = try .init(arena.allocator(), 4, net.params);
++    const crew: Crew(Batch) = try .init(arena.allocator(), 4, net.params);
+     defer crew.deinit();
++    var jobs: [4]Batch = undefined;
++    for (&jobs, 0..) |*job, i| job.* = .{
++        .net = net,
++        .inputs = .{ .rows = 2, .cols = 3, .values = inputs.values[i * 6 ..][0..6], .slopes = &.{} },
++        .answers = answers[i * 2 ..][0..2],
++    };
+     // Two batches: the helpers mustn't bring along anything from the one before.
+     for (0..2) |_| {
+         for (net.params) |param| @memset(param.slopes, 0);
+-        const loss = try crew.slopes(net, inputs, &answers);
++        const loss = try crew.slopes(net.params, &jobs);
+         try std.testing.expectApproxEqAbs(graph.at(cost).values[0], loss, 1e-12);
+         for (expected, net.params[0].slopes) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-12);
+     }
+diff --git src/graph.zig src/graph.zig
+--- src/graph.zig
++++ src/graph.zig
+@@ -1,6 +1,7 @@
+ //! Writes down every operation while it calculates, and then finds all slopes by itself, from the end back to the start.
+ 
+ const std = @import("std");
++const kernels = @import("kernels.zig");
+ const Allocator = std.mem.Allocator;
+ 
+@@ -60,9 +61,12 @@ const Op = union(enum) {
+     soft: Id,
+     join: [2]Id,
+     spin: Id,
+-    cost: struct { scores: Id, answers: []const usize },
++    cost: struct { scores: Id, answers: []const usize, chances: []f64 },
+ };
+ 
++/// The slow way round is kept so this step can measure it. Everything else uses the fast one.
++pub var softmax_once = true;
++
+ pub const Graph = struct {
+     arena: Allocator,
+     nodes: std.ArrayList(struct { grid: Grid, op: Op }) = .empty,
+@@ -122,7 +126,7 @@ pub const Graph = struct {
+         for (0..x.rows) |r| for (0..x.cols) |k| {
+             const v = x.values[r * x.cols + k];
+             if (v == 0) continue; // four of five pixels are empty
+-            for (out[r * y.cols ..][0..y.cols], y.values[k * y.cols ..][0..y.cols]) |*sum, w| sum.* += v * w;
++            kernels.axpy(out[r * y.cols ..][0..y.cols], y.values[k * y.cols ..][0..y.cols], v);
+         };
+         return id;
+     }
+@@ -290,10 +294,12 @@ pub const Graph = struct {
+     pub fn cost(graph: *Graph, scores: Id, answers: []const usize) !Id {
+         const x = graph.at(scores);
+         std.debug.assert(x.rows == answers.len);
+-        const id = try graph.new(1, 1, .{ .cost = .{ .scores = scores, .answers = answers } });
++        // Every word's share of each row, worked out once here and read again on the way back.
++        const chances = try graph.arena.alloc(f64, x.values.len);
++        const id = try graph.new(1, 1, .{ .cost = .{ .scores = scores, .answers = answers, .chances = chances } });
+         for (answers, 0..) |answer, r| {
+-            const row = x.values[r * x.cols ..][0..x.cols];
+-            graph.at(id).values[0] -= @log(share(row, answer)) / @as(f64, @floatFromInt(x.rows));
++            shares(x.values[r * x.cols ..][0..x.cols], chances[r * x.cols ..][0..x.cols]);
++            graph.at(id).values[0] -= @log(chances[r * x.cols + answer]) / @as(f64, @floatFromInt(x.rows));
+         }
+         return id;
+     }
+@@ -308,7 +314,7 @@ pub const Graph = struct {
+             i -= 1;
+             const node = graph.nodes.items[i];
+             const out = node.grid;
+-            switch (node.op) {
++            op: switch (node.op) {
+                 .leaf => {},
+                 .add => |of| {
+                     const x = graph.at(of[0]);
+@@ -331,16 +337,14 @@ pub const Graph = struct {
+                 .dot => |of| {
+                     const x = graph.at(of[0]);
+                     const y = graph.at(of[1]);
+-                    for (0..x.rows) |r| for (0..x.cols) |k| {
+-                        const v = x.values[r * x.cols + k];
++                    for (0..x.rows) |r| {
+                         const s = out.slopes[r * y.cols ..][0..y.cols];
+-                        if (v != 0) for (y.slopes[k * y.cols ..][0..y.cols], s) |*slope, one| {
+-                            slope.* += one * v;
+-                        };
+-                        if (x.slopes.len > 0) for (y.values[k * y.cols ..][0..y.cols], s) |w, one| {
+-                            x.slopes[r * x.cols + k] += one * w;
+-                        };
+-                    };
++                        for (0..x.cols) |k| {
++                            const v = x.values[r * x.cols + k];
++                            if (v != 0) kernels.axpy(y.slopes[k * y.cols ..][0..y.cols], s, v);
++                            if (x.slopes.len > 0) x.slopes[r * x.cols + k] += kernels.inner(y.values[k * y.cols ..][0..y.cols], s);
++                        }
++                    }
+                 },
+                 .tanh => |of| for (graph.at(of).slopes, out.slopes, out.values) |*a, s, v| {
+@@ -425,16 +429,28 @@ pub const Graph = struct {
+                     }
+                 },
+                 .spin => |of| turnPairs(out, out.slopes, graph.at(of).slopes, -1), // the slopes are turned back
+                 .cost => |of| {
+                     const x = graph.at(of.scores);
+-                    for (of.answers, 0..) |answer, r| {
+-                        const row = x.values[r * x.cols ..][0..x.cols];
+-                        for (x.slopes[r * x.cols ..][0..x.cols], 0..) |*a, c| {
+-                            const truth: f64 = if (c == answer) 1 else 0;
+-                            a.* += out.slopes[0] * (share(row, c) - truth) / @as(f64, @floatFromInt(x.rows));
++                    const each = out.slopes[0] / @as(f64, @floatFromInt(x.rows));
++                    if (!softmax_once) {
++                        // How this step found it. `share` works out the whole row to answer about one word, so asking it
++                        // for every word in turn does the row over again 2,048 times.
++                        for (of.answers, 0..) |answer, r| {
++                            const row = x.values[r * x.cols ..][0..x.cols];
++                            for (x.slopes[r * x.cols ..][0..x.cols], 0..) |*a, c| {
++                                a.* += each * (share(row, c) - @as(f64, if (c == answer) 1 else 0));
++                            }
+                         }
++                        break :op;
++                    }
++                    for (of.answers, 0..) |answer, r| {
++                        const chances = of.chances[r * x.cols ..][0..x.cols];
++                        for (x.slopes[r * x.cols ..][0..x.cols], chances) |*a, chance| a.* += each * chance;
++                        x.slopes[r * x.cols + answer] -= each;
+                     }
+                 },
+             }
+         }
+     }
+@@ -495,12 +511,30 @@ fn usual(row: []const f64) [2]f64 {
+     return .{ middle, @sqrt(square) };
+ }
+ 
++/// Softmax for a whole row at once: each score's share of the total. Asking `share` for one score at a time does the
++/// same work over again for every score, which costs nothing with 24 words and a great deal with 2,048.
++pub fn shares(scores: []const f64, out: []f64) void {
++    var most = -std.math.inf(f64);
++    for (scores) |score| most = @max(most, score);
++    var sum: f64 = 0;
++    for (scores, out) |score, *chance| {
++        chance.* = @exp(score - most);
++        sum += chance.*;
++    }
++    for (out) |*chance| chance.* /= sum;
++}
++
++
+ /// Softmax for one of the scores.
+ pub fn share(scores: []const f64, which: usize) f64 {
+     var sum: f64 = 0;
+     for (scores) |score| sum += @exp(score - scores[which]);
+     return 1 / sum;
+ }
+ 
+ test "one neuron, with the numbers worked out by hand" {
+@@ -629,8 +663,8 @@ test "each row gives out shares, and only to what came before" {
+     var graph: Graph = .{ .arena = arena.allocator() };
+     const grid: Grid = try .init(arena.allocator(), 3, 3);
+     @memcpy(grid.values, &[_]f64{ 5, 9, 9, 1, 1, 9, 2, 1, 0 });
+-    const shares = graph.at(try graph.soft(try graph.leaf(grid))).values;
+-    for (shares, [_]f64{ 1, 0, 0, 0.5, 0.5, 0, 0.665, 0.245, 0.090 }) |found, right| try std.testing.expectApproxEqAbs(right, found, 1e-3);
++    const each = graph.at(try graph.soft(try graph.leaf(grid))).values;
++    for (each, [_]f64{ 1, 0, 0, 0.5, 0.5, 0, 0.665, 0.245, 0.090 }) |found, right| try std.testing.expectApproxEqAbs(right, found, 1e-3);
+ }
+ 
+diff --git src/kernels.zig src/kernels.zig
+new file mode 100644
+--- /dev/null
++++ src/kernels.zig
+@@ -0,0 +1,52 @@
++//! The two inner loops of a matrix multiply, written so the machine can do several numbers at once.
++
++const std = @import("std");
++
++/// Both ways are kept so this step can measure them against each other. The project uses `wide`.
++pub var way: enum { plain, wide } = .wide;
++
++/// How many f64 fit in one register of this machine: 4 with AVX2, 2 with plain SSE, 8 with AVX-512.
++pub const wide = std.simd.suggestVectorLength(f64) orelse 1;
++const Wide = @Vector(wide, f64);
++
++/// out += v * in, number by number.
++pub fn axpy(out: []f64, in: []const f64, v: f64) void {
++    if (way == .plain) {
++        for (out, in) |*sum, w| sum.* += v * w;
++        return;
++    }
++    const all = out.len / wide * wide;
++    const spread: Wide = @splat(v);
++    var i: usize = 0;
++    while (i < all) : (i += wide) {
++        const have: Wide = out[i..][0..wide].*;
++        const with: Wide = in[i..][0..wide].*;
++        out[i..][0..wide].* = have + spread * with;
++    }
++    while (i < out.len) : (i += 1) out[i] += v * in[i];
++}
++
++
++/// The sum of a times b, number by number.
++pub fn inner(a: []const f64, b: []const f64) f64 {
++    if (way == .plain) {
++        var total: f64 = 0;
++        for (a, b) |x, y| total += x * y;
++        return total;
++    }
++    const all = a.len / wide * wide;
++    var sums: Wide = @splat(0);
++    var i: usize = 0;
++    while (i < all) : (i += wide) {
++        const x: Wide = a[i..][0..wide].*;
++        const y: Wide = b[i..][0..wide].*;
++        sums += x * y;
++    }
++    var sum = @reduce(.Add, sums);
++    while (i < a.len) : (i += 1) sum += a[i] * b[i];
++    return sum;
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,17 +1,13 @@
+-//! ai: artificial intelligence from the ground up. Step 36: the order of adjectives, a rule nobody is taught.
+-//! `zig build run` trains four networks and compares them with counting. `write`, `judge`, `ladder` and `unseen`
+-//! move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 37: where the training time goes, and what each way of going
++//! faster gives back. `zig build run` measures it all. `time`, `wide` and `threads` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const adjectives = @import("adjectives.zig");
++const crews = @import("crew.zig");
+ const graphs = @import("graph.zig");
+-const order = @import("order.zig");
+-const sentences = @import("sentences.zig");
+-const training = @import("training.zig");
++const kernels = @import("kernels.zig");
++const speed = @import("speed.zig");
+ const Gpt = @import("gpt.zig").Gpt;
+ 
+-const batches = 800;
+-
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [8192]u8 = undefined;
+     var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+@@ -20,19 +16,14 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, write, judge, ladder, unseen };
++    const Mode = enum { all, time, wide, threads };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("write, judge, ladder or unseen\n");
+-    var seed: u64 = undefined;
+-    init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+-    var prng: std.Random.DefaultPrng = .init(seed);
+-    const random = prng.random();
++        return out.writeAll("time, wide or threads\n");
+     switch (mode) {
+-        .all => try all(out),
+-        .write => try writeMode(init.io, arena, random, out),
+-        .judge => try judgeMode(init.io, arena, random, out),
+-        .ladder => try ladderMode(init.io, arena, random, out),
+-        .unseen => try unseenMode(init.io, arena, random, out),
++        .all => try all(init.io, arena, out),
++        .time => try timeMode(init.io, arena, out),
++        .wide => try wideMode(init.io, out),
++        .threads => try threadsMode(init.io, arena, out),
+     }
+ }
+ 
+@@ -41,244 +32,181 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+     try io.sleep(.fromMilliseconds(milliseconds), .awake);
+ }
+ 
+-fn name(word: u8) []const u8 {
+-    return adjectives.vocabulary[word];
+-}
+-
+-/// One network and one table, learning from the same phrases.
+-const Pupil = struct {
+-    seed: u64,
+-    seen: [3]f64 = @splat(0),
+-    unseen: f64 = 0,
+-    table_seen: f64 = 0,
+-    table_unseen: f64 = 0,
+-    wrong_rungs: usize = 0,
+-
+-    fn go(pupil: *Pupil) void {
+-        pupil.study() catch |err| std.debug.panic("{t}", .{err});
++/// A network of the size stage 8 trains, and a batch of make-believe text to put through it.
++const Bench = struct {
++    net: Gpt,
++    texts: [][]const u8,
++    answers: [][]const usize,
++    scratch: std.heap.ArenaAllocator,
++
++    fn init(arena: std.mem.Allocator) !Bench {
++        var prng: std.Random.DefaultPrng = .init(37);
++        const net: Gpt = try .init(arena, prng.random(), speed.options);
++        const texts, const answers = try speed.invent(arena, prng.random(), speed.batch);
++        return .{ .net = net, .texts = texts, .answers = answers, .scratch = .init(std.heap.page_allocator) };
+     }
+ 
+-    fn study(pupil: *Pupil) !void {
+-        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-        defer arena.deinit();
+-        var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-        defer scratch.deinit();
+-        var prng: std.Random.DefaultPrng = .init(pupil.seed);
+-        const random = prng.random();
+-        var net: Gpt = try .init(arena.allocator(), random, order.options);
+-        for (0..batches) |done| _ = try order.batch(&scratch, &net, random, done, batches);
+-
+-        for (&pupil.seen, 2..) |*share, many| {
+-            defer _ = scratch.reset(.retain_capacity);
+-            share.* = try order.judges(&net, scratch.allocator(), random, false, many, 400);
++    /// One batch, with the fastest first one thrown away so the measurement isn't about cold memory.
++    fn run(bench: *Bench, io: std.Io, rounds: usize) !speed.Split {
++        _ = try speed.once(io, &bench.scratch, &bench.net, bench.texts, bench.answers);
++        var total: speed.Split = .{ .forward = 0, .backward = 0, .step = 0 };
++        for (0..rounds) |_| {
++            const one = try speed.once(io, &bench.scratch, &bench.net, bench.texts, bench.answers);
++            total.forward += one.forward;
++            total.backward += one.backward;
++            total.step += one.step;
+         }
+-        _ = scratch.reset(.retain_capacity);
+-        pupil.unseen = try order.judges(&net, scratch.allocator(), random, true, 0, 400);
+-
+-        const table: adjectives.Table = try .init(arena.allocator());
+-        table.learn(random, batches * 32);
+-        pupil.table_seen = order.tells(table, random, false, 3, 400);
+-        pupil.table_unseen = order.tells(table, random, true, 0, 400);
+-
+-        _ = scratch.reset(.retain_capacity);
+-        var rungs: [adjectives.kinds][adjectives.kinds]f64 = undefined;
+-        try order.ladder(&net, scratch.allocator(), &rungs);
+-        for (rungs, 0..) |row, earlier| for (row, 0..) |share, later| {
+-            if (earlier == later) continue;
+-            const wants: f64 = if (earlier < later) 1 else 0;
+-            pupil.wrong_rungs += @intFromBool(@abs(share - wants) > 0.5);
+-        };
++        const many: f64 = @floatFromInt(rounds);
++        return .{ .forward = total.forward / many, .backward = total.backward / many, .step = total.step / many };
+     }
+ };
+ 
+-fn all(out: *std.Io.Writer) !void {
+-    var pupils: [4]Pupil = undefined;
+-    var threads: [pupils.len]std.Thread = undefined;
+-    for (&threads, &pupils, 36..) |*thread, *pupil, seed| {
+-        pupil.* = .{ .seed = seed };
+-        thread.* = try .spawn(.{}, Pupil.go, .{pupil});
+-    }
+-    for (threads) |thread| thread.join();
+-
+-    try out.writeAll("the right order picked, of two\n\n              network                          counting\nnetwork  2 adj  3 adj  4 adj  kinds never seen   seen  never seen\n");
+-    for (pupils, 1..) |pupil, number| try out.print("{d:>7} {d:>5.0}% {d:>6.0}% {d:>6.0}% {d:>17.0}% {d:>6.0}% {d:>11.0}%\n", .{
+-        number, 100 * pupil.seen[0], 100 * pupil.seen[1], 100 * pupil.seen[2], 100 * pupil.unseen, 100 * pupil.table_seen, 100 * pupil.table_unseen,
+-    });
+-    try out.writeAll("\nof the 56 pairs of kinds, how many the network has the wrong way round\n");
+-    for (pupils, 1..) |pupil, number| try out.print("{d:>7} {d:>5}\n", .{ number, pupil.wrong_rungs });
+-}
+-
+-/// A network that knows the order, from the file, or trained now and kept.
+-fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !Gpt {
+-    var prng: std.Random.DefaultPrng = .init(36);
+-    var net: Gpt = try .init(arena, prng.random(), order.options);
+-    if (training.load(io, arena, "order.net", net.params)) return net else |err| if (err != error.FileNotFound) return err;
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    for (0..batches) |done| {
+-        _ = try order.batch(&scratch, &net, prng.random(), done, batches);
+-        if (done % 40 == 0) {
+-            try out.print("\rit learns first, just this once: {d}%", .{100 * done / batches});
+-            try out.flush();
+-        }
+-    }
+-    try training.save(io, arena, "order.net", net.params);
+-    return net;
+-}
+-
+-/// The trained writer makes phrases of its own. Every one should be in the right order.
+-fn writeMode(io: std.Io, arena: std.mem.Allocator, random: std.Random, out: *std.Io.Writer) !void {
+-    const net = try trained(io, arena, out);
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    var good: usize = 0;
+-    var count: usize = 0;
+-    while (true) {
+-        defer _ = scratch.reset(.retain_capacity);
+-        var graph: graphs.Graph = .{ .arena = scratch.allocator() };
+-        const own = try sentences.leaves(&graph, net.params);
+-        var phrase: adjectives.Phrase = .{};
+-        var text: [8]u8 = @splat(adjectives.edge);
+-        for (1..text.len) |len| {
+-            const scores = graph.at(try net.scores(&graph, own, text[0..len]));
+-            const row = scores.values[(len - 1) * scores.cols ..];
+-            var left = random.float(f64);
+-            var word: u8 = adjectives.edge;
+-            for (0..adjectives.vocabulary.len) |i| {
+-                left -= graphs.share(row, i);
+-                if (left < 0) {
+-                    word = @intCast(i);
+-                    break;
+-                }
+-            }
+-            if (word == adjectives.edge or len == text.len - 1) break;
+-            text[len] = word;
+-            phrase.words[len - 1] = word;
+-            phrase.len = len;
+-        }
+-        count += 1;
+-        const right = phrase.len > 2 and adjectives.allows(phrase);
+-        good += @intFromBool(right);
+-        try out.print("\x1b[2J\x1b[Hthe network writes\n\n  ", .{});
+-        try phrase.text(out);
+-        try out.print("\n\n{s}\n\n{d} of {d} in the right order\n", .{
+-            if (right) "\x1b[32mthe order is right\x1b[0m" else "\x1b[31mnot a phrase in the right order\x1b[0m",
+-            good,
+-            count,
++fn all(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var bench: Bench = try .init(arena);
++    defer bench.scratch.deinit();
++    var weights: usize = 0;
++    for (bench.net.params) |param| weights += param.values.len;
++    const adds = try speed.mulAdds(&bench.net, &bench.scratch, bench.texts, bench.answers);
++    try out.print(
++        "{d} words, {d} numbers a word, {d} blocks: {d} weights\na batch of {d} pieces of writing, {d} words each, asks for {d:.0} million multiply-adds\n\n",
++        .{ speed.options.words, speed.options.size, speed.options.depth, weights, speed.batch, speed.length, @as(f64, @floatFromInt(adds)) / 1e6 },
++    );
++
++    try out.writeAll("one batch, in one thread, in milliseconds\n\nsoftmax  inner loops  forward  backward   step   batch\n");
++    for ([_]bool{ false, true }) |once| for ([_]@TypeOf(kernels.way){ .plain, .wide }) |way| {
++        graphs.softmax_once = once;
++        kernels.way = way;
++        const split = try bench.run(io, if (once) 3 else 1);
++        try out.print("{s:>7}  {t:>11} {d:>8.0} {d:>9.0} {d:>6.0} {d:>7.0}\n", .{
++            if (once) "once" else "per word",
++            way,
++            split.forward,
++            split.backward,
++            split.step,
++            split.forward + split.backward + split.step,
++        });
++    };
++    graphs.softmax_once = true;
++    kernels.way = .wide;
++
++    const cores = std.Thread.getCpuCount() catch 1;
++    const alone = try bench.run(io, 3);
++    const one = alone.forward + alone.backward + alone.step;
++    try out.print(
++        "\nthe same batch over several threads, each with its own graph and its own slopes ({d} threads on this machine)\n\nthreads   batch   speed-up   per thread   spawning and adding up alone\n{d:>7} {d:>7.0} {d:>10.2} {d:>12.0}% {d:>29.1} ms\n",
++        .{ cores, 1, one, 1.0, 100.0, try speed.overhead(io, arena, &bench.net, 1) },
++    );
++    for ([_]usize{ 2, 3, 4, 6, 12 }) |many| {
++        if (many > cores or speed.batch % many != 0) continue;
++        const crew: crews.Crew(speed.Writing) = try .init(arena, many, bench.net.params);
++        defer crew.deinit();
++        _ = try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
++        var sum: f64 = 0;
++        for (0..3) |_| sum += try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
++        const took = sum / 3;
++        try out.print("{d:>7} {d:>7.0} {d:>10.2} {d:>12.0}% {d:>29.1} ms\n", .{
++            many,
++            took,
++            one / took,
++            100 * (one / took) / @as(f64, @floatFromInt(many)),
++            try speed.overhead(io, arena, &bench.net, many),
+         });
+-        try pause(io, out, 1200);
+     }
+ }
+ 
+-/// Two orders of the same words, and how surprised the network is by each.
+-fn judgeMode(io: std.Io, arena: std.mem.Allocator, random: std.Random, out: *std.Io.Writer) !void {
+-    const net = try trained(io, arena, out);
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
++/// The three parts of a batch, as a bar each, with the two improvements switched on in turn.
++fn timeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var bench: Bench = try .init(arena);
++    defer bench.scratch.deinit();
++    const ways = [_]struct { once: bool, way: @TypeOf(kernels.way), name: []const u8 }{
++        .{ .once = false, .way = .plain, .name = "as it was" },
++        .{ .once = true, .way = .plain, .name = "softmax once a row" },
++        .{ .once = true, .way = .wide, .name = "and four numbers at a time" },
++    };
++    var found: [ways.len]speed.Split = undefined;
++    var most: f64 = 1;
+     while (true) {
+-        defer _ = scratch.reset(.retain_capacity);
+-        var graph: graphs.Graph = .{ .arena = scratch.allocator() };
+-        const own = try sentences.leaves(&graph, net.params);
+-        const right = adjectives.inOrder(random, 2 + random.uintLessThan(usize, 3));
+-        const wrong = adjectives.swapped(random, right);
+-        try out.writeAll("\x1b[2J\x1b[Hwhich one sounds like English?\n\n");
+-        var best: f64 = -1e9;
+-        var chosen: usize = 0;
+-        var surprises: [2]f64 = undefined;
+-        for ([_]adjectives.Phrase{ right, wrong }, 0..) |phrase, i| {
+-            surprises[i] = try order.surprise(&net, &graph, own, phrase);
+-            if (surprises[i] > best) {
+-                best = surprises[i];
+-                chosen = i;
++        for (ways, 0..) |one, i| {
++            graphs.softmax_once = one.once;
++            kernels.way = one.way;
++            found[i] = try bench.run(io, if (one.once) 3 else 1);
++            most = @max(most, found[i].forward + found[i].backward + found[i].step);
++            try out.writeAll("\x1b[2J\x1b[Hone batch, in one thread\n\n");
++            for (ways[0 .. i + 1], found[0 .. i + 1]) |which, split| {
++                const whole = split.forward + split.backward + split.step;
++                try out.print("{s:<28}", .{which.name});
++                for (0..@intFromFloat(@round(40 * whole / most))) |_| try out.writeAll("█");
++                try out.print(" {d:.0} ms\n", .{whole});
++                try out.print("{s:28}  forward {d:.0}, backward {d:.0}, step {d:.0}\n\n", .{ "", split.forward, split.backward, split.step });
+             }
++            try pause(io, out, 1200);
+         }
+-        for ([_]adjectives.Phrase{ right, wrong }, 0..) |phrase, i| {
+-            try out.print("  {s} ", .{if (i == chosen) "→" else " "});
+-            try phrase.text(out);
+-            try out.print("\n     {d:.2}\n", .{surprises[i]});
+-        }
+-        try out.print("\n{s}\n", .{if (chosen == 0) "\x1b[32mit picks the right order\x1b[0m" else "\x1b[31mit picks the wrong one\x1b[0m"});
+-        try pause(io, out, 1600);
++        try pause(io, out, 2500);
+     }
+ }
+ 
+-/// The eight kinds against each other. Below the line it should be full, above it empty.
+-fn ladderMode(io: std.Io, arena: std.mem.Allocator, random: std.Random, out: *std.Io.Writer) !void {
+-    _ = random;
+-    const net = try trained(io, arena, out);
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    var rungs: [adjectives.kinds][adjectives.kinds]f64 = undefined;
+-    try order.ladder(&net, scratch.allocator(), &rungs);
++/// One number at a time against four, on the loop that matters most.
++fn wideMode(io: std.Io, out: *std.Io.Writer) !void {
++    var at: usize = 0;
+     while (true) {
+-        for (0..adjectives.kinds + 1) |upto| {
+-            try out.writeAll("\x1b[2J\x1b[Hhow often the network puts the row's kind before the column's\n\n          ");
+-            for (0..adjectives.kinds) |later| try out.print("{s:>5}", .{@tagName(@as(adjectives.Kind, @fromBackingInt(@intCast(later))))[0..@min(4, @tagName(@as(adjectives.Kind, @fromBackingInt(@intCast(later)))).len)]});
+-            try out.writeAll("\n");
+-            for (rungs, 0..) |row, earlier| {
+-                if (earlier >= upto) break;
+-                try out.print("{s:>9} ", .{@tagName(@as(adjectives.Kind, @fromBackingInt(@intCast(earlier))))});
+-                for (row, 0..) |share, later| {
+-                    if (earlier == later) try out.writeAll("    ·") else try out.print("{d:>4.0}%", .{100 * share});
++        for ([_]usize{ 1, kernels.wide }) |lanes| {
++            at = 0;
++            while (at < 32) : (at += lanes) {
++                try out.print("\x1b[2J\x1b[H{d} number{s} at a time\n\nout += v * in\n\n", .{ lanes, if (lanes == 1) "" else "s" });
++                for (0..32) |i| {
++                    const inside = i >= at and i < at + lanes;
++                    try out.print("{s}{s}\x1b[0m", .{ if (inside) "\x1b[32m" else "", if (i < at) "█" else if (inside) "▓" else "░" });
+                 }
+-                try out.writeAll("\n");
++                try out.print("\n\n{d} of 32 done\n", .{@min(32, at + lanes)});
++                try pause(io, out, if (lanes == 1) 90 else 260);
+             }
+-            try pause(io, out, 500);
++            try pause(io, out, 900);
+         }
+-        try pause(io, out, 2500);
+     }
+ }
+-
+-/// The two pairs of kinds that never stood together, and what each judge makes of them.
+-fn unseenMode(io: std.Io, arena: std.mem.Allocator, random: std.Random, out: *std.Io.Writer) !void {
+-    const net = try trained(io, arena, out);
+-    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer scratch.deinit();
+-    const table: adjectives.Table = try .init(arena);
+-    table.learn(random, batches * 32);
+-    var counts: [2][2]usize = @splat(@splat(0));
++
++/// Helpers taking a share of the batch each, and what the clock says.
++fn threadsMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var bench: Bench = try .init(arena);
++    defer bench.scratch.deinit();
++    const cores = std.Thread.getCpuCount() catch 1;
++    const alone = try bench.run(io, 2);
++    const one = alone.forward + alone.backward + alone.step;
+     while (true) {
+-        for (0..40) |i| {
+-            defer _ = scratch.reset(.retain_capacity);
+-            var graph: graphs.Graph = .{ .arena = scratch.allocator() };
+-            const own = try sentences.leaves(&graph, net.params);
+-            const right = adjectives.onlyHeld(random, i % adjectives.held.len);
+-            const wrong = adjectives.swapped(random, right);
+-            const by_net = try order.prefers(&net, &graph, own, right, wrong);
+-            const by_table = table.says(random, right) and !table.says(random, wrong);
+-            counts[0][@intFromBool(by_net)] += 1;
+-            counts[1][@intFromBool(by_table)] += 1;
+-            try out.writeAll("\x1b[2J\x1b[Hkinds that never stood together while training\n\n  ");
+-            try right.text(out);
+-            try out.writeAll("\n  ");
+-            try wrong.text(out);
+-            try out.writeAll("\n\n");
+-            for ([_][]const u8{ "network ", "counting" }, counts) |who, count| {
+-                const all_tries: f64 = @floatFromInt(count[0] + count[1]);
+-                try out.print("{s} ", .{who});
+-                for (0..@round(40 * @as(f64, @floatFromInt(count[1])) / all_tries)) |_| try out.writeAll("█");
+-                try out.print(" {d} of {d}\n", .{ count[1], count[0] + count[1] });
++        for ([_]usize{ 1, 2, 3, 4, 6, 12 }) |many| {
++            if (many > cores or speed.batch % many != 0) continue;
++            var took = one;
++            if (many > 1) {
++                const crew: crews.Crew(speed.Writing) = try .init(arena, many, bench.net.params);
++                defer crew.deinit();
++                _ = try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
++                took = try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
++            }
++            try out.print("\x1b[2J\x1b[H{d} thread{s}, {d} pieces of writing each\n\n", .{ many, if (many == 1) "" else "s", speed.batch / many });
++            for (0..many) |_| {
++                for (0..speed.batch / many) |_| try out.writeAll("█");
++                try out.writeAll("\n");
+             }
+-            try pause(io, out, 500);
++            try out.print("\n{d:.0} ms, {d:.2} times as fast as one thread, {d:.0}% of ideal\n", .{ took, one / took, 100 * (one / took) / @as(f64, @floatFromInt(many)) });
++            try pause(io, out, 1600);
+         }
+-        try pause(io, out, 2000);
+-        counts = @splat(@splat(0));
++        try pause(io, out, 1500);
+     }
+ }
+ 
+ test {
+-    _ = adjectives;
+-    _ = order;
++    _ = @import("adjectives.zig");
++    _ = @import("kernels.zig");
++    _ = @import("speed.zig");
++    _ = @import("order.zig");
+     _ = @import("stories.zig");
+     _ = @import("gpt.zig");
+     _ = @import("block.zig");
+diff --git src/speed.zig src/speed.zig
+new file mode 100644
+--- /dev/null
++++ src/speed.zig
+@@ -0,0 +1,154 @@
++//! Where the time goes in a training batch, and how much each way of going faster gives back.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const crews = @import("crew.zig");
++const graphs = @import("graph.zig");
++const sentences = @import("sentences.zig");
++const Gpt = @import("gpt.zig").Gpt;
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++
++/// A model the size of the one stage 8 trains: 2,048 pieces, 128 numbers a word, four blocks.
++pub const options: Gpt.Options = .{ .words = 2048, .size = 128, .heads = 4, .depth = 4 };
++pub const length = 64;
++pub const batch = 12;
++
++/// One helper's share of a batch of text: a few pieces of writing, each read and guessed word by word.
++pub const Writing = struct {
++    net: *const Gpt,
++    texts: []const []const u8,
++    answers: []const []const usize,
++
++    pub fn run(job: Writing, graph: *Graph, params: []Grid) !Id {
++        const own = try sentences.leaves(graph, params);
++        var sum = try graph.number(0);
++        for (job.texts, job.answers) |text, next| {
++            sum = try graph.add(sum, try graph.cost(try job.net.scores(graph, own, text), next));
++        }
++        return graph.times(sum, try graph.number(1 / @as(f64, @floatFromInt(job.texts.len))));
++    }
++};
++
++/// Make-believe text: the shapes are what matter for the time, not what the words say.
++pub fn invent(arena: Allocator, random: std.Random, many: usize) !struct { [][]const u8, [][]const usize } {
++    const texts = try arena.alloc([]const u8, many);
++    const answers = try arena.alloc([]const usize, many);
++    for (texts, answers) |*text, *next| {
++        const letters = try arena.alloc(u8, length);
++        const wanted = try arena.alloc(usize, length);
++        for (letters, wanted) |*letter, *answer| {
++            letter.* = random.int(u8);
++            answer.* = random.uintLessThan(usize, options.words);
++        }
++        text.* = letters;
++        next.* = wanted;
++    }
++    return .{ texts, answers };
++}
++
++/// One batch in one thread, with the times of its three parts.
++pub const Split = struct { forward: f64, backward: f64, step: f64 };
++
++pub fn once(io: std.Io, scratch: *std.heap.ArenaAllocator, net: *Gpt, texts: []const []const u8, answers: []const []const usize) !Split {
++    defer _ = scratch.reset(.retain_capacity);
++    var graph: Graph = .{ .arena = scratch.allocator() };
++    const own = try sentences.leaves(&graph, net.params);
++    var clock: std.Io.Timestamp = .now(io, .awake);
++    var sum = try graph.number(0);
++    for (texts, answers) |text, next| {
++        sum = try graph.add(sum, try graph.cost(try net.scores(&graph, own, text), next));
++    }
++    const loss = try graph.times(sum, try graph.number(1 / @as(f64, @floatFromInt(texts.len))));
++    const forward = since(io, clock);
++    clock = .now(io, .awake);
++    graph.backward(loss);
++    const backward = since(io, clock);
++    clock = .now(io, .awake);
++    net.optimizer.step(net.params);
++    return .{ .forward = forward, .backward = backward, .step = since(io, clock) };
++}
++
++/// The same batch over several threads, each with its own graph and its own slopes.
++pub fn together(io: std.Io, crew: crews.Crew(Writing), net: *Gpt, texts: []const []const u8, answers: []const []const usize) !f64 {
++    const part = texts.len / crew.helpers.len;
++    var jobs: [64]Writing = undefined;
++    for (0..crew.helpers.len) |i| jobs[i] = .{ .net = net, .texts = texts[i * part ..][0..part], .answers = answers[i * part ..][0..part] };
++    const clock: std.Io.Timestamp = .now(io, .awake);
++    _ = try crew.slopes(net.params, jobs[0..crew.helpers.len]);
++    net.optimizer.step(net.params);
++    return since(io, clock);
++}
++
++/// What the threads cost whatever the work is: starting them, and adding every helper's slopes into one set.
++pub fn overhead(io: std.Io, arena: Allocator, net: *Gpt, many: usize) !f64 {
++    const crew: crews.Crew(Writing) = try .init(arena, many, net.params);
++    defer crew.deinit();
++    var nothing: [64]Writing = undefined;
++    for (0..many) |i| nothing[i] = .{ .net = net, .texts = &.{}, .answers = &.{} };
++    _ = try crew.slopes(net.params, nothing[0..many]);
++    const clock: std.Io.Timestamp = .now(io, .awake);
++    for (0..5) |_| _ = try crew.slopes(net.params, nothing[0..many]);
++    return since(io, clock) / 5;
++}
++
++pub fn since(io: std.Io, start: std.Io.Timestamp) f64 {
++    return @as(f64, @floatFromInt(start.untilNow(io, .awake).toNanoseconds())) / 1e6;
++}
++
++/// How many multiply-adds a batch asks for, counted from the shapes of its matrices.
++pub fn mulAdds(net: *const Gpt, scratch: *std.heap.ArenaAllocator, texts: []const []const u8, answers: []const []const usize) !usize {
++    defer _ = scratch.reset(.retain_capacity);
++    var graph: Graph = .{ .arena = scratch.allocator() };
++    const own = try sentences.leaves(&graph, net.params);
++    for (texts, answers) |text, next| _ = try graph.cost(try net.scores(&graph, own, text), next);
++    var sum: usize = 0;
++    for (graph.nodes.items) |node| switch (node.op) {
++        .dot => |of| sum += graph.at(of[0]).rows * graph.at(of[0]).cols * graph.at(of[1]).cols,
++        else => {},
++    };
++    return sum;
++}
++
++test "a batch over four threads finds the same slopes as one thread" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const small: Gpt.Options = .{ .words = 32, .size = 16, .heads = 2, .depth = 2 };
++    var prng: std.Random.DefaultPrng = .init(37);
++    var net: Gpt = try .init(arena.allocator(), prng.random(), small);
++    const texts = try arena.allocator().alloc([]const u8, 8);
++    const answers = try arena.allocator().alloc([]const usize, 8);
++    for (texts, answers) |*text, *next| {
++        const letters = try arena.allocator().alloc(u8, 6);
++        const wanted = try arena.allocator().alloc(usize, 6);
++        for (letters, wanted) |*letter, *answer| {
++            letter.* = prng.random().uintLessThan(u8, small.words);
++            answer.* = prng.random().uintLessThan(usize, small.words);
++        }
++        text.* = letters;
++        next.* = wanted;
++    }
++
++    // All eight in one graph.
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const job: Writing = .{ .net = &net, .texts = texts, .answers = answers };
++    const loss = try job.run(&graph, net.params);
++    graph.backward(loss);
++    const alone = try arena.allocator().dupe(f64, net.params[0].slopes);
++
++    for (net.params) |param| @memset(param.slopes, 0);
++    const crew: crews.Crew(Writing) = try .init(arena.allocator(), 4, net.params);
++    defer crew.deinit();
++    var jobs: [4]Writing = undefined;
++    for (&jobs, 0..) |*piece, i| piece.* = .{ .net = &net, .texts = texts[i * 2 ..][0..2], .answers = answers[i * 2 ..][0..2] };
++    const shared = try crew.slopes(net.params, &jobs);
++    try std.testing.expectApproxEqAbs(graph.at(loss).values[0], shared, 1e-12);
++    for (alone, net.params[0].slopes) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-12);
++}
