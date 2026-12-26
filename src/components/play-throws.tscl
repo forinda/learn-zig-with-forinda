@@ -1,0 +1,88 @@
+{{-- A die that is thrown again and again, and the share of each face (the Random samples page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const LAST = 3000
+  const draw = chance(4)
+  const numbers = Array.from({ length: LAST }, draw)
+  let throws = state(20)
+  let six = state(17)
+  const counts = () => {
+    const out = [0, 0, 0, 0, 0, 0]
+    // From 0 to 1, the six has the last piece, and the others share the rest.
+    for (const u of numbers.slice(0, throws)) out[u >= 1 - six / 100 ? 5 : Math.floor((5 * u) / (1 - six / 100))]!++
+    return out
+  }
+  const bars = () =>
+    counts()
+      .map((n, i) => 'M' + (i + 0.6) + ' 0v' + (-10 * n) / throws + 'h0.8V0Z')
+      .join('')
+  const lines = () =>
+    Array.from({ length: 6 }, (_, i) => 'M' + (i + 0.5) + ' ' + (i === 5 ? -six / 10 : (six - 100) / 50) + 'h1').join(
+      '',
+    )
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    throws = throws >= LAST ? 1 : Math.min(LAST, throws + Math.ceil(throws / 25))
+    timer = setTimeout(tick, throws >= LAST ? 1500 : 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      throws = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -6 7 7"
+    role="img"
+    aria-label="Six bars, one for each face of a die, and an orange line for the chance of each"
+  >
+    <path class="grid" [d]="grid(0, -6, 7, 7)" />
+    <path class="ring" d="M0 0H7" />
+    <path class="fill" [d]="bars()" />
+    <path class="path" [d]="lines()" />
+    @for (face of [1, 2, 3, 4, 5, 6]; track face) {
+      <text y="0.65" font-size="0.5" text-anchor="middle" fill="currentColor" [x]="face">{{ face }}</text>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Throws
+      <input type="range" min="1" max="3000" step="1" [value]="throws" (input)="throws = Number($event.target.value)" />
+      <output>{{ throws }}</output></label
+    >
+    <label
+      >Chance of a six
+      <input type="range" min="5" max="60" step="1" [value]="six" (input)="six = Number($event.target.value)" />
+      <output>{{ six + '%' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ counts()[5] }} sixes in {{ throws }} throws, that's {{ ((100 * counts()[5]!) / throws).toFixed(1) }}%
+  </p>
+  <figcaption>
+    A square is 10% high. The bars are what came up, and the orange lines the chances. How many throws do you need until
+    you can tell a fair die from one whose six has 25%?
+  </figcaption>
+</figure>
