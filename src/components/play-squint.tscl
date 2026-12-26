@@ -1,0 +1,17 @@
+{{-- Black and white lines between two greys: from far away, only one of them matches (the Half the light page). Styled
+     in docs.css. --}}
+
+<figure class="play">
+  <div
+    class="play-squint"
+    role="img"
+    aria-label="A field of thin black and white lines, with a grey of 128 on its left and a grey of 188 on its right. From far away the lines look like 188"
+  >
+    <span>128</span>
+    <span>188</span>
+  </div>
+  <figcaption>
+    The lines in the middle are half black and half white. Step back, or half close your eyes, until you can't see them
+    any more. Which side do they look like?
+  </figcaption>
+</figure>
