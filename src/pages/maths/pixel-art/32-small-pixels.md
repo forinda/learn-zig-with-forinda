@@ -10,7 +10,7 @@ step: 32-small-pixels
 
 Mario was 12 pixels wide and 16 pixels high. That's 192 little squares, with three colours, and hundreds of millions of people know him.
 
-In this stage you build your own editor for pictures like that, in the terminal. With a pen, a bucket of paint, undo, and frames that move. At the end, a rider that you've drawn yourself rides in the race game of the course.
+In this stage you build your own editor for pictures like that, in the terminal. With a pen, a bucket of paint, undo, and frames that move. At the end, a rider that you've drawn yourself jumps over stones in a small game.
 
 First you need two things: a way to **write down** a small picture, and pixels that are small enough.
 
