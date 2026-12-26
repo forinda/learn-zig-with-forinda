@@ -1,0 +1,211 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,11 +1,12 @@
+-//! gfx: the mathematics of drawing and motion. Step 19: easing, or how it feels to go from one place to another.
+-//! `zig build run` prints the curves; `zig build run -- move` lets five balls race to and fro until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 20: springs, which pull back and are braked.
++//! `zig build run` prints what different braking does; `zig build run -- move` lets three springs chase a goal that jumps,
++//! until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const Canvas = @import("canvas.zig").Canvas;
+-const ease = @import("ease.zig");
+-const Curve = ease.Curve;
+-const Point = @import("geometry.zig").Point;
++const Clock = @import("motion.zig").Clock;
++const spring = @import("spring.zig");
++const Spring = spring.Spring;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -17,25 +18,25 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    try out.writeAll("time             0   0.25    0.5   0.75      1\n");
+-    for (std.enums.values(Curve)) |curve| {
+-        try out.print("{t:<13}", .{curve});
+-        for ([_]f32{ 0, 0.25, 0.5, 0.75, 1 }) |t| try out.print("{d:>5.2}  ", .{curve.at(t)});
+-        try out.writeAll("\n");
++    try out.print("stiffness 100, just right: {d}\n\nbraking   past the goal   settled after\n", .{spring.justRight(100)});
++    for ([_]f32{ 2, 6, 14, 20, 40, 80 }) |braking| {
++        const flight: spring.Flight = .of(100, braking);
++        try out.print("{d:>7}   {d:>11.0} %   {d:>11.2} s\n", .{ braking, flight.past * 100, flight.settled });
+     }
+ 
+-    // Three curves with time across and the way up, and a bent path.
+-    var pictures: [4]Canvas = @splat(.{});
+-    const a: Point = .{ .x = -5, .y = -4 };
+-    const b: Point = .{ .x = 5, .y = -4 };
+-    for (0..41) |i| {
+-        const t = @as(f32, @floatFromInt(i)) / 40;
+-        for (pictures[0..3], [_]Curve{ .gentle_end, .smooth, .overshoot }) |*picture, curve| {
+-            picture.plot(.{ .x = ease.mix(-5, 5, t), .y = ease.mix(-4, 4, curve.at(t)) }, '*');
++    // Time goes across, a whole second. The goal is the dashed line.
++    var pictures: [3]Canvas = @splat(.{});
++    for (&pictures, brakings) |*picture, braking| {
++        for (0..Canvas.width) |column| if (column % 2 == 0) {
++            picture.plot(.{ .x = (@as(f32, @floatFromInt(column)) - 11) / 2, .y = 1 }, '-');
++        };
++        var s: Spring = .{ .stiffness = 100, .braking = braking };
++        for (0..129) |i| {
++            picture.plot(.{ .x = @as(f32, @floatFromInt(i)) / 128 * 11 - 5.5, .y = s.at * 6 - 5 }, '*');
++            s.advance(1, Clock.step);
+         }
+-        pictures[3].plot(ease.bend(a, .{ .x = -2, .y = 12 }, b, t), 'o');
+     }
+-    try out.print("\n{s:<25}{s:<25}{s:<25}{s}\n", .{ "gentle_end", "smooth", "overshoot", "a bent path" });
++    try out.print("\n{s:<25}{s:<25}{s}\n", .{ "braking 4", "braking 20", "braking 60" });
+     for (0..Canvas.height) |row| {
+         for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
+         try out.writeAll("\n");
+@@ -44,25 +45,32 @@ pub fn main(init: std.process.Init) !void {
+ }
+ 
+-/// Five balls, one for each curve. They start and arrive together, until you press Ctrl+C.
++const brakings = [_]f32{ 4, 20, 60 };
++
++/// Three springs that chase the same goal, until you press Ctrl+C. The goal doesn't always wait for them.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    const curves = comptime std.enums.values(Curve);
+-    const track = 40;
+-    while (true) for ([_]bool{ true, false }) |there| for (0..60) |frame| {
+-        // They run for 45 frames, and then they rest for 15.
+-        const t = @min(@as(f32, @floatFromInt(frame)) / 45, 1);
+-        for (curves) |curve| {
+-            const from: f32 = if (there) 0 else track;
+-            const at = ease.mix(from, track - from, curve.at(t));
+-            var line: [track + 9]u8 = @splat(' ');
+-            line[4] = '|';
+-            line[4 + track] = '|';
+-            line[@intFromFloat(@round(at) + 4)] = 'O';
+-            try out.print("{t:<13}{s}\n", .{ curve, line });
++    var springs: [3]Spring = undefined;
++    for (&springs, brakings) |*s, braking| s.* = .{ .stiffness = 100, .braking = braking, .at = 15 };
++    const goals = [_]struct { at: f32, frames: usize }{
++        .{ .at = 35, .frames = 60 },
++        .{ .at = 15, .frames = 60 },
++        .{ .at = 35, .frames = 6 }, // it changes its mind on the way
++        .{ .at = 15, .frames = 54 },
++    };
++    var clock: Clock = .{};
++    while (true) for (goals) |goal| for (0..goal.frames) |_| {
++        for (0..clock.steps(0.033)) |_| {
++            for (&springs) |*s| s.advance(goal.at, Clock.step);
++        }
++        for (springs) |s| {
++            var line: [51]u8 = @splat(' ');
++            line[@intFromFloat(goal.at)] = '|';
++            line[@intFromFloat(@round(std.math.clamp(s.at, 0, 50)))] = 'O';
++            try out.print("braking {d:<4}{s}\n", .{ s.braking, line });
+         }
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+-        try out.print("\x1b[{d}A\x1b[J", .{curves.len});
++        try out.print("\x1b[{d}A\x1b[J", .{springs.len});
+     };
+ }
+@@ -74,7 +82,7 @@ test {
+     _ = @import("circle.zig");
+     _ = @import("cube.zig");
+     _ = @import("direction.zig");
+-    _ = ease;
++    _ = @import("ease.zig");
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+     _ = @import("matrix.zig");
+@@ -83,6 +91,7 @@ test {
+     _ = @import("part.zig");
+     _ = @import("place.zig");
+     _ = @import("quaternion.zig");
++    _ = spring;
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/spring.zig src/spring.zig
+new file mode 100644
+--- /dev/null
++++ src/spring.zig
+@@ -0,0 +1,88 @@
++//! A spring: it pulls towards a goal, and something brakes it.
++
++const std = @import("std");
++const Clock = @import("motion.zig").Clock;
++
++pub const Spring = struct {
++    /// How hard it pulls for each step away from the goal.
++    stiffness: f32,
++    /// How hard it's braked for each step a second of speed.
++    braking: f32,
++    at: f32 = 0,
++    speed: f32 = 0,
++
++    /// Moves on by `seconds`, towards `goal`. The goal may change at any time.
++    pub fn advance(spring: *Spring, goal: f32, seconds: f32) void {
++        const pull = spring.stiffness * (goal - spring.at) - spring.braking * spring.speed;
++        spring.speed += pull * seconds; // the speed first, as for the planet
++        spring.at += spring.speed * seconds;
++    }
++};
++
++/// The least braking that never lets it go past the goal.
++pub fn justRight(stiffness: f32) f32 {
++    return 2 * @sqrt(stiffness);
++}
++
++/// What a spring does on its way from 0 to 1.
++pub const Flight = struct {
++    /// How far past the goal it gets.
++    past: f32 = 0,
++    /// After how many seconds it stays within a hundredth of the goal.
++    settled: f32 = 0,
++
++    pub fn of(stiffness: f32, braking: f32) Flight {
++        var spring: Spring = .{ .stiffness = stiffness, .braking = braking };
++        var flight: Flight = .{};
++        for (1..10 * 128) |i| {
++            spring.advance(1, Clock.step);
++            flight.past = @max(flight.past, spring.at - 1);
++            if (@abs(spring.at - 1) > 0.01) flight.settled = @as(f32, @floatFromInt(i + 1)) * Clock.step;
++        }
++        return flight;
++    }
++};
++
++test "one step by hand" {
++    var spring: Spring = .{ .stiffness = 100, .braking = 20 };
++    spring.advance(1, 0.01);
++    try std.testing.expectApproxEqAbs(1, spring.speed, 0.0001);
++    try std.testing.expectApproxEqAbs(0.01, spring.at, 0.0001);
++    spring.advance(1, 0.01);
++    try std.testing.expectApproxEqAbs(1.79, spring.speed, 0.0001); // 100 × 0.99 - 20 × 1 = 79
++}
++
++test "just right never goes past, and a little less does" {
++    for ([_]f32{ 25, 100, 400 }) |stiffness| {
++        try std.testing.expect(Flight.of(stiffness, justRight(stiffness)).past < 0.0001);
++        try std.testing.expect(Flight.of(stiffness, justRight(stiffness) * 0.7).past > 0.01);
++    }
++}
++
++test "too much braking is slow as well" {
++    const right = Flight.of(100, 20).settled;
++    try std.testing.expect(Flight.of(100, 4).settled > 2 * right);
++    try std.testing.expect(Flight.of(100, 60).settled > 2 * right);
++}
++
++test "a new goal halfway doesn't change the speed with a jerk" {
++    var spring: Spring = .{ .stiffness = 100, .braking = 20 };
++    for (0..20) |_| spring.advance(1, Clock.step);
++    const before = spring.speed;
++    spring.advance(-1, Clock.step);
++    try std.testing.expect(spring.speed > 0 and before > 0); // it still goes on for a moment
++    for (0..256) |_| spring.advance(-1, Clock.step);
++    try std.testing.expectApproxEqAbs(-1, spring.at, 0.001);
++}
++
++test "with steps that are too long, it flies apart" {
++    var spring: Spring = .{ .stiffness = 100, .braking = 4 };
++    for (0..50) |_| spring.advance(1, 0.25);
++    try std.testing.expect(@abs(spring.at) > 1000);
++}
