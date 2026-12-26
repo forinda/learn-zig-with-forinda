@@ -1,0 +1,117 @@
+{{-- 48 rows that are dealt out to three parts (the Train, validate, test page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const ROWS = 48
+  const draw = chance(14)
+  let learn = state(60)
+  let choose = state(20)
+  let dealt = state(ROWS)
+  // The order in which the rows are dealt. The first 24 are a yes.
+  const straight = Array.from({ length: ROWS }, (_, i) => i)
+  const shuffled = () => {
+    const out = [...straight]
+    for (let left = ROWS; left > 1; left--) {
+      const other = Math.floor(draw() * left)
+      ;[out[left - 1], out[other]] = [out[other]!, out[left - 1]!]
+    }
+    return out
+  }
+  let order = state(shuffled())
+  const ends = () => {
+    const first = Math.round((ROWS * learn) / 100)
+    return [0, first, Math.min(ROWS, first + Math.round((ROWS * choose) / 100)), ROWS]
+  }
+  const names = ['learn', 'choose', 'report']
+  const place = (at: number) => {
+    const row = order[at]!
+    if (at >= dealt) return { row, x: row % 24, y: Math.floor(row / 24) }
+    const part = at < ends()[1]! ? 0 : at < ends()[2]! ? 1 : 2
+    const slot = at - ends()[part]!
+    return { row, x: slot % 24, y: 4 + 4 * part + Math.floor(slot / 24) }
+  }
+  const share = (part: number) => {
+    const rows = order.slice(ends()[part], Math.min(dealt, ends()[part + 1]!))
+    return rows.length ? Math.round((100 * rows.filter((row) => row < 24).length) / rows.length) + '%' : '-'
+  }
+  function again(next: number[]) {
+    order = next
+    dealt = ROWS
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (dealt >= ROWS) {
+      order = shuffled()
+      dealt = 0
+    } else dealt++
+    timer = setTimeout(tick, dealt >= ROWS ? 2000 : 90)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      dealt = ROWS
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-0.5 -0.5 25 15" role="img" aria-label="Orange and blue squares, dealt out to three parts">
+    <path class="grid" [d]="grid(0, 0, 24, 14)" />
+    @for (name of names; track name; let i = $index) {
+      <text x="0" [y]="3.7 + 4 * i" font-size="1.1">{{ name }}: {{ share(i) }} yes</text>
+    }
+    @for (row of order; track $index; let i = $index) {
+      <rect
+        [class]="row < 24 ? 'rider' : 'dot'"
+        width="0.8"
+        height="0.8"
+        [x]="place(i).x + 0.1"
+        [y]="place(i).y + 0.1"
+      />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="again(shuffled())">Shuffle</button>
+    <button type="button" (click)="again(straight)">Don't shuffle</button>
+    <label
+      >Learn
+      <input type="range" min="10" max="70" step="5" [value]="learn" (input)="learn = Number($event.target.value)" />
+      <output>{{ learn + '%' }}</output></label
+    >
+    <label
+      >Choose
+      <input type="range" min="5" max="20" step="5" [value]="choose" (input)="choose = Number($event.target.value)" />
+      <output>{{ choose + '%' }}</output></label
+    >
+    <label
+      >Dealt
+      <input type="range" min="0" max="48" step="1" [value]="dealt" (input)="dealt = Number($event.target.value)" />
+      <output>{{ dealt }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ ends()[1]! }} to learn, {{ ends()[2]! - ends()[1]! }} to choose, {{ ROWS - ends()[2]! }} to report
+  </p>
+  <figcaption>
+    A square is one row of the table: orange for yes, blue for no. In the table, all yes come first. What's in the last
+    part if you don't shuffle?
+  </figcaption>
+</figure>

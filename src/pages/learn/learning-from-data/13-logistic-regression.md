@@ -99,10 +99,8 @@ Then turn it on the 60 mails from [Bayes' rule](/ai/statistics/09-bayes-rule). E
 
 Tests first: before the first step, the loss is `@log(2)`. After 500 steps with rate 0.5, all 40 mails are right. How many of the 20 others? Look at the ten largest and the ten smallest weights, and compare them with those that were counted. Then let it run for 50,000 steps. What do the weights do? All 40 have been right for a long time, so why don't they ever stop growing?
 
+If you'd like more: astraight border isn't always enough. Put 100 riders in a ring around 50 others, and try to separate them. It doesn't work, however long you walk. Now give the model three inputs instead of two: $x$, $y$, and $x^2 + y^2$. Draw the border again. It's a circle! The model still only draws something straight. Where is it straight, then? And what would a network do if nobody told it about $x^2 + y^2$?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-A straight border isn't always enough. Put 100 riders in a ring around 50 others, and try to separate them. It doesn't work, however long you walk. Now give the model three inputs instead of two: $x$, $y$, and $x^2 + y^2$. Draw the border again. It's a circle! The model still only draws something straight. Where is it straight, then? And what would a network do if nobody told it about $x^2 + y^2$?

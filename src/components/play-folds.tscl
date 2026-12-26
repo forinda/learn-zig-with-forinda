@@ -1,0 +1,90 @@
+{{-- Cross-validation: each piece is asked once, the others are learned from (the Train, validate, test page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { moons, right } from '~/moons.ts'
+  const rows = moons(9, 150)
+  let pieces = state(5)
+  let k = state(7)
+  let turn = state(5)
+  const edge = (piece: number) => Math.round((rows.length * piece) / pieces)
+  const results = () =>
+    Array.from({ length: pieces }, (_, i) =>
+      right([...rows.slice(0, edge(i)), ...rows.slice(edge(i + 1))], k, rows.slice(edge(i), edge(i + 1))),
+    )
+  const shown = () => results().slice(0, turn)
+  const mean = () => (shown().length ? (100 * shown().reduce((a, b) => a + b, 0)) / shown().length : 0).toFixed(1)
+  const spread = () =>
+    shown().length
+      ? Math.round(100 * Math.min(...shown())) + '% to ' + Math.round(100 * Math.max(...shown())) + '%'
+      : '-'
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    turn = turn >= pieces ? 0 : turn + 1
+    timer = setTimeout(tick, turn >= pieces ? 2000 : 700)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      turn = pieces
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -0.3 16 10.6"
+    role="img"
+    aria-label="A bar cut into pieces for each turn, one piece orange, and a result beside it"
+  >
+    <path class="grid" [d]="grid(0, 0, 16, 10)" />
+    @for (result of shown(); track $index; let i = $index) {
+      <path class="fill" [d]="'M0 ' + (i + 0.15) + 'h10v0.7h-10z'" />
+      <path
+        class="rider"
+        [d]="'M' + (10 * i) / pieces + ' ' + (i + 0.15) + 'h' + 10 / pieces + 'v0.7h' + -10 / pieces + 'z'"
+      />
+      <path class="dot" [d]="'M11 ' + (i + 0.35) + 'h' + 5 * result + 'v0.3h' + -5 * result + 'z'" />
+    }
+    <path class="ring" d="M11 0V10M16 0V10" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Pieces
+      <input type="range" min="2" max="10" step="1" [value]="pieces" (input)="pieces = Number($event.target.value)" />
+      <output>{{ pieces }}</output></label
+    >
+    <label
+      >Neighbours
+      <input type="range" min="1" max="99" step="2" [value]="k" (input)="k = Number($event.target.value)" />
+      <output>{{ k }}</output></label
+    >
+    <label
+      >Turns
+      <input type="range" min="0" max="10" step="1" [value]="turn" (input)="turn = Number($event.target.value)" />
+      <output>{{ Math.min(turn, pieces) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">mean {{ mean() }}%, single turns {{ spread() }}</p>
+  <figcaption>
+    A line is one turn: the orange piece is asked, the pale ones are learned from. The blue bar is the share of right
+    answers, and the right edge is 100%. How far apart are the single turns, and how much does the mean move?
+  </figcaption>
+</figure>
