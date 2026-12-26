@@ -1,0 +1,443 @@
+diff --git src/cube.zig src/cube.zig
+--- src/cube.zig
++++ src/cube.zig
+@@ -31,7 +31,7 @@ fn corner(i: usize) Arrow3 {
+ }
+ 
+ /// The six sides. Seen from outside, the corners of each go round to the left.
+-const sides = [_][4]usize{
++pub const sides = [_][4]usize{
+     .{ 4, 5, 7, 6 }, .{ 1, 0, 2, 3 }, .{ 5, 1, 3, 7 }, .{ 0, 4, 6, 2 }, .{ 6, 7, 3, 2 }, .{ 0, 1, 5, 4 },
+ };
+ 
+diff --git src/depth.zig src/depth.zig
+new file mode 100644
+--- /dev/null
++++ src/depth.zig
+@@ -0,0 +1,118 @@
++//! A picture that remembers how near everything in it is.
++
++const std = @import("std");
++const Arrow3 = @import("ball.zig").Arrow3;
++const Camera = @import("camera.zig").Camera;
++const Color = @import("color.zig").Color;
++const fill = @import("fill.zig");
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++
++pub const DepthPicture = struct {
++    picture: Picture,
++    /// For each pixel, 1 divided by how far ahead it is: 0.5 for 2 metres, and 0 for nothing there yet.
++    nearness: []f32,
++
++    pub fn init(gpa: std.mem.Allocator, width: u31, height: u31) !DepthPicture {
++        const picture: Picture = try .init(gpa, width, height, undefined);
++        errdefer picture.deinit(gpa);
++        return .{ .picture = picture, .nearness = try gpa.alloc(f32, picture.colors.len) };
++    }
++
++    pub fn deinit(deep: DepthPicture, gpa: std.mem.Allocator) void {
++        gpa.free(deep.nearness);
++        deep.picture.deinit(gpa);
++    }
++
++    /// Empty again, for the next frame.
++    pub fn clear(deep: DepthPicture, color: Color) void {
++        @memset(deep.picture.colors, color);
++        deep.forget();
++    }
++
++    /// Keeps the colours, but not how near they are.
++    pub fn forget(deep: DepthPicture) void {
++        @memset(deep.nearness, 0);
++    }
++
++    /// Paints a pixel, unless something nearer is there already.
++    pub fn set(deep: DepthPicture, p: Pixel, nearness: f32, color: Color) void {
++        const spot = deep.picture.at(p) orelse return;
++        const i = spot - deep.picture.colors.ptr;
++        if (nearness <= deep.nearness[i]) return;
++        deep.nearness[i] = nearness;
++        spot.* = color;
++    }
++
++    /// A triangle in space. If one of its corners is behind you, it's left out.
++    pub fn triangle(deep: DepthPicture, camera: Camera, places: [3]Arrow3, color: Color) void {
++        var corners: [3]Pixel = undefined;
++        var near: [3]f32 = undefined;
++        for (places, &corners, &near) |place, *corner, *n| {
++            corner.* = camera.see(place) orelse return;
++            n.* = 1 / (place[2] - camera.at[2]);
++        }
++        var pixels = fill.Pixels.of(deep.picture, corners) orelse return;
++        while (pixels.next()) |spot| {
++            const s = spot.shares;
++            deep.set(spot.at, near[0] * s[0] + near[1] * s[1] + near[2] * s[2], color);
++        }
++    }
++};
++
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++const blue: Color = .{ .r = 0, .g = 0, .b = 255 };
++// One metre at a distance of one metre is 50 pixels.
++const eye: Camera = .of(100, 100, .{ 0, 0, 0 }, 90);
++
++test "two triangles go through each other, and the order makes no difference" {
++    const gpa = std.testing.allocator;
++    const one: DepthPicture = try .init(gpa, 100, 100);
++    defer one.deinit(gpa);
++    const other: DepthPicture = try .init(gpa, 100, 100);
++    defer other.deinit(gpa);
++    one.clear(black);
++    other.clear(black);
++
++    // One is near on the left, the other on the right.
++    const falling = [3]Arrow3{ .{ -2, -2, 3 }, .{ -2, 2, 3 }, .{ 4, 0, 6 } };
++    const rising = [3]Arrow3{ .{ 2, -2, 3 }, .{ 2, 2, 3 }, .{ -4, 0, 7 } };
++    one.triangle(eye, falling, red);
++    one.triangle(eye, rising, blue);
++    other.triangle(eye, rising, blue);
++    other.triangle(eye, falling, red);
++
++    try std.testing.expectEqualSlices(Color, one.picture.colors, other.picture.colors);
++    try std.testing.expectEqual(red, one.picture.at(.{ .x = 30, .y = 50 }).?.*);
++    try std.testing.expectEqual(blue, one.picture.at(.{ .x = 70, .y = 50 }).?.*);
++}
++
++test "halfway on the screen isn't halfway there" {
++    const gpa = std.testing.allocator;
++    const deep: DepthPicture = try .init(gpa, 100, 100);
++    defer deep.deinit(gpa);
++    deep.clear(black);
++    // A floor that's 1 metre below your eye, from 2 to 10 metres away: from row 75 up to row 55.
++    deep.triangle(eye, .{ .{ -2, -1, 2 }, .{ 2, -1, 2 }, .{ 0, -1, 10 } }, red);
++    const away = 1 / deep.nearness[65 * 100 + 50];
++    try std.testing.expectApproxEqAbs(3.33, away, 0.01);
++}
++
++test "a new frame has forgotten the last one" {
++    const gpa = std.testing.allocator;
++    const deep: DepthPicture = try .init(gpa, 2, 1);
++    defer deep.deinit(gpa);
++    deep.clear(black);
++    deep.set(.{ .x = 0, .y = 0 }, 0.5, red);
++    deep.set(.{ .x = 0, .y = 0 }, 0.4, blue);
++    try std.testing.expectEqual(red, deep.picture.colors[0]);
++    deep.clear(black);
++    deep.set(.{ .x = 0, .y = 0 }, 0.4, blue);
++    try std.testing.expectEqual(blue, deep.picture.colors[0]);
++}
+diff --git src/fill.zig src/fill.zig
+--- src/fill.zig
++++ src/fill.zig
+@@ -11,31 +11,66 @@ pub const Corner = struct { at: Pixel, color: Color };
+ 
+ pub fn triangle(picture: Picture, a: Corner, b: Corner, c: Corner) void {
+-    const whole = cross(a.at, b.at, c.at);
+-    if (whole == 0) return; // it's flat
+-    // The other way round: swap two corners, and it's the right way.
+-    if (whole < 0) return triangle(picture, a, c, b);
+-
+-    // Only the pixels in the box around it, and only those in the picture.
+-    const left = @max(0, @min(a.at.x, b.at.x, c.at.x));
+-    const right = @min(picture.width - 1, @max(a.at.x, b.at.x, c.at.x));
+-    const top = @max(0, @min(a.at.y, b.at.y, c.at.y));
+-    const bottom = @min(picture.height - 1, @max(a.at.y, b.at.y, c.at.y));
+-
+-    var y: i32 = top;
+-    while (y <= bottom) : (y += 1) {
+-        var x: i32 = left;
+-        while (x <= right) : (x += 1) {
+-            const p: Pixel = .{ .x = x, .y = y };
+-            // The area across from each corner. The three together are the whole one.
+-            const for_a = cross(b.at, c.at, p);
+-            const for_b = cross(c.at, a.at, p);
+-            const for_c = cross(a.at, b.at, p);
+-            if (!inside(for_a, b.at, c.at) or !inside(for_b, c.at, a.at) or !inside(for_c, a.at, b.at)) continue;
+-            picture.set(p, mixed(.{ a.color, b.color, c.color }, .{ part(for_a, whole), part(for_b, whole), part(for_c, whole) }));
++    var inside_it = Pixels.of(picture, .{ a.at, b.at, c.at }) orelse return;
++    while (inside_it.next()) |spot| picture.set(spot.at, mixed(.{ a.color, b.color, c.color }, spot.shares));
++}
++
++/// The pixels in a triangle, one after another, each with its shares of the three corners.
++pub const Pixels = struct {
++    corners: [3]Pixel,
++    whole: i64,
++    // The box around it, and only the part in the picture.
++    left: i32,
++    right: i32,
++    bottom: i32,
++    /// The pixel to look at next.
++    p: Pixel,
++
++    pub const Spot = struct { at: Pixel, shares: [3]f32 };
++
++    /// Null for a triangle that's flat.
++    pub fn of(picture: Picture, corners: [3]Pixel) ?Pixels {
++        const a, const b, const c = corners;
++        const whole = cross(a, b, c);
++        if (whole == 0) return null;
++        const left = @max(0, @min(a.x, b.x, c.x));
++        return .{
++            .corners = corners,
++            .whole = whole,
++            .left = left,
++            .right = @min(picture.width - 1, @max(a.x, b.x, c.x)),
++            .bottom = @min(picture.height - 1, @max(a.y, b.y, c.y)),
++            .p = .{ .x = left, .y = @max(0, @min(a.y, b.y, c.y)) },
++        };
++    }
++
++    pub fn next(pixels: *Pixels) ?Spot {
++        while (pixels.p.y <= pixels.bottom) {
++            const p = pixels.p;
++            pixels.p.x += 1;
++            if (p.x > pixels.right) {
++                pixels.p = .{ .x = pixels.left, .y = p.y + 1 };
++                continue;
++            }
++            if (pixels.sharesAt(p)) |shares| return .{ .at = p, .shares = shares };
+         }
++        return null;
+     }
+-}
++
++    /// The area across from each corner, as a part of the whole. Null if the pixel is outside.
++    fn sharesAt(pixels: Pixels, p: Pixel) ?[3]f32 {
++        const a, const b, const c = pixels.corners;
++        var shares: [3]f32 = undefined;
++        for (&shares, [3][2]Pixel{ .{ b, c }, .{ c, a }, .{ a, b } }) |*share, edge| {
++            const area = cross(edge[0], edge[1], p);
++            // If its corners go round the other way, everything is below 0, and each edge runs the other way.
++            const is_inside = if (pixels.whole > 0) inside(area, edge[0], edge[1]) else inside(-area, edge[1], edge[0]);
++            if (!is_inside) return null;
++            share.* = part(area, pixels.whole);
++        }
++        return shares;
++    }
++};
+ 
+ /// Twice the area of a triangle. Rows count down, so it's above 0 if the corners go round to the right on the screen.
+ fn cross(a: Pixel, b: Pixel, p: Pixel) i64 {
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,14 +1,14 @@
+-//! gfx: the mathematics of drawing and motion. Step 29: far things look small.
+-//! `zig build run` prints how tall a pole looks and draws a road, `zig build run -- save road.ppm` saves a large picture
+-//! of it, and `zig build run -- move` drives along it until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 30: what's in front.
++//! `zig build run` draws three planks in every order, `zig build run -- save planks.ppm` saves a large picture of them,
++//! `zig build run -- depth depth.ppm` one of how near everything is, and `zig build run -- move` turns them until you
++//! press Ctrl+C.
+ 
+ const std = @import("std");
+-const Camera = @import("camera.zig").Camera;
++const angle = @import("angle.zig");
+ const Color = @import("color.zig").Color;
+-const Picture = @import("picture.zig").Picture;
+-const road3d = @import("road3d.zig");
+-
+-const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const DepthPicture = @import("depth.zig").DepthPicture;
++const light = @import("light.zig");
++const planks = @import("planks.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -17,53 +17,76 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len == 3 and std.mem.eql(u8, args[1], "save")) return save(init, args[2]);
++    if (args.len == 3 and std.mem.eql(u8, args[1], "save")) return save(init, args[2], false);
++    if (args.len == 3 and std.mem.eql(u8, args[1], "depth")) return save(init, args[2], true);
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out);
+ 
+-    const camera: Camera = .of(960, 540, .{ 0, 1.6, 0 }, 55);
+-    try out.writeAll("a pole of 5 m\naway  foot in row  tall\n");
+-    for ([_]f32{ 5, 10, 20, 40, 80 }) |ahead| {
+-        const top = camera.see(.{ 4, 5, ahead }).?;
+-        const foot = camera.see(.{ 4, 0, ahead }).?;
+-        try out.print("{d:>2} m  {d:>11}  {d:>4}\n", .{ ahead, @abs(foot.y), @abs(foot.y - top.y) });
++    const right: DepthPicture = try .init(init.gpa, 200, 200);
++    defer right.deinit(init.gpa);
++    planks.all(right, 0);
++
++    const painted: DepthPicture = try .init(init.gpa, 200, 200);
++    defer painted.deinit(init.gpa);
++    const names = [_][]const u8{ "red", "green", "blue" };
++    try out.writeAll("order               wrong pixels\n                    painted  with depth\n");
++    for ([_][3]usize{ .{ 0, 1, 2 }, .{ 0, 2, 1 }, .{ 1, 0, 2 }, .{ 1, 2, 0 }, .{ 2, 0, 1 }, .{ 2, 1, 0 } }) |order| {
++        try out.print("{s:<6}{s:<6}{s:<6}", .{ names[order[0]], names[order[1]], names[order[2]] });
++        for ([_]bool{ true, false }, [_]usize{ 9, 12 }) |forgets, width| {
++            painted.clear(planks.back);
++            for (order) |number| {
++                planks.draw(painted, number, 0);
++                if (forgets) painted.forget();
++            }
++            var wrong: usize = 0;
++            for (painted.picture.colors, right.picture.colors) |a, b| wrong += @intFromBool(!std.meta.eql(a, b));
++            try out.print("{d:>[1]}", .{ wrong, width });
++        }
++        try out.writeAll("\n");
+     }
+     try out.writeAll("\n");
+ 
+-    const picture: Picture = try .init(init.gpa, 40, 22, black);
+-    defer picture.deinit(init.gpa);
+-    road3d.draw(picture, 0);
+-    try picture.show(out);
++    const small: DepthPicture = try .init(init.gpa, 36, 36);
++    defer small.deinit(init.gpa);
++    planks.all(small, 0);
++    try small.picture.show(out);
+ }
+ 
+-fn save(init: std.process.Init, path: []const u8) !void {
+-    const picture: Picture = try .init(init.gpa, 960, 540, black);
+-    defer picture.deinit(init.gpa);
+-    road3d.draw(picture, 70);
++fn save(init: std.process.Init, path: []const u8, only_depth: bool) !void {
++    const deep: DepthPicture = try .init(init.gpa, 800, 800);
++    defer deep.deinit(init.gpa);
++    planks.all(deep, 0);
++    if (only_depth) {
++        // The nearest is white, and where there's nothing it's black.
++        const least, const most = .{ 1.0 / 12.5, 1.0 / 9.2 };
++        for (deep.picture.colors, deep.nearness) |*color, nearness| {
++            const grey = light.numberFor(std.math.clamp((nearness - least) / (most - least), 0, 1));
++            color.* = .{ .r = grey, .g = grey, .b = grey };
++        }
++    }
+     const file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
+     defer file.close(init.io);
+     var buffer: [4096]u8 = undefined;
+     var writer = file.writer(init.io, &buffer);
+-    try picture.save(&writer.interface);
++    try deep.picture.save(&writer.interface);
+     try writer.interface.flush();
+ }
+ 
+-/// Drives along the road at 20 metres a second, until you press Ctrl+C.
++/// Turns the planks, 3 degrees for each frame, until you press Ctrl+C.
+ fn move(init: std.process.Init, out: *std.Io.Writer) !void {
+-    const picture: Picture = try .init(init.gpa, 40, 22, black);
+-    defer picture.deinit(init.gpa);
+-    var driven: f32 = 0;
+-    while (true) {
+-        road3d.draw(picture, driven);
+-        try picture.show(out);
++    const deep: DepthPicture = try .init(init.gpa, 36, 36);
++    defer deep.deinit(init.gpa);
++    var degrees: f32 = 0;
++    while (true) : (degrees = @mod(degrees + 3, 360)) {
++        planks.all(deep, angle.radians(degrees));
++        try deep.picture.show(out);
+         try out.flush();
+-        try init.io.sleep(.fromMilliseconds(40), .awake);
+-        try out.print("\x1b[{d}A", .{picture.height});
+-        driven += 0.8;
++        try init.io.sleep(.fromMilliseconds(50), .awake);
++        try out.print("\x1b[{d}A", .{deep.picture.height});
+     }
+ }
+@@ -79,6 +102,7 @@ test {
+     _ = @import("circle.zig");
+     _ = @import("color.zig");
+     _ = @import("cube.zig");
++    _ = @import("depth.zig");
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
+     _ = @import("geometry.zig");
+@@ -93,9 +117,10 @@ test {
+     _ = @import("part.zig");
+     _ = @import("picture.zig");
+     _ = @import("place.zig");
++    _ = planks;
+     _ = @import("quaternion.zig");
+     _ = @import("road.zig");
+-    _ = road3d;
++    _ = @import("road3d.zig");
+     _ = @import("spring.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+diff --git src/planks.zig src/planks.zig
+new file mode 100644
+--- /dev/null
++++ src/planks.zig
+@@ -0,0 +1,76 @@
++//! Three planks, each lying over the next one. No order of drawing them is right.
++
++const std = @import("std");
++const angle = @import("angle.zig");
++const Arrow3 = @import("ball.zig").Arrow3;
++const Camera = @import("camera.zig").Camera;
++const Color = @import("color.zig").Color;
++const cube = @import("cube.zig");
++const DepthPicture = @import("depth.zig").DepthPicture;
++const light = @import("light.zig");
++const turn = @import("turn.zig");
++
++pub const back: Color = .{ .r = 24, .g = 28, .b = 38 };
++const colors = [_]Color{ .{ .r = 235, .g = 95, .b = 70 }, .{ .r = 95, .g = 190, .b = 110 }, .{ .r = 80, .g = 140, .b = 235 } };
++
++/// One plank, with everything turned round the upright line by `a`.
++pub fn draw(deep: DepthPicture, number: usize, a: f32) void {
++    const camera: Camera = .of(deep.picture.width, deep.picture.height, .{ 0, 0, -10.5 }, 45);
++    const round = angle.radians(120) * @as(f32, @floatFromInt(number));
++
++    var corners: [8]Arrow3 = undefined;
++    for (&corners, 0..) |*corner, i| {
++        // As the corners of the cube: bit 0 is right, bit 1 up, and bit 2 is one of the two flat sides.
++        const along: f32 = if (i & 1 != 0) 3 else -3;
++        const up: f32 = if (i & 2 != 0) 1.6 else 0.6;
++        const thick: f32 = if (i & 4 != 0) 0.12 else -0.12;
++        // One end is nearer than the other. Then each plank is turned to its place in the ring.
++        const flat = turn.turned(.{ .x = along, .y = up }, round);
++        const side = turn.turned(.{ .x = flat.x, .y = along * 0.35 + thick }, a);
++        corner.* = .{ side.x, flat.y, side.y };
++    }
++
++    for (cube.sides, 0..) |s, i| {
++        // The narrow sides are darker, so that you can see how thick it is.
++        const color = if (i < 2) colors[number] else light.mix(back, colors[number], 0.4);
++        deep.triangle(camera, .{ corners[s[0]], corners[s[1]], corners[s[2]] }, color);
++        deep.triangle(camera, .{ corners[s[0]], corners[s[2]], corners[s[3]] }, color);
++    }
++}
++
++/// All three, in any order.
++pub fn all(deep: DepthPicture, a: f32) void {
++    deep.clear(back);
++    for (0..3) |number| draw(deep, number, a);
++}
++
++test "each of them is in front of the next one" {
++    const gpa = std.testing.allocator;
++    const deep: DepthPicture = try .init(gpa, 200, 200);
++    defer deep.deinit(gpa);
++    // Draw only two of the three, and see how many pixels each has. The one in front loses none.
++    for (0..3) |number| {
++        const next = (number + 1) % 3;
++        deep.clear(back);
++        draw(deep, number, 0);
++        const alone = count(deep, number);
++        draw(deep, next, 0);
++        try std.testing.expectEqual(alone, count(deep, number));
++
++        deep.clear(back);
++        draw(deep, next, 0);
++        const next_alone = count(deep, next);
++        draw(deep, number, 0);
++        try std.testing.expect(count(deep, next) < next_alone);
++    }
++}
++
++fn count(deep: DepthPicture, number: usize) usize {
++    var some: usize = 0;
++    for (deep.picture.colors) |color| some += @intFromBool(std.meta.eql(color, colors[number]));
++    return some;
++}

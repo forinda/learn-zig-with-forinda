@@ -308,6 +308,7 @@ export const maths: Project[] = [
       'I can draw straight lines on pixels with whole numbers, and save a picture that other programs can open',
       "I can fill triangles, run their corners' colours into each other, and join them without gaps",
       'I can turn places in space into pixels, and draw a road that runs to the horizon',
+      'I can draw things in any order, and still have the nearest one in front at every pixel',
     ],
   },
 ]
