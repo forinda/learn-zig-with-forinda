@@ -102,10 +102,3 @@ mark every place on the canvas that the guard can see.
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-A chase. A target moves round a circle, and a hunter follows it, about 20 times a second (the
-[game loop](/guide/terminal-game/37-the-game-loop) shows how). In each frame the hunter turns towards the target by at most 5
-degrees, then moves a little the way it's facing. Give the target twice the hunter's speed, then half. When does the hunter circle
-without ever catching it?
