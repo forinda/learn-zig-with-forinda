@@ -351,6 +351,7 @@ export const maths: Project[] = [
     buildsOn: ['basics', 'structure'],
     competencies: [
       "I can draw a photo and a turning shape with letters, bright where there's light",
+      'I can draw thin lines and photos in a terminal, with eight dots in each character',
     ],
   },
 ]
