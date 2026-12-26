@@ -1,0 +1,104 @@
+{{-- What a filter finds in a digit that moves, before and after pooling (the Convolutions page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { digit, shades } from '~/digits.ts'
+  import { moved, pool, slide } from '~/filters.ts'
+  const kinds = [
+    { name: 'left edge', weights: [-1, 0, 1, -1, 0, 1, -1, 0, 1] },
+    { name: 'right edge', weights: [1, 0, -1, 1, 0, -1, 1, 0, -1] },
+    { name: 'upper edge', weights: [-1, -1, -1, 0, 0, 0, 1, 1, 1] },
+    { name: 'lower edge', weights: [1, 1, 1, 0, 0, 0, -1, -1, -1] },
+    { name: 'slanted line', weights: [-1, -1, 2, -1, 2, -1, 2, -1, -1] },
+  ]
+  const draw = chance(12)
+  const all = Array.from({ length: 10 }, (_, which) => digit(which, draw))
+  let which = state(5)
+  let kind = state(0)
+  let right = state(1)
+  let time = 0
+  const large = (by: number) =>
+    slide(moved(all[which]!, by, 0), 28, kinds[kind]!.weights).map((v) => Math.min(1, v / 3))
+  const here = derived(() => large(right))
+  const home = derived(() => large(0))
+  // How many of the places with something in them aren't the same as before the move?
+  const other = (a: number[], b: number[]) => {
+    const some = a.map((v, i) => [v, b[i]!] as const).filter(([x, y]) => x > 0.2 || y > 0.2)
+    return Math.round((100 * some.filter(([x, y]) => Math.abs(x - y) > 0.2).length) / Math.max(1, some.length))
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time++
+    right = [0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1][time % 12]!
+    if (time % 12 === 0) kind = (kind + 1) % kinds.length
+    if (time % 60 === 0) which = (which + 1) % 10
+    timer = setTimeout(tick, 350)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      right = 3
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 54 26"
+    role="img"
+    aria-label="Two pictures of the edges of a digit, the right one with squares twice as large"
+  >
+    <path class="grid" [d]="grid(0, 0, 26, 26) + grid(28, 0, 26, 26, 2)" />
+    @for (shade of shades(here, 26); track $index; let i = $index) {
+      <path class="dot" [d]="shade" [opacity]="(i + 1) / 8" />
+    }
+    <g transform="translate(28 0)">
+      @for (shade of shades(pool(here, 26), 13, 2); track $index; let i = $index) {
+        <path class="rider" [d]="shade" [opacity]="(i + 1) / 8" />
+      }
+    </g>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Digit
+      <input type="range" min="0" max="9" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which }}</output></label
+    >
+    <label
+      >Filter
+      <input type="range" min="0" max="4" step="1" [value]="kind" (input)="kind = Number($event.target.value)" />
+      <output>{{ kind + 1 }}</output></label
+    >
+    <label
+      >Move
+      <input type="range" min="-4" max="4" step="1" [value]="right" (input)="right = Number($event.target.value)" />
+      <output>{{ right }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    other than before the move: left {{ other(here, home) }}%, right {{ other(pool(here, 26), pool(home, 26)) }}%
+  </p>
+  <figcaption>
+    Left what the filter finds, a square for each of 26 × 26 numbers. Right the largest of every four, so 13 × 13. Move
+    the digit by one pixel: which of the two changes less? And by how many pixels do you have to move it until the right
+    one is the same picture again, only moved by a square?
+  </figcaption>
+</figure>
