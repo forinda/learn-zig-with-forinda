@@ -285,6 +285,14 @@ export const maths: Project[] = [
       'I can make balls that come to rest and enemies that hunt, and choose how hard they are to escape',
     ],
   },
+  {
+    slug: 'colour',
+    code: 'gfx',
+    title: 'Colour',
+    summary: 'What a colour is to a computer: three lights, three numbers, a point in a cube, and the first real colours in your terminal.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can read, write and mix colours as three numbers, and show them in a terminal'],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */
