@@ -1,0 +1,114 @@
+{{-- A bucket of paint, poured into a picture (the Tools page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const picture = [
+    '................',
+    '......####......',
+    '....##....##....',
+    '...#........#...',
+    '..#..........#..',
+    '..#..........#..',
+    '.#............#.',
+    '.#............#.',
+    '.#............#.',
+    '.#............#.',
+    '..#..........#..',
+    '..#..........#..',
+    '...#........#...',
+    '....##....##....',
+    '......####......',
+    '................',
+  ]
+  const SIZE = 16
+  const walls = picture.flatMap((line, y) => [...line].flatMap((c, x) => (c === '#' ? [y * SIZE + x] : [])))
+  const START = 8 * SIZE + 7
+  let corners = state(false)
+  let painted = state([START])
+  let waiting = state([START])
+  let running = state(false)
+
+  function pourOne() {
+    const p = waiting.at(-1)
+    if (p === undefined) return
+    const [x, y] = [p % SIZE, Math.floor(p / SIZE)]
+    const near = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+      ...(corners
+        ? [
+            [1, 1],
+            [1, -1],
+            [-1, 1],
+            [-1, -1],
+          ]
+        : []),
+    ]
+    const next = near
+      .map(([a, b]) => [x + a!, y + b!] as const)
+      .filter(([a, b]) => a >= 0 && b >= 0 && a < SIZE && b < SIZE)
+      .map(([a, b]) => b * SIZE + a)
+      .filter((i) => !walls.includes(i) && !painted.includes(i))
+    waiting = [...waiting.slice(0, -1), ...next]
+    painted = [...painted, ...next]
+  }
+  function empty() {
+    painted = [START]
+    waiting = [START]
+  }
+  const squares = (cells: number[]) => cells.map((i) => `M${i % SIZE} ${Math.floor(i / SIZE)}h1v1h-1z`).join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // At the end it rests for a moment, and then it starts again.
+    if (waiting.length === 0) empty()
+    else pourOne()
+    timer = setTimeout(tick, waiting.length === 0 ? 1200 : 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      empty()
+      while (waiting.length > 0) pourOne()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 50)
+  }
+  function change() {
+    corners = !corners
+    empty()
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 16 16" role="img" aria-label="A circle made of pixels, and paint that spreads inside it">
+    <g shape-rendering="crispEdges">
+      <path fill="#f8a37f" [d]="squares(painted)" />
+      <path fill="#e2572b" [d]="squares(waiting)" />
+      <path fill="#23262f" [d]="squares(walls)" />
+    </g>
+    <path class="grid" [d]="grid(0, 0, 16, 16)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="corners ? 'true' : 'false'" (click)="change()">Corners too</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">painted {{ painted.length }}, waiting {{ waiting.length }}</p>
+  <figcaption>
+    A square is a pixel. The dark orange ones are painted, but nobody has asked their neighbours yet. Press Corners too
+    and run it again: the paint also goes to the pixels that only touch at a corner.
+  </figcaption>
+</figure>
