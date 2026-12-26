@@ -215,5 +215,5 @@ The project's files, all of them in `code/projects/ai/steps/01-functions-and-gra
 Done reading? [Take the lesson →](/learn/maths-for-ai/01-functions-and-graphs) Quizzes on what you just read, a snippet to predict, a bug
 to fix, and this step to build yourself.
 
-After that, the straight line learns to decide: [A neuron](/projects/neural-network/01-a-neuron) takes many numbers instead of one, each with its own weight.
+After that, the straight line learns to decide: [A neuron](/projects/neural-network/01-a-neuron) takes many numbers instead of one, each with its own weight. Then go on here with [Derivatives](/ai/maths-for-ai/02-derivatives).
 :::

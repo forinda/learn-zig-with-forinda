@@ -110,7 +110,3 @@ Tests first: `sigmoid(0)` is 0.5. `sigmoid(x)` and `sigmoid(-x)` make 1 together
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Write the way back from `sigmoid`: a function that gets y and gives x. You can find it like our `ln`, by halving. But there's also a formula, and you can work it out: start at $y = 1 / (1 + e^{-x})$, and turn it round step by step until x stands alone. Then test that both ways agree.

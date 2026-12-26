@@ -1,0 +1,84 @@
+{{-- Three numbers that hang on each other: x moves u, and u moves y (the chain rule on the Derivatives page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let x = state(0.8)
+  let a = state(2)
+  let b = state(3)
+  let time = 1
+  const rows = () => [
+    { name: 'x', at: x, y: 0.75 },
+    { name: 'u', at: a * x, y: 2.5 },
+    { name: 'y', at: b * a * x, y: 4.25 },
+  ]
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.06
+    x = Math.round(100 * Math.sin(time)) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      x = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-10.5 -0.25 21 5.5"
+    role="img"
+    aria-label="Three number lines, one below the other, with a point on each, joined by lines"
+  >
+    <path class="grid" [d]="grid(-10.5, -0.25, 21, 5.5)" />
+    <path class="ring" d="M-9.5 0.75H9.5M-9.5 2.5H9.5M-9.5 4.25H9.5M0 0V5" />
+    <path class="goal" [d]="'M' + x + ' 0.75L' + a * x + ' 2.5L' + b * a * x + ' 4.25'" />
+    @for (row of rows(); track row.name) {
+      <text x="-10" font-size="0.9" text-anchor="middle" fill="currentColor" [y]="row.y + 0.3">{{ row.name }}</text>
+      <path class="path" [d]="'M0 ' + row.y + 'H' + row.at" />
+      <circle class="rider" r="0.28" [cx]="row.at" [cy]="row.y" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >x
+      <input type="range" min="-1" max="1" step="0.01" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <label
+      >a
+      <input type="range" min="-3" max="3" step="0.5" [value]="a" (input)="a = Number($event.target.value)" />
+      <output>{{ a }}</output></label
+    >
+    <label
+      >b
+      <input type="range" min="-3" max="3" step="0.5" [value]="b" (input)="b = Number($event.target.value)" />
+      <output>{{ b }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    u moves {{ a }} times as far as x, y {{ b }} times as far as u, so {{ a }} × {{ b }} = {{ a * b }} times as far as x
+  </p>
+  <figcaption>
+    A square is 1 wide. The middle is 0 on all three lines. What happens to y if only one of a and b is negative? And if
+    one is 0?
+  </figcaption>
+</figure>

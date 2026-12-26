@@ -1,0 +1,76 @@
+{{-- A rectangle whose sides both grow: two strips, and a corner that hardly counts when the growth is small (the product rule on the
+     Derivatives page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let h = state(1)
+  let a = state(1)
+  let b = state(1)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    h = h <= 0.01 ? 1.5 : Math.max(h * 0.95, 0.01)
+    timer = setTimeout(tick, h <= 0.01 ? 1500 : 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      h = 0.01
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.5 -0.5 7 6"
+    role="img"
+    aria-label="A rectangle, a strip at its right side, a strip below it, and a small corner between the strips"
+  >
+    <path class="grid" [d]="grid(-0.5, -0.5, 7, 6)" />
+    <rect fill="var(--accent)" fill-opacity="0.3" width="3" height="2" />
+    <rect fill="var(--brand)" fill-opacity="0.75" x="3" height="2" [width]="a * h" />
+    <rect fill="var(--brand)" fill-opacity="0.75" y="2" width="3" [height]="b * h" />
+    <rect fill="var(--brand)" fill-opacity="0.3" x="3" y="2" [width]="a * h" [height]="b * h" />
+    <path class="goal" d="M0 0H3V2H0Z" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >h
+      <input type="range" min="0.01" max="1.5" step="0.01" [value]="h" (input)="h = Number($event.target.value)" />
+      <output>{{ h.toFixed(2) }}</output></label
+    >
+    <label
+      >u’
+      <input type="range" min="0" max="2" step="0.25" [value]="a" (input)="a = Number($event.target.value)" />
+      <output>{{ a }}</output></label
+    >
+    <label
+      >v’
+      <input type="range" min="0" max="2" step="0.25" [value]="b" (input)="b = Number($event.target.value)" />
+      <output>{{ b }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ a }} × 2 + 3 × {{ b }} = {{ a * 2 + 3 * b }} for each h, and {{ (a * b * h).toFixed(3) }} for the corner
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. The rectangle begins with u = 3 across and v = 2 down. When x goes up by h, u gets u’
+    × h longer, and v gets v’ × h longer. The smaller h is, the less the corner matters.
+  </figcaption>
+</figure>
