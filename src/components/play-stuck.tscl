@@ -1,0 +1,91 @@
+{{-- Two losses for a model that is sure and wrong: one is steep there, the other flat (the Logistic regression page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let score = state(-6)
+  let other = state(-6)
+  let step = 0
+  const p = (z: number) => 1 / (1 + Math.exp(-z))
+  const log = (z: number) => Math.log(1 + Math.exp(-z))
+  // Drawn four times as high, so that you can see both.
+  const square = (z: number) => 4 * (1 - p(z)) ** 2
+  const trace = (at: (z: number) => number) =>
+    Array.from({ length: 121 }, (_, i) => (i / 10 - 7).toFixed(1) + ',' + (-at(i / 10 - 7)).toFixed(3)).join(' ')
+  const [logs, squares] = [trace(log), trace(square)]
+  function start(z: number) {
+    step = 0
+    score = z
+    other = z
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (step >= 90) start(score > 3 && other < 0 ? -2 : -6)
+    else {
+      step++
+      score -= 0.3 * (p(score) - 1)
+      other -= 0.3 * 2 * (p(other) - 1) * p(other) * (1 - p(other))
+    }
+    timer = setTimeout(tick, step >= 90 ? 1500 : 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      score = 4
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-7 -7.5 12 8.5"
+    role="img"
+    aria-label="Two curves that fall to the right: one steep all the way, the other flat on the left"
+  >
+    <path class="grid" [d]="grid(-7, -7.5, 12, 8.5)" />
+    <path class="ring" d="M-7 0H5M0 -7.5V1" />
+    <polyline class="path" [points]="logs" />
+    <polyline class="goal" [points]="squares" />
+    <circle class="rider" r="0.2" [cx]="score" [cy]="-log(score)" />
+    <circle class="dot" r="0.2" [cx]="other" [cy]="-square(other)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="start(-6)">Begin at -6</button>
+    <button type="button" (click)="start(-2)">Begin at -2</button>
+    <label
+      >Orange
+      <input type="range" min="-7" max="5" step="0.1" [value]="score" (input)="score = Number($event.target.value)" />
+      <output>{{ score.toFixed(1) }}</output></label
+    >
+    <label
+      >Blue
+      <input type="range" min="-7" max="5" step="0.1" [value]="other" (input)="other = Number($event.target.value)" />
+      <output>{{ other.toFixed(1) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    orange: {{ (100 * p(score)).toFixed(1) }}% yes, slope {{ (p(score) - 1).toFixed(4) }}. Blue:
+    {{ (100 * p(other)).toFixed(1) }}% yes, slope
+    {{ (2 * (p(other) - 1) * p(other) * (1 - p(other))).toFixed(4) }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. The right answer is yes. Orange is minus ln of the probability, blue the squared
+    mistake, drawn four times as high. Why does blue hardly get going from the left?
+  </figcaption>
+</figure>
