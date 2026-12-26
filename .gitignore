@@ -25,3 +25,6 @@ code/projects/gfx/steps/*/*.ppm
 # Drawings made with its editor
 code/projects/gfx/steps/*/*.art
 code/projects/gfx/steps/*/*.art.tmp
+# Pictures to learn from, and trained networks (projects)
+code/projects/ai/steps/*/data
+code/projects/ai/steps/*/*.net

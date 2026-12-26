@@ -1,0 +1,80 @@
+{{-- The rows of a digit, one after another in a single line (the Pictures of digits page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { digit, shades } from '~/digits.ts'
+  const draw = chance(5)
+  const all = Array.from({ length: 10 }, (_, which) => digit(which, draw))
+  let which = state(3)
+  let rows = state(14)
+  const rest = () => all[which]!.map((v, i) => (i < rows * 28 ? 0 : v))
+  const bars = () =>
+    all[which]!.slice(0, rows * 28)
+      .map((v, i) => (v > 0 ? 'M' + (i / 28 + 0.018).toFixed(3) + ' 38v' + (-7 * v).toFixed(2) : ''))
+      .join('')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (rows >= 28) {
+      which = (which + 1) % 10
+      rows = 0
+    } else rows++
+    timer = setTimeout(tick, rows >= 28 ? 1500 : 160)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      rows = 28
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 28 38.5"
+    role="img"
+    aria-label="A digit whose upper rows are gone, and below it a long line of thin bars"
+  >
+    <path class="grid" [d]="grid(0, 0, 28, 28)" />
+    @for (path of shades(rest(), 28); track $index; let i = $index) {
+      <path class="dot" [d]="path" [opacity]="(i + 1) / 8" />
+    }
+    <path class="path" [d]="'M0 ' + rows + 'H28'" />
+    <path class="grid" [d]="grid(0, 31, 28, 7, 1)" />
+    <path class="path" style="stroke-width: 0.036; vector-effect: none" [d]="bars()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Digit
+      <input type="range" min="0" max="9" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which }}</output></label
+    >
+    <label
+      >Rows
+      <input type="range" min="0" max="28" step="1" [value]="rows" (input)="rows = Number($event.target.value)" />
+      <output>{{ rows }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ rows * 28 }} of 784 numbers are in the line</p>
+  <figcaption>
+    Above, a square is a pixel. Below, a square is a whole row of 28 numbers wide, and the bars are as high as the
+    pixels are dark. Can you still tell which digit it is, only from the line?
+  </figcaption>
+</figure>
