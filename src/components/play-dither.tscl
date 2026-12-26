@@ -1,0 +1,46 @@
+{{-- A photo in a few greys: each pixel the nearest one, or with the rest passed on (the Few colours page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, at, coinPhoto, dither, fromGray, grayNumbers, make, nearestColor, type Rgb } from '~/photo.ts'
+  const photo = fromGray(80, 60, grayNumbers(coinPhoto(80, 60)))
+  let greys = state(2)
+  let passed = state(false)
+  const palette = () =>
+    Array.from({ length: greys }, (_, i): Rgb => {
+      const n = Math.round((255 * i) / (greys - 1))
+      return [n, n, n]
+    })
+  const shown = () => {
+    const colors = palette()
+    if (passed) return address(dither(photo, colors))
+    return address(make(80, 60, (x, y) => colors[nearestColor(colors, at(photo, x, y))]!))
+  }
+  const color = ([r, g, b]: Rgb) => `rgb(${r}, ${g}, ${b})`
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 80 68" role="img" aria-label="A photo of coins in a few greys, and the greys below it">
+    <foreignObject width="80" height="60"><img class="pixels" alt="" [src]="shown()" /></foreignObject>
+    @for (one of palette(); track $index; let i = $index) {
+      <rect y="62" height="6" [x]="(80 / greys) * i" [width]="80 / greys" [fill]="color(one)" />
+    }
+    <path class="grid" [d]="grid(0, 0, 80, 60, 5)" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="passed ? 'false' : 'true'" (click)="passed = false">Nearest</button>
+    <button type="button" [aria-pressed]="passed ? 'true' : 'false'" (click)="passed = true">Passed on</button>
+  </div>
+  <div class="play-controls">
+    <label
+      >Greys
+      <input type="range" min="2" max="8" [value]="greys" (input)="greys = Number($event.target.value)" />
+      <output>{{ greys }}</output></label
+    >
+  </div>
+  <figcaption>
+    A square is five pixels wide, and the strip at the bottom shows all the greys there are. Press Passed on, and step
+    back a little from the screen.
+  </figcaption>
+</figure>
