@@ -408,6 +408,14 @@ export const ai: Project[] = [
       'I can measure a model when one answer is rare, and draw the line between yes and no by what mistakes cost',
     ],
   },
+  {
+    slug: 'deeper-networks',
+    code: 'ai',
+    title: 'Deeper networks',
+    summary: 'What it takes to train a network of any depth: a graph that finds all slopes by itself.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can build a graph that finds the slopes of any calculation, and check them against measured ones'],
+  },
 ]
 
 /** The sections whose units have steps in code/projects. */

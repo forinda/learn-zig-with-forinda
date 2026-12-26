@@ -1,0 +1,632 @@
+diff --git src/graph.zig src/graph.zig
+new file mode 100644
+--- /dev/null
++++ src/graph.zig
+@@ -0,0 +1,276 @@
++//! Writes down every operation while it calculates, and then finds all slopes by itself, from the end back to the start.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++
++/// Numbers in rows and columns, with a slope for each. A single number has one row and one column.
++pub const Grid = struct {
++    rows: usize,
++    cols: usize,
++    values: []f64,
++    slopes: []f64,
++
++    pub fn init(arena: Allocator, rows: usize, cols: usize) !Grid {
++        const both = try arena.alloc(f64, 2 * rows * cols);
++        @memset(both, 0);
++        return .{ .rows = rows, .cols = cols, .values = both[0 .. rows * cols], .slopes = both[rows * cols ..] };
++    }
++};
++
++/// The place of a result in the graph.
++pub const Id = enum(usize) { _ };
++
++/// What was calculated, and from which results.
++const Op = union(enum) {
++    leaf, // nothing: an input or a weight
++    add: [2]Id,
++    times: [2]Id,
++    dot: [2]Id,
++    tanh: Id,
++    relu: Id,
++    mean: Id,
++    cost: struct { scores: Id, answers: []const usize },
++};
++
++pub const Graph = struct {
++    arena: Allocator,
++    nodes: std.ArrayList(struct { grid: Grid, op: Op }) = .empty,
++
++    pub fn at(graph: *const Graph, id: Id) Grid {
++        return graph.nodes.items[@backingInt(id)].grid;
++    }
++
++    /// Puts an input or a weight into the graph. It isn't copied: the slopes end up in the grid that you passed.
++    pub fn leaf(graph: *Graph, grid: Grid) !Id {
++        try graph.nodes.append(graph.arena, .{ .grid = grid, .op = .leaf });
++        return @fromBackingInt(@intCast(graph.nodes.items.len - 1));
++    }
++
++    /// A fixed number.
++    pub fn number(graph: *Graph, value: f64) !Id {
++        const grid: Grid = try .init(graph.arena, 1, 1);
++        grid.values[0] = value;
++        return graph.leaf(grid);
++    }
++
++    /// An empty result, with a note on where it comes from.
++    fn new(graph: *Graph, rows: usize, cols: usize, op: Op) !Id {
++        try graph.nodes.append(graph.arena, .{ .grid = try .init(graph.arena, rows, cols), .op = op });
++        return @fromBackingInt(@intCast(graph.nodes.items.len - 1));
++    }
++
++    /// Number by number. If `b` has a single row, it's added to each row of `a`.
++    pub fn add(graph: *Graph, a: Id, b: Id) !Id {
++        const x = graph.at(a);
++        const y = graph.at(b);
++        std.debug.assert(x.cols == y.cols and (x.rows == y.rows or y.rows == 1));
++        const id = try graph.new(x.rows, x.cols, .{ .add = .{ a, b } });
++        for (graph.at(id).values, x.values, 0..) |*out, v, i| out.* = v + y.values[i % y.values.len];
++        return id;
++    }
++
++    /// Number by number, and `b` may have a single row here too.
++    pub fn times(graph: *Graph, a: Id, b: Id) !Id {
++        const x = graph.at(a);
++        const y = graph.at(b);
++        std.debug.assert(x.cols == y.cols and (x.rows == y.rows or y.rows == 1));
++        const id = try graph.new(x.rows, x.cols, .{ .times = .{ a, b } });
++        for (graph.at(id).values, x.values, 0..) |*out, v, i| out.* = v * y.values[i % y.values.len];
++        return id;
++    }
++
++    /// Row by column: a whole layer at once, for all examples.
++    pub fn dot(graph: *Graph, a: Id, b: Id) !Id {
++        const x = graph.at(a);
++        const y = graph.at(b);
++        std.debug.assert(x.cols == y.rows);
++        const id = try graph.new(x.rows, y.cols, .{ .dot = .{ a, b } });
++        const out = graph.at(id).values;
++        for (0..x.rows) |r| for (0..x.cols) |k| {
++            const v = x.values[r * x.cols + k];
++            for (out[r * y.cols ..][0..y.cols], y.values[k * y.cols ..][0..y.cols]) |*sum, w| sum.* += v * w;
++        };
++        return id;
++    }
++
++    pub fn tanh(graph: *Graph, a: Id) !Id {
++        const x = graph.at(a);
++        const id = try graph.new(x.rows, x.cols, .{ .tanh = a });
++        for (graph.at(id).values, x.values) |*out, v| out.* = std.math.tanh(v);
++        return id;
++    }
++
++    /// Everything below 0 becomes 0.
++    pub fn relu(graph: *Graph, a: Id) !Id {
++        const x = graph.at(a);
++        const id = try graph.new(x.rows, x.cols, .{ .relu = a });
++        for (graph.at(id).values, x.values) |*out, v| out.* = @max(0, v);
++        return id;
++    }
++
++    /// The average of all numbers.
++    pub fn mean(graph: *Graph, a: Id) !Id {
++        const x = graph.at(a);
++        const id = try graph.new(1, 1, .{ .mean = a });
++        for (x.values) |v| graph.at(id).values[0] += v / @as(f64, @floatFromInt(x.values.len));
++        return id;
++    }
++
++    /// Softmax, and then the average of -ln p. Each row has the scores of one example, and `answers` says which one is right.
++    pub fn cost(graph: *Graph, scores: Id, answers: []const usize) !Id {
++        const x = graph.at(scores);
++        std.debug.assert(x.rows == answers.len);
++        const id = try graph.new(1, 1, .{ .cost = .{ .scores = scores, .answers = answers } });
++        for (answers, 0..) |answer, r| {
++            const row = x.values[r * x.cols ..][0..x.cols];
++            graph.at(id).values[0] -= @log(share(row, answer)) / @as(f64, @floatFromInt(x.rows));
++        }
++        return id;
++    }
++
++    /// From the last result back to the first. When a node's turn comes, all that use it have already added their share.
++    pub fn backward(graph: *Graph, last: Id) void {
++        graph.at(last).slopes[0] = 1;
++        var i = @backingInt(last) + 1;
++        while (i > 0) {
++            i -= 1;
++            const node = graph.nodes.items[i];
++            const out = node.grid;
++            switch (node.op) {
++                .leaf => {},
++                .add => |of| {
++                    const x = graph.at(of[0]);
++                    const y = graph.at(of[1]);
++                    for (out.slopes, x.slopes, 0..) |s, *a, k| {
++                        a.* += s;
++                        y.slopes[k % y.slopes.len] += s;
++                    }
++                },
++                .times => |of| {
++                    const x = graph.at(of[0]);
++                    const y = graph.at(of[1]);
++                    for (out.slopes, 0..) |s, k| {
++                        const other = k % y.values.len;
++                        x.slopes[k] += s * y.values[other];
++                        y.slopes[other] += s * x.values[k];
++                    }
++                },
++                .dot => |of| {
++                    const x = graph.at(of[0]);
++                    const y = graph.at(of[1]);
++                    for (0..x.rows) |r| for (0..x.cols) |k| {
++                        const v = x.values[r * x.cols + k];
++                        var sum: f64 = 0;
++                        for (out.slopes[r * y.cols ..][0..y.cols], y.values[k * y.cols ..][0..y.cols], y.slopes[k * y.cols ..][0..y.cols]) |s, w, *slope| {
++                            slope.* += s * v;
++                            sum += s * w;
++                        }
++                        x.slopes[r * x.cols + k] += sum;
++                    };
++                },
++                .tanh => |of| for (graph.at(of).slopes, out.slopes, out.values) |*a, s, v| {
++                    a.* += s * (1 - v * v);
++                },
++                .relu => |of| for (graph.at(of).slopes, out.slopes, out.values) |*a, s, v| {
++                    if (v > 0) a.* += s;
++                },
++                .mean => |of| {
++                    const x = graph.at(of);
++                    for (x.slopes) |*a| a.* += out.slopes[0] / @as(f64, @floatFromInt(x.slopes.len));
++                },
++                .cost => |of| {
++                    const x = graph.at(of.scores);
++                    for (of.answers, 0..) |answer, r| {
++                        const row = x.values[r * x.cols ..][0..x.cols];
++                        for (x.slopes[r * x.cols ..][0..x.cols], 0..) |*a, c| {
++                            const truth: f64 = if (c == answer) 1 else 0;
++                            a.* += out.slopes[0] * (share(row, c) - truth) / @as(f64, @floatFromInt(x.rows));
++                        }
++                    }
++                },
++            }
++        }
++    }
++};
++
++/// Softmax for one of the scores.
++pub fn share(scores: []const f64, which: usize) f64 {
++    var sum: f64 = 0;
++    for (scores) |score| sum += @exp(score - scores[which]);
++    return 1 / sum;
++}
++
++test "one neuron, with the numbers worked out by hand" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const x = try graph.number(2);
++    const w = try graph.number(0.5);
++    const b = try graph.number(-0.4);
++    const a = try graph.tanh(try graph.add(try graph.times(w, x), b));
++    const off = try graph.add(a, try graph.number(-1));
++    const loss = try graph.times(off, off);
++    graph.backward(loss);
++    try std.testing.expectApproxEqAbs(@as(f64, 0.214), graph.at(loss).values[0], 1e-3);
++    try std.testing.expectApproxEqAbs(@as(f64, -1.318), graph.at(w).slopes[0], 1e-3);
++    try std.testing.expectApproxEqAbs(@as(f64, -0.659), graph.at(b).slopes[0], 1e-3);
++}
++
++test "a number that's used twice collects both slopes" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const x = try graph.number(3);
++    const y = try graph.add(try graph.times(x, x), x); // x² + x
++    graph.backward(y);
++    try std.testing.expectEqual(12, graph.at(y).values[0]);
++    try std.testing.expectEqual(7, graph.at(x).slopes[0]); // 2x + 1
++}
++
++/// Something of everything: two layers with both bends, and a loss made of two parts.
++fn mixture(graph: *Graph, x: Grid, w: Grid, b: Grid, v: Grid) !Id {
++    const inputs = try graph.leaf(x);
++    const hidden = try graph.tanh(try graph.add(try graph.dot(inputs, try graph.leaf(w)), try graph.leaf(b)));
++    const scaled = try graph.times(hidden, try graph.leaf(b));
++    const scores = try graph.dot(try graph.relu(scaled), try graph.leaf(v));
++    return graph.add(try graph.cost(scores, &.{ 0, 1, 1 }), try graph.mean(try graph.times(hidden, hidden)));
++}
++
++test "every slope agrees with the measured one" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(3);
++    const grids = [_]Grid{
++        try .init(arena.allocator(), 3, 2),
++        try .init(arena.allocator(), 2, 4),
++        try .init(arena.allocator(), 1, 4),
++        try .init(arena.allocator(), 4, 2),
++    };
++    for (grids) |grid| for (grid.values) |*value| {
++        value.* = prng.random().floatNorm(f64);
++    };
++    var graph: Graph = .{ .arena = arena.allocator() };
++    graph.backward(try mixture(&graph, grids[0], grids[1], grids[2], grids[3]));
++    const h = 1e-5;
++    for (grids) |grid| for (grid.values, grid.slopes) |*value, slope| {
++        const before = value.*;
++        var sides: [2]f64 = undefined;
++        for (&sides, [_]f64{ before + h, before - h }) |*side, moved| {
++            value.* = moved;
++            var again: Graph = .{ .arena = arena.allocator() };
++            side.* = again.at(try mixture(&again, grids[0], grids[1], grids[2], grids[3])).values[0];
++        }
++        value.* = before;
++        try std.testing.expectApproxEqAbs((sides[0] - sides[1]) / (2 * h), slope, 1e-7);
++    };
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,10 +1,12 @@
+-//! ai: artificial intelligence from the ground up. Step 17: when one answer is rare.
+-//! `zig build run` prints numbers. `zig build run -- stream`, `line` and `curve` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 18: a graph that finds its own slopes.
++//! `zig build run` prints numbers. `zig build run -- back` and `ring` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const rare = @import("rare.zig");
+-const sample = @import("sample.zig");
+-const Counts = rare.Counts;
++const graphs = @import("graph.zig");
++const networks = @import("network.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Network = networks.Network;
+ const Plot = @import("plot.zig").Plot;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -14,9 +16,9 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, stream, line, curve };
++    const Mode = enum { all, back, ring };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("stream, line or curve\n");
++        return out.writeAll("back or ring\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+@@ -24,134 +26,125 @@ pub fn main(init: std.process.Init) !void {
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .stream => try stream(init.io, random, out),
+-        .line => try line(init.io, random, out),
+-        .curve => try curve(init.io, random, out),
++        .back => try back(init.io, random, out),
++        .ring => try ring(init.io, random, out),
+     }
+ }
+ 
+ fn all(out: *std.Io.Writer) !void {
+-    var prng: std.Random.DefaultPrng = .init(17);
+-    var scores: [10_000]f64 = undefined;
+-    var answers: [10_000]bool = undefined;
+-    rare.payments(prng.random(), 0.01, &scores, &answers);
+-
+-    try out.writeAll("yes above   caught   missed   alarms   accuracy   precision   recall     F1\n");
+-    for ([_]f64{ 0.01, 0.05, 0.1, 0.2, 0.35, 0.5, 0.8, 0.95, 1 }) |at| {
+-        const counts: Counts = .of(&scores, &answers, at);
+-        try out.print("{d:>9} {d:>8} {d:>8} {d:>8} {d:>9.1}% {d:>10.1}% {d:>7.1}% {d:>6.2}\n", .{
+-            at,                      counts.caught,            counts.missed,         counts.alarms,
+-            100 * counts.accuracy(), 100 * counts.precision(), 100 * counts.recall(), counts.f1(),
+-        });
+-    }
+-    try out.print("a fraud scores higher than a good payment in {d:.1}% of all pairs\n", .{100 * rare.area(&scores, &answers)});
+-
+-    try out.writeAll("\na miss costs   an alarm costs   cheapest line   caught   alarms\n");
+-    for ([_]f64{ 1, 5, 20, 100 }) |miss| {
+-        const found = rare.cheapest(&scores, &answers, miss, 1);
+-        const counts: Counts = .of(&scores, &answers, found.line);
+-        try out.print("{d:>12} {d:>16} {d:>15.2} {d:>8} {d:>8}\n", .{ miss, 1, found.line, counts.caught, counts.alarms });
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
++    // The neuron from Backpropagation, but nobody works out a slope for it.
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const x = try graph.number(2);
++    const w = try graph.number(0.5);
++    const b = try graph.number(-0.4);
++    const product = try graph.times(w, x);
++    const z = try graph.add(product, b);
++    const a = try graph.tanh(z);
++    const off = try graph.add(a, try graph.number(-1));
++    const loss = try graph.times(off, off);
++    graph.backward(loss);
++    try out.writeAll("result     value    slope\n");
++    inline for (.{ "x", "w", "b", "w x", "z", "a", "a - 1", "loss" }, .{ x, w, b, product, z, a, off, loss }) |name, id| {
++        try out.print("{s:<7} {d:>8.3} {d:>8.3}\n", .{ name, graph.at(id).values[0], graph.at(id).slopes[0] });
+     }
+ 
+-    // The same model, but fraud gets rarer and rarer. The line is always at a half.
+-    try out.writeAll("\nfraud      always no   the model   precision   recall\n");
+-    for ([_]f64{ 0.5, 0.1, 0.01, 0.002 }) |part| {
+-        var many: [100_000]f64 = undefined;
+-        var truth: [100_000]bool = undefined;
+-        rare.payments(prng.random(), part, &many, &truth);
+-        const counts: Counts = .of(&many, &truth, 0.5);
+-        const never: Counts = .of(&many, &truth, 1);
+-        try out.print("{d:>4.1}% {d:>12.1}% {d:>10.1}% {d:>10.1}% {d:>7.1}%\n", .{
+-            100 * part, 100 * never.accuracy(), 100 * counts.accuracy(), 100 * counts.precision(), 100 * counts.recall(),
+-        });
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(18);
++    const inputs: Grid = try .init(arena.allocator(), 200, 2);
++    var answers: [200]usize = undefined;
++    networks.rings(prng.random(), inputs, &answers);
++    const network: Network = try .init(arena.allocator(), prng.random(), &.{ 2, 8, 8, 2 });
++    var weights: usize = 0;
++    for (network.params) |param| weights += param.values.len;
++    try out.print("\na network with 2, 8, 8 and 2: {d} weights and biases\nsteps    loss\n", .{weights});
++    for (0..301) |i| {
++        const now = try network.learn(&scratch, inputs, &answers, 0.5);
++        if (i % 50 == 0) try out.print("{d:>5} {d:>7.4}\n", .{ i, now });
+     }
+ }
+ 
+-/// One payment after the other. All are counted, and the share of right answers looks great from the start.
+-fn stream(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// The neuron as a chain of results. First the values appear from left to right, then the slopes from right to left.
++fn back(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
+     while (true) {
+-        var model: Counts = .{};
+-        var never: Counts = .{};
++        defer _ = arena.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = arena.allocator() };
++        const w = try graph.number(2 * random.float(f64) - 1);
++        const x = try graph.number(2 * random.float(f64));
++        const b = try graph.number(random.float(f64) - 0.5);
++        const wx = try graph.times(w, x);
++        const z = try graph.add(wx, b);
++        const a = try graph.tanh(z);
++        const loss = try graph.times(a, a);
++        graph.backward(loss);
++
++        const ids = [_]graphs.Id{ w, x, b, wx, z, a, loss };
++        const names = [_][]const u8{ "w", "x", "b", "w x", "+ b", "tanh", "squared" };
++        const places = [_][2]usize{ .{ 1, 0 }, .{ 7, 0 }, .{ 13, 10 }, .{ 4, 10 }, .{ 7, 20 }, .{ 7, 30 }, .{ 7, 40 } };
+         var plot: Plot = .{};
+-        for (0..17 * 49) |i| {
+-            var score: [1]f64 = undefined;
+-            var answer: [1]bool = undefined;
+-            rare.payments(random, 0.03, &score, &answer);
+-            inline for (.{ &model, &never }, .{ 0.3, 1 }) |counts, at| {
+-                const one: Counts = .of(&score, &answer, at);
+-                inline for (@typeInfo(Counts).@"struct".field_names) |field| @field(counts, field) += @field(one, field);
++        for (0..2 * ids.len) |turn| {
++            const i = if (turn < ids.len) turn else 2 * ids.len - 1 - turn;
++            const line, const column = places[i];
++            const grid = graph.at(ids[i]);
++            if (turn < ids.len) {
++                _ = std.fmt.bufPrint(plot.cells[line][column..], "{s}", .{names[i]}) catch unreachable;
++                _ = std.fmt.bufPrint(plot.cells[line + 1][column..], "{d:.2}", .{grid.values[0]}) catch unreachable;
++            } else {
++                _ = std.fmt.bufPrint(plot.cells[line + 2][column..], "{d:.2} <", .{grid.slopes[0]}) catch unreachable;
+             }
+-            plot.cells[i / 49][i % 49] = if (answer[0]) (if (score[0] > 0.3) 'F' else '!') else (if (score[0] > 0.3) 'x' else '.');
+-            var name: [120]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "F caught {d}, ! missed {d}, x alarm {d}. Right: {d:.1}%, always no: {d:.1}%", .{
+-                model.caught, model.missed, model.alarms, 100 * model.accuracy(), 100 * never.accuracy(),
+-            }) catch unreachable);
+-            try pause(io, out, 25);
++            try show(out, plot, if (turn < ids.len) "forward: every result is written down" else "backward: each slope goes on to where it came from");
++            try pause(io, out, 600);
+         }
+-        try pause(io, out, 2500);
++        try pause(io, out, 2000);
+     }
+ }
+ 
+-/// The line between no and yes moves through two heaps of scores. '#' are frauds, and 'o' good payments.
+-fn line(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A network learns a ring. '.' is where it says "outside".
++fn ring(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
+     while (true) {
+-        var seen: [400]f64 = undefined;
+-        var answers: [400]bool = undefined;
+-        for (&seen, &answers, 0..) |*x, *yes, i| {
+-            yes.* = i % 5 == 0;
+-            x.* = @as(f64, if (yes.*) 1.3 else -1) + sample.normal(random);
++        defer _ = arena.reset(.retain_capacity);
++        const inputs: Grid = try .init(arena.allocator(), 80, 2);
++        var answers: [80]usize = undefined;
++        networks.rings(random, inputs, &answers);
++        const network: Network = try .init(arena.allocator(), random, &.{ 2, 8, 8, 2 });
++        const window: Plot = .init(.{ .left = -2.4, .right = 2.4, .low = -2.4, .high = 2.4 });
++        const places: Grid = try .init(arena.allocator(), 17 * 49, 2);
++        for (0..places.rows) |i| {
++            places.values[2 * i] = @as(f64, @floatFromInt(i % 49)) / 10 - 2.4;
++            places.values[2 * i + 1] = 2.4 - @as(f64, @floatFromInt(i / 49)) * 0.3;
+         }
+-        for (0..100) |i| {
+-            const at = 3 * @cos(@as(f64, @floatFromInt(i)) * std.math.pi / 50);
+-            var plot: Plot = .init(.{ .low = 0, .high = 16 });
+-            var heaps: [49]f64 = @splat(0);
+-            for ([_]bool{ true, false }) |kind| for (seen, answers) |x, yes| if (yes == kind) {
+-                const column: usize = @intFromFloat(std.math.clamp(6 * (x + 4), 0, 48));
+-                plot.dot(@as(f64, @floatFromInt(column)) / 6 - 4, heaps[column] / 2, if (yes) '#' else 'o');
+-                heaps[column] += 1;
+-            };
+-            for (0..17) |l| plot.dot(at, @floatFromInt(l), '|');
+-            const counts: Counts = .of(&seen, &answers, at);
+-            var name: [100]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "yes to the right of it: precision {d:.0}%, recall {d:.0}%, F1 {d:.2}", .{ 100 * counts.precision(), 100 * counts.recall(), counts.f1() }) catch unreachable);
+-            try pause(io, out, 90);
++        for (0..100) |turn| {
++            var loss: f64 = 0;
++            for (0..2) |_| loss = try network.learn(&scratch, inputs, &answers, 0.5);
++            var plot = window;
++            for (try network.chances(scratch.allocator(), places), 0..) |chance, i| {
++                plot.cells[i / 49][i % 49] = if (chance > 0.5) '.' else ' ';
++            }
++            _ = scratch.reset(.retain_capacity);
++            for (answers, 0..) |answer, i| plot.dot(inputs.values[2 * i], inputs.values[2 * i + 1], if (answer == 1) 'O' else 'i');
++            var name: [60]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "step {d}: loss {d:.4}", .{ 2 * turn + 2, loss }) catch unreachable);
++            try pause(io, out, 70);
+         }
++        try pause(io, out, 1500);
+     }
+ }
+-
+-/// Every line gives one point: false alarms to the right, frauds found upwards. A better model bulges further to the top left.
+-fn curve(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    while (true) for ([_]f64{ 0, 0.5, 1, 2, 3 }) |apart| {
+-        var seen: [600]f64 = undefined;
+-        var answers: [600]bool = undefined;
+-        for (&seen, &answers, 0..) |*x, *yes, i| {
+-            yes.* = i % 3 == 0;
+-            x.* = @as(f64, if (yes.*) apart else 0) + sample.normal(random);
+-        }
+-        var plot: Plot = .init(.{ .left = 0, .right = 1, .low = 0, .high = 1 });
+-        for (0..49) |i| plot.dot(@as(f64, @floatFromInt(i)) / 48, @as(f64, @floatFromInt(i)) / 48, '.');
+-        for (0..61) |i| {
+-            const counts: Counts = .of(&seen, &answers, 6 - @as(f64, @floatFromInt(i)) * 0.15);
+-            plot.dot(@as(f64, @floatFromInt(counts.alarms)) / 400, counts.recall(), '*');
+-            var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} deviations apart: area {d:.2}", .{ apart, rare.area(&seen, &answers) }) catch unreachable);
+-            try pause(io, out, 30);
+-        }
+-        try pause(io, out, 1200);
+-    };
+-}
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -173,11 +166,13 @@ test {
+     _ = @import("eigen.zig");
+     _ = @import("functions.zig");
+     _ = @import("gradient.zig");
++    _ = @import("graph.zig");
+     _ = @import("integral.zig");
+     _ = @import("likelihood.zig");
+     _ = @import("logistic.zig");
+     _ = @import("mail.zig");
+     _ = @import("matrix.zig");
++    _ = @import("network.zig");
+     _ = @import("plot.zig");
+     _ = @import("rare.zig");
+     _ = @import("regression.zig");
+diff --git src/network.zig src/network.zig
+new file mode 100644
+--- /dev/null
++++ src/network.zig
+@@ -0,0 +1,102 @@
++//! A network of any depth, on top of the graph. There isn't a single slope in this file.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const graphs = @import("graph.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++
++pub const Network = struct {
++    /// The weights and the biases of each layer, in turns.
++    params: []Grid,
++
++    /// `sizes`: the number of inputs, then the neurons of each layer. The last ones are the scores.
++    pub fn init(arena: Allocator, random: std.Random, sizes: []const usize) !Network {
++        const params = try arena.alloc(Grid, 2 * (sizes.len - 1));
++        for (sizes[0 .. sizes.len - 1], sizes[1..], 0..) |from, to, layer| {
++            params[2 * layer] = try .init(arena, from, to);
++            params[2 * layer + 1] = try .init(arena, 1, to);
++            const spread = 1 / @sqrt(@as(f64, @floatFromInt(from)));
++            for (params[2 * layer].values) |*w| w.* = spread * random.floatNorm(f64);
++        }
++        return .{ .params = params };
++    }
++
++    /// The scores, a row for each row of inputs.
++    pub fn forward(network: Network, graph: *Graph, inputs: Grid) !Id {
++        var x = try graph.leaf(inputs);
++        const layers = network.params.len / 2;
++        for (0..layers) |layer| {
++            const weights = try graph.leaf(network.params[2 * layer]);
++            const biases = try graph.leaf(network.params[2 * layer + 1]);
++            x = try graph.add(try graph.dot(x, weights), biases);
++            if (layer + 1 < layers) x = try graph.tanh(x);
++        }
++        return x;
++    }
++
++    /// One step downhill. Then all slopes start at 0 again.
++    pub fn step(network: Network, rate: f64) void {
++        for (network.params) |param| {
++            for (param.values, param.slopes) |*value, slope| value.* -= rate * slope;
++            @memset(param.slopes, 0);
++        }
++    }
++
++    /// Learns once from all rows, and returns the loss from before. `scratch` holds the graph, and is empty again afterwards.
++    pub fn learn(network: Network, scratch: *std.heap.ArenaAllocator, inputs: Grid, answers: []const usize, rate: f64) !f64 {
++        defer _ = scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const loss = try graph.cost(try network.forward(&graph, inputs), answers);
++        graph.backward(loss);
++        network.step(rate);
++        return graph.at(loss).values[0];
++    }
++
++    /// The probability of answer 1, for each row.
++    pub fn chances(network: Network, arena: Allocator, inputs: Grid) ![]f64 {
++        var graph: Graph = .{ .arena = arena };
++        const scores = graph.at(try network.forward(&graph, inputs));
++        const out = try arena.alloc(f64, inputs.rows);
++        for (out, 0..) |*chance, r| chance.* = graphs.share(scores.values[r * scores.cols ..][0..scores.cols], 1);
++        return out;
++    }
++};
++
++/// Points in the middle (0), and in a ring around them (1).
++pub fn rings(random: std.Random, inputs: Grid, answers: []usize) void {
++    for (answers, 0..) |*answer, i| {
++        answer.* = i % 2;
++        const turn = std.math.tau * random.float(f64);
++        const far = (if (answer.* == 1) @as(f64, 1.6) else 0.6 * random.float(f64)) + 0.15 * random.floatNorm(f64);
++        inputs.values[2 * i] = far * @cos(turn);
++        inputs.values[2 * i + 1] = far * @sin(turn);
++    }
++}
++
++test "three layers find a ring" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(4);
++    const network: Network = try .init(arena.allocator(), prng.random(), &.{ 2, 8, 8, 2 });
++    const inputs: Grid = try .init(arena.allocator(), 100, 2);
++    var answers: [100]usize = undefined;
++    rings(prng.random(), inputs, &answers);
++    const before = try network.learn(&scratch, inputs, &answers, 0.5);
++    var after: f64 = 0;
++    for (0..300) |_| after = try network.learn(&scratch, inputs, &answers, 0.5);
++    try std.testing.expect(before > 0.5);
++    try std.testing.expect(after < 0.05);
++    for (try network.chances(arena.allocator(), inputs), answers) |chance, answer| {
++        try std.testing.expectEqual(answer == 1, chance > 0.5);
++    }
++}
