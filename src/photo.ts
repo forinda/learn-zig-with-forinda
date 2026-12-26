@@ -233,6 +233,46 @@ export function follow(ridges: number[], width: number, low: number, high: numbe
   return edge
 }
 
+/** Which colour of the palette is closest (as in gfx's few.zig, like the two below). */
+export function nearestColor(palette: readonly Rgb[], [r, g, b]: Rgb) {
+  let [best, least] = [0, Infinity]
+  palette.forEach(([pr, pg, pb], i) => {
+    const apart = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2
+    if (apart < least) [best, least] = [i, apart]
+  })
+  return best
+}
+/** Only colours of the palette, and what's missing is passed on to the neighbours that are still to come. */
+export function dither(old: Photo, palette: readonly Rgb[]): Photo {
+  const owed = old.data.map(() => 0)
+  return make(old.width, old.height, (x, y) => {
+    const i = 3 * (y * old.width + x)
+    const wanted = at(old, x, y).map((n, k) => Math.min(Math.max(amount(n) + owed[i + k]!, -1), 2))
+    const got = palette[nearestColor(palette, [numberFor(wanted[0]!), numberFor(wanted[1]!), numberFor(wanted[2]!)])]!
+    for (const [dx, dy, part] of [
+      [1, 0, 7],
+      [-1, 1, 3],
+      [0, 1, 5],
+      [1, 1, 1],
+    ] as const) {
+      if (x + dx < 0 || x + dx >= old.width || y + dy >= old.height) continue
+      for (const k of [0, 1, 2] as const)
+        owed[i + 3 * (dy * old.width + dx) + k]! += ((wanted[k]! - amount(got[k])) * part) / 16
+    }
+    return got
+  })
+}
+/** One round: each pixel goes to its nearest colour, and each colour moves to the middle of its pixels. */
+export function moved(pixels: readonly Rgb[], palette: readonly Rgb[]): Rgb[] {
+  const sums = palette.map(() => [0, 0, 0, 0])
+  for (const color of pixels) {
+    const sum = sums[nearestColor(palette, color)]!
+    color.forEach((n, k) => (sum[k]! += n))
+    sum[3]! += 1
+  }
+  return sums.map(([r, g, b, count], i) => (count ? [r! / count, g! / count, b! / count] : palette[i]!))
+}
+
 /** The light of red, green and blue, each in a plane of its own, and back. */
 export const planes = ({ width, height, data }: Photo) =>
   [0, 1, 2].map((k): Plane => ({ width, height, values: data.filter((_, i) => i % 3 === k).map(amount) }))

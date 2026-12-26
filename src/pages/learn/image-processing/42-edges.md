@@ -103,7 +103,3 @@ Tests first: the table for four brightnesses only has four different answers, a 
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Old photos are brown. Make one: first grey, and then mix it with colour, dark brown for black and pale yellow for white. Which function from [Half the light](/maths/colour/24-half-the-light) does nearly all of it?

@@ -1,0 +1,89 @@
+{{-- All the colours of a photo as dots, and a few that look for the middle of a heap (the Few colours page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { address, at, coinPhoto, make, moved, nearestColor, type Rgb } from '~/photo.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const photo = coinPhoto()
+  const pixels = Array.from({ length: 1200 }, (_, i) => at(photo, i % 40, Math.floor(i / 40)))
+  let count = state(5)
+  // They all begin close together, at the colours of the first pixels.
+  const start = () => pixels.slice(0, count).map(([r, g, b], i): Rgb => [r + 3 * i, g + 2 * i, b])
+  let palette = state(start())
+  let rounds = state(0)
+  let running = state(false)
+
+  // To the right it gets brighter, and upwards warmer.
+  const x = ([r, g, b]: Rgb) => ((r + g + b) / 3 / 255) * 40
+  const y = ([r, , b]: Rgb) => 47 - ((r - b) / 255) * 24
+  const color = ([r, g, b]: Rgb) => `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`
+  const some = pixels.filter((_, i) => i % 5 === 0)
+  const shown = () => address(make(40, 30, (i, j) => palette[nearestColor(palette, at(photo, i, j))]!))
+
+  function reset() {
+    palette = start()
+    rounds = 0
+  }
+  function next() {
+    palette = moved(pixels, palette)
+    rounds += 1
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (rounds >= 16) reset()
+    else next()
+    timer = setTimeout(tick, rounds >= 16 ? 1500 : 350)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a round at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      next()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 350)
+  }
+  function change(to: number) {
+    count = to
+    reset()
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 40 52" role="img" aria-label="A photo in a few colours, and below it all its colours as dots">
+    <foreignObject width="40" height="30"><img class="pixels" alt="" [src]="shown()" /></foreignObject>
+    <path class="grid" style="stroke: #fff; opacity: 0.12" [d]="grid(0, 0, 40, 30)" />
+    <path class="grid" [d]="grid(0, 31, 40, 21, 4)" />
+    @for (one of some; track $index) {
+      <circle r="0.35" [cx]="x(one)" [cy]="y(one)" [fill]="color(one)" />
+    }
+    @for (one of palette; track $index) {
+      <circle r="1" stroke="#f8682f" stroke-width="0.35" [cx]="x(one)" [cy]="y(one)" [fill]="color(one)" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Colours
+      <input type="range" min="2" max="8" [value]="count" (input)="change(Number($event.target.value))" />
+      <output>{{ count }}</output></label
+    >
+    <button type="button" (click)="next()">Next</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">round {{ rounds }}</p>
+  <figcaption>
+    A square of the photo is a pixel. Below, each dot is the colour of a pixel: brighter ones are further right, and
+    warm ones higher up. The rings are the colours of the palette. They all begin in the same heap. Where do they go?
+  </figcaption>
+</figure>
