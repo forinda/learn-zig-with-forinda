@@ -393,6 +393,14 @@ export const ai: Project[] = [
       'I can say how sure a measured result is, and whether one model is really better than another',
     ],
   },
+  {
+    slug: 'learning-from-data',
+    code: 'ai',
+    title: 'Learning from data',
+    summary: 'Simple models that learn from tables: a line through data, exactly or step by step.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can fit a line or a plane to data, exactly and by walking downhill, and say why inputs get scaled'],
+  },
 ]
 
 /** The sections whose units have steps in code/projects. */

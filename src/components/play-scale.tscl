@@ -1,0 +1,110 @@
+{{-- The map of the loss for a weight and a bias, and how scaling the input changes its shape (the Linear regression page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { contour } from '~/land.ts'
+  const LAST = 40
+  let mean = state(2)
+  let deviation = state(1)
+  let share = state(50)
+  let steps = state(LAST)
+  // Seen from the lowest place: x² on average, times the way to the right squared, and so on.
+  const square = () => mean * mean + deviation * deviation
+  const loss = (w: number, b: number) => square() * w * w + 2 * mean * w * b + b * b
+  const rings = () => [0.2, 1, 3, 7, 14, 25, 45, 80].map((height) => contour(loss, height, 5, 4)).join('')
+  // The steepest bend decides about the largest rate.
+  const limit = () => 2 / (square() + 1 + Math.sqrt((square() - 1) ** 2 + 4 * mean * mean))
+  const path = () => {
+    let [w, b] = [3, 3]
+    const out = [[w, b] as const]
+    const rate = (limit() * share) / 100
+    for (let i = 0; i < steps; i++) {
+      const [p, q] = [2 * (square() * w + mean * b), 2 * (mean * w + b)]
+      w -= rate * p
+      b -= rate * q
+      if (Math.abs(w) + Math.abs(b) > 100) break
+      out.push([w, b])
+    }
+    return out
+  }
+  function scaled() {
+    mean = 0
+    deviation = 1
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    steps = steps >= LAST ? 0 : steps + 1
+    timer = setTimeout(tick, steps >= LAST ? 1500 : 120)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      steps = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-5 -4 10 8" role="img" aria-label="Rings of equal loss, stretched or round, and a path to their middle">
+    <path class="grid" [d]="grid(-5, -4, 10, 8)" />
+    <path class="ring" [d]="rings()" />
+    <polyline class="path" [points]="path().map(([w, b]) => w.toFixed(3) + ',' + (-b).toFixed(3)).join(' ')" />
+    @for (p of path(); track $index) {
+      <circle class="rider" r="0.09" [cx]="p[0]" [cy]="-p[1]" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="scaled()">Scale the input</button>
+    <label
+      >Input's mean
+      <input type="range" min="-4" max="4" step="0.1" [value]="mean" (input)="mean = Number($event.target.value)" />
+      <output>{{ mean.toFixed(1) }}</output></label
+    >
+    <label
+      >Its deviation
+      <input
+        type="range"
+        min="0.3"
+        max="3"
+        step="0.1"
+        [value]="deviation"
+        (input)="deviation = Number($event.target.value)"
+      />
+      <output>{{ deviation.toFixed(1) }}</output></label
+    >
+    <label
+      >Rate
+      <input type="range" min="5" max="105" step="1" [value]="share" (input)="share = Number($event.target.value)" />
+      <output>{{ share + '%' }}</output></label
+    >
+    <label
+      >Steps
+      <input type="range" min="0" max="40" step="1" [value]="steps" (input)="steps = Number($event.target.value)" />
+      <output>{{ steps }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    after {{ path().length - 1 }} steps, still {{ loss(...path().at(-1)!).toPrecision(2) }} too high
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high: the weight goes to the right, the bias up. The rate is a share of the largest one
+    that doesn't fly away. With which mean is the valley longest?
+  </figcaption>
+</figure>

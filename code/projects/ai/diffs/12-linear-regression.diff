@@ -1,0 +1,505 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,8 +1,10 @@
+-//! ai: artificial intelligence from the ground up. Step 11: how sure you can be of a result.
+-//! `zig build run` prints numbers. `zig build run -- again`, `cover`, `luck` and `tries` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 12: a line and a plane through data.
++//! `zig build run` prints numbers. `zig build run -- fit`, `outlier` and `valley` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const confidence = @import("confidence.zig");
++const regression = @import("regression.zig");
++const sample = @import("sample.zig");
++const Model = regression.Model;
+ const Plot = @import("plot.zig").Plot;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -12,10 +14,9 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, again, cover, luck, tries };
++    const Mode = enum { all, fit, outlier, valley };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("again, cover, luck or tries\n");
+-
++        return out.writeAll("fit, outlier or valley\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+@@ -23,188 +24,134 @@ pub fn main(init: std.process.Init) !void {
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .again => try again(init.io, random, out),
+-        .cover => try cover(init.io, random, out),
+-        .luck => try luck(init.io, random, out),
+-        .tries => try tries(init.io, random, out),
++        .fit => try fit(init.io, random, out),
++        .outlier => try outlier(init.io, out),
++        .valley => try valley(init.io, out),
+     }
+ }
+ 
+-/// How two filters did on the same 500 mails: 440 right for both, 20 only for the new one, 10 only for the old one, and 30 for
+-/// neither.
+-const new_one = parts(&.{ .{ 440, 1 }, .{ 20, 1 }, .{ 10, 0 }, .{ 30, 0 } });
+-const old_one = parts(&.{ .{ 440, 1 }, .{ 20, 0 }, .{ 10, 1 }, .{ 30, 0 } });
+-const differences = parts(&.{ .{ 440, 0 }, .{ 20, 1 }, .{ 10, -1 }, .{ 30, 0 } });
+-
+-fn parts(comptime runs: []const struct { usize, f64 }) [500]f64 {
+-    @setEvalBranchQuota(10_000);
+-    var list: [500]f64 = undefined;
+-    var from: usize = 0;
+-    for (runs) |run| {
+-        @memset(list[from..][0..run[0]], run[1]);
+-        from += run[0];
+-    }
+-    return list;
+-}
+-
+ fn all(out: *std.Io.Writer) !void {
+-    var prng: std.Random.DefaultPrng = .init(11);
+-    const random = prng.random();
+-
+-    var scratch: [10_000]f64 = undefined;
+-    try out.writeAll("500 mails        measured     95% interval\n");
+-    for ([_][]const u8{ "the new one", "the old one", "difference" }, [_][]const f64{ &new_one, &old_one, &differences }) |name, numbers| {
+-        var mean: f64 = 0;
+-        for (numbers) |x| mean += x / 500;
+-        const interval = confidence.bootstrap(random, numbers, &scratch);
+-        try out.print("{s:<14} {d:>9.1}%  {d:>5.1}% to {d:>4.1}%\n", .{ name, 100 * mean, 100 * interval.low, 100 * interval.high });
+-    }
+-    try out.print("as far apart by luck alone: {d:.1}%\n", .{100 * confidence.luck(random, &differences, 10_000)});
+-
+-    // The same shares, with ten times as many mails.
+-    var many: [5000]f64 = undefined;
+-    for (&many, 0..) |*d, i| d.* = differences[i % 500];
+-    const interval = confidence.bootstrap(random, &many, scratch[0..2000]);
+-    try out.print("with 5000 mails, the difference is {d:.1}% to {d:.1}%\n", .{ 100 * interval.low, 100 * interval.high });
+-
+-    try out.writeAll("\nfilters tried    the best one seems to have\n");
+-    for ([_]usize{ 1, 5, 20, 100 }) |count| {
+-        // All of them are right in 90% of all cases. The average of 200 such contests:
+-        var sum: f64 = 0;
+-        for (0..200) |_| {
+-            var best: f64 = 0;
+-            var answers: [500]f64 = undefined;
+-            for (0..count) |_| best = @max(best, confidence.trial(random, &answers, 0.9));
+-            sum += best;
++    var prng: std.Random.DefaultPrng = .init(12);
++    var xs: [40][2]f64 = undefined;
++    var ys: [40]f64 = undefined;
++    regression.rides(prng.random(), &xs, &ys);
++    const exact = Model(2).exact(&xs, &ys).?;
++    try out.print("minutes = {d:.3} x km + {d:.4} x metres uphill + {d:.1}\n", .{ exact.weights[0], exact.weights[1], exact.bias });
++    try out.print("off by about {d:.1} minutes\n\n", .{@sqrt(exact.loss(&xs, &ys))});
++    try out.writeAll(" km  uphill  minutes   the model says\n");
++    for (xs[0..5], ys[0..5]) |x, y| try out.print("{d:>3} {d:>7} {d:>8} {d:>16.0}\n", .{ x[0], x[1], y, exact.answer(x) });
++
++    // The largest rates that don't fly away: with the inputs as they are, and scaled.
++    const scale: regression.Scale(2) = .of(&xs);
++    var scaled: [40][2]f64 = undefined;
++    for (&scaled, xs) |*new, x| new.* = scale.apply(x);
++    var plain: Model(2) = .{};
++    var better: Model(2) = .{};
++    try out.print("\nsteps    loss as they are    loss scaled    (the lowest is {d:.1})\n", .{exact.loss(&xs, &ys)});
++    var done: usize = 0;
++    for ([_]usize{ 1, 10, 100, 1000, 100_000 }) |steps| {
++        while (done < steps) : (done += 1) {
++            plain = plain.step(&xs, &ys, 7e-7);
++            better = better.step(&scaled, &ys, 0.3);
+         }
+-        try out.print("{d:>13} {d:>28.1}%\n", .{ count, 100 * sum / 200 });
++        try out.print("{d:>6} {d:>18.1} {d:>14.1}\n", .{ steps, plain.loss(&xs, &ys), better.loss(&scaled, &ys) });
+     }
++    try out.print("the bias after that: {d:.2}\n", .{plain.bias});
+ }
+ 
+-/// 50 answers, 45 of them right. They're drawn again and again, and the picture counts how many are right each time.
+-fn again(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    var answers: [50]f64 = @splat(1);
+-    @memset(answers[45..], 0);
++/// A line walks downhill into a cloud of points, and the exact one waits for it, dotted.
++fn fit(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     while (true) {
+-        var counts: [51]f64 = @splat(0);
+-        var made: f64 = 0;
+-        while (made < 5000) {
+-            const more = @max(1, @floor(made / 12));
+-            var last: f64 = 0;
+-            for (0..@intFromFloat(more)) |_| {
+-                last = 50 * confidence.redraw(random, &answers);
+-                counts[@intFromFloat(@round(last))] += 1;
+-            }
+-            made += more;
+-            var plot: Plot = .init(.{ .left = 32.5, .right = 50.5, .low = 0, .high = 0.3 });
+-            for (counts, 0..) |count, i| {
+-                const x: f64 = @floatFromInt(i);
+-                bar(&plot, x - 0.3, x + 0.3, count / made, '#');
+-            }
+-            var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "drawn {d} times, the last one had {d:.0} right of 50", .{ made, last }) catch unreachable);
+-            try pause(io, out, 90);
++        var xs: [20][1]f64 = undefined;
++        var ys: [20]f64 = undefined;
++        const w = 3 * sample.uniform(random) - 1.5;
++        for (&xs, &ys) |*x, *y| {
++            x[0] = 7 * sample.uniform(random) - 3.5;
++            y.* = w * x[0] + 0.7 * sample.normal(random);
+         }
+-        try pause(io, out, 1500);
+-    }
+-}
+-
+-/// 48 test sets with 200 mails each, for a filter that's right in 90% of all cases. Each gives an interval. 'x' marks those
+-/// without the truth.
+-fn cover(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    while (true) {
+-        var plot: Plot = .init(.{ .left = 0, .right = 48, .low = 0.8, .high = 1 });
+-        var missed: usize = 0;
+-        for (1..49) |i| {
+-            var answers: [200]f64 = undefined;
+-            const share = confidence.trial(random, &answers, 0.9);
+-            var scratch: [400]f64 = undefined;
+-            const interval = confidence.bootstrap(random, &answers, &scratch);
+-            const x: f64 = @floatFromInt(i);
+-            const good = interval.holds(0.9);
+-            if (!good) missed += 1;
+-            plot.between(.{ x, interval.low }, .{ x, interval.high }, if (good) ':' else 'x');
+-            plot.dot(x, share, 'o');
+-            plot.straight(0, 0.9, 0, '-');
++        const exact = Model(1).exact(&xs, &ys).?;
++        var model: Model(1) = .{ .weights = .{-w}, .bias = 3 };
++        for (0..60) |i| {
++            var plot: Plot = .init(.{});
++            plot.straight(0, exact.bias, exact.weights[0], '.');
++            plot.straight(0, model.bias, model.weights[0], '*');
++            for (xs, ys) |x, y| plot.dot(x[0], y, 'o');
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} test sets, {d} intervals without the truth, 90%", .{ i, missed }) catch unreachable);
+-            try pause(io, out, 200);
++            try show(out, plot, std.fmt.bufPrint(&name, "step {d}: {d:.2} x + {d:.2}, loss {d:.3}, lowest {d:.3}", .{
++                i, model.weights[0], model.bias, model.loss(&xs, &ys), exact.loss(&xs, &ys),
++            }) catch unreachable);
++            model = model.step(&xs, &ys, 0.04);
++            try pause(io, out, 90);
+         }
+-        try pause(io, out, 2000);
++        try pause(io, out, 1200);
+     }
+ }
+-
+-/// The differences of the two filters, each turned round by the throw of a coin. How often are they as far apart as in truth?
+-fn luck(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    while (true) {
+-        var counts: [61]f64 = @splat(0); // -30 to 30
+-        var made: f64 = 0;
+-        var as_far: f64 = 0;
+-        while (made < 5000) {
+-            const more = @max(1, @floor(made / 12));
+-            for (0..@intFromFloat(more)) |_| {
+-                var sum: f64 = 0;
+-                for (differences) |d| sum += if (random.boolean()) d else -d;
+-                counts[@intFromFloat(sum + 30)] += 1;
+-                if (@abs(sum) >= 10) as_far += 1;
+-            }
+-            made += more;
+-            var plot: Plot = .init(.{ .left = -24, .right = 24, .low = 0, .high = 0.18 });
+-            for (counts, 0..) |count, i| {
+-                const x = @as(f64, @floatFromInt(i)) - 30;
+-                bar(&plot, x - 0.4, x + 0.4, count / made, if (@abs(x) >= 10) 'X' else '#');
+-            }
+-            var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} rounds of luck, 10 or more apart in {d:.1}%", .{ made, 100 * as_far / made }) catch unreachable);
+-            try pause(io, out, 90);
+-        }
+-        try pause(io, out, 1500);
++
++/// One of eight points wanders up and down, and pulls the line along.
++fn outlier(io: std.Io, out: *std.Io.Writer) !void {
++    var time: f64 = 0;
++    while (true) : (time += 0.07) {
++        var xs: [8][1]f64 = undefined;
++        var ys = [_]f64{ -1.6, -1.4, -0.7, -0.5, 0.2, 0.4, 1.2, 0 };
++        for (&xs, 0..) |*x, i| x[0] = @as(f64, @floatFromInt(i)) - 3.5;
++        ys[7] = 1.5 - 2.3 * @cos(time);
++        const exact = Model(1).exact(&xs, &ys).?;
++        var plot: Plot = .init(.{});
++        plot.straight(0, exact.bias, exact.weights[0], '*');
++        for (xs, ys) |x, y| plot.dot(x[0], y, 'o');
++        plot.dot(xs[7][0], ys[7], '@');
++        var name: [80]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "the last point at {d:>5.2}: {d:.2} x + {d:.2}", .{ ys[7], exact.weights[0], exact.bias }) catch unreachable);
++        try pause(io, out, 60);
+     }
+ }
+-
+-/// 48 filters, and all of them are right in 90% of all cases. On the same kind of test, one looks better than the others.
+-fn tries(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    while (true) {
+-        var plot: Plot = .init(.{ .left = 0, .right = 48, .low = 0.86, .high = 0.94 });
+-        plot.straight(0, 0.9, 0, '-');
+-        var best: f64 = 0;
+-        for (1..49) |i| {
+-            var answers: [500]f64 = undefined;
+-            const share = confidence.trial(random, &answers, 0.9);
+-            const x: f64 = @floatFromInt(i);
+-            if (share > best) best = share;
+-            plot.dot(x, best, '=');
+-            plot.dot(x, share, if (share == best) 'O' else 'o');
++
++/// A map of the loss, seen from its lowest place: the weight to the right, the bias upwards. First with inputs around 2, then with
++/// scaled ones.
++fn valley(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for ([_][2]f64{ .{ 2, 1 }, .{ 0, 1 } }) |inputs| {
++        const mean = inputs[0];
++        const square = mean * mean + inputs[1] * inputs[1]; // the average of x²
++        // The steepest bend decides about the rate. Here it's half of the largest one that doesn't fly away.
++        const steepest = square + 1 + @sqrt((square - 1) * (square - 1) + 4 * mean * mean);
++        const rate = 1 / steepest;
++        var w: f64 = 3;
++        var b: f64 = 3;
++        var trail: Plot = .init(.{});
++        for (&trail.cells, 0..) |*cells, l| for (cells, 0..) |*cell, c| {
++            const x = @as(f64, @floatFromInt(c)) / 6 - 4;
++            const y = 4 - @as(f64, @floatFromInt(l)) / 2;
++            const loss = square * x * x + 2 * mean * x * y + y * y;
++            const ring: usize = @intFromFloat(2 * @sqrt(loss));
++            cell.* = if (ring % 2 == 0) '.' else ' ';
++        };
++        for (0..30) |i| {
++            trail.dot(w, b, '*');
++            var plot = trail;
++            plot.dot(w, b, 'O');
+             var name: [80]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "{d} filters tried, the best has {d:.1}%", .{ i, 100 * best }) catch unreachable);
+-            try pause(io, out, 150);
++            try show(out, plot, std.fmt.bufPrint(&name, "{s}, step {d}: still {d:.4} above the lowest place", .{
++                if (mean == 0) "scaled" else "as they are", i, square * w * w + 2 * mean * w * b + b * b,
++            }) catch unreachable);
++            const slope_w = 2 * (square * w + mean * b);
++            const slope_b = 2 * (mean * w + b);
++            w -= rate * slope_w;
++            b -= rate * slope_b;
++            try pause(io, out, 220);
+         }
+-        try pause(io, out, 2000);
+-    }
+-}
+-
+-/// A bar from 0 up to a height.
+-fn bar(plot: *Plot, left: f64, right: f64, height: f64, mark: u8) void {
+-    if (height == 0) return;
+-    for (0..17) |i| {
+-        const x = left + (right - left) * @as(f64, @floatFromInt(i)) / 16;
+-        plot.between(.{ x, 0 }, .{ x, @min(height, plot.window.high) }, mark);
+-    }
++        try pause(io, out, 1200);
++    };
+ }
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -218,17 +165,20 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+ test {
+-    _ = confidence;
+     _ = @import("agama.zig");
+     _ = @import("bayes.zig");
++    _ = @import("confidence.zig");
+     _ = @import("derivative.zig");
+     _ = @import("eigen.zig");
+     _ = @import("functions.zig");
+     _ = @import("gradient.zig");
+     _ = @import("integral.zig");
+     _ = @import("likelihood.zig");
++    _ = @import("mail.zig");
+     _ = @import("matrix.zig");
+     _ = @import("plot.zig");
++    _ = @import("regression.zig");
+     _ = @import("sample.zig");
+     _ = @import("taylor.zig");
++    _ = @import("words.zig");
+ }
+diff --git src/regression.zig src/regression.zig
+new file mode 100644
+--- /dev/null
++++ src/regression.zig
+@@ -0,0 +1,188 @@
++//! A straight line, or a plane, through data: exactly, and by walking downhill.
++
++const std = @import("std");
++const sample = @import("sample.zig");
++
++/// A weight for each input, and a bias.
++pub fn Model(comptime inputs: usize) type {
++    return struct {
++        const Self = @This();
++
++        weights: [inputs]f64 = @splat(0),
++        bias: f64 = 0,
++
++        pub fn answer(model: Self, x: [inputs]f64) f64 {
++            var sum = model.bias;
++            for (model.weights, x) |w, number| sum += w * number;
++            return sum;
++        }
++
++        /// The average squared mistake.
++        pub fn loss(model: Self, xs: []const [inputs]f64, ys: []const f64) f64 {
++            var sum: f64 = 0;
++            for (xs, ys) |x, y| sum += (model.answer(x) - y) * (model.answer(x) - y);
++            return sum / @as(f64, @floatFromInt(xs.len));
++        }
++
++        /// One step downhill.
++        pub fn step(model: Self, xs: []const [inputs]f64, ys: []const f64, rate: f64) Self {
++            const count: f64 = @floatFromInt(xs.len);
++            var out = model;
++            for (xs, ys) |x, y| {
++                const slope = 2 * (model.answer(x) - y) / count;
++                for (&out.weights, x) |*w, number| w.* -= rate * slope * number;
++                out.bias -= rate * slope;
++            }
++            return out;
++        }
++
++        /// The lowest place of the loss, where all slopes are 0. That's one equation for each weight, and one for the bias.
++        /// `null` if there isn't just one such place.
++        pub fn exact(xs: []const [inputs]f64, ys: []const f64) ?Self {
++            const size = inputs + 1;
++            var left: [size][size]f64 = @splat(@splat(0));
++            var right: [size]f64 = @splat(0);
++            for (xs, ys) |x, y| {
++                const row = x ++ .{1}; // the bias is a weight whose input is always 1
++                for (&left, &right, row) |*sums, *sum, a| {
++                    for (sums, row) |*s, b| s.* += a * b;
++                    sum.* += a * y;
++                }
++            }
++            const found = solve(size, left, right) orelse return null;
++            return .{ .weights = found[0..inputs].*, .bias = found[inputs] };
++        }
++    };
++}
++
++/// Finds the numbers that fit all equations at once (Gauss). `left` has a row for each equation.
++pub fn solve(comptime size: usize, left: [size][size]f64, right: [size]f64) ?[size]f64 {
++    var a = left;
++    var b = right;
++    for (0..size) |i| {
++        // The row with the largest number in this column comes first: dividing by a tiny one would spoil all digits.
++        var top = i;
++        for (i + 1..size) |row| if (@abs(a[row][i]) > @abs(a[top][i])) {
++            top = row;
++        };
++        if (@abs(a[top][i]) < 1e-12) return null;
++        std.mem.swap([size]f64, &a[i], &a[top]);
++        std.mem.swap(f64, &b[i], &b[top]);
++        // Take away as much of it from every other row that its number in this column becomes 0.
++        for (0..size) |row| {
++            if (row == i) continue;
++            const times = a[row][i] / a[i][i];
++            for (&a[row], a[i]) |*number, above| number.* -= times * above;
++            b[row] -= times * b[i];
++        }
++    }
++    for (&b, 0..) |*number, i| number.* /= a[i][i];
++    return b;
++}
++
++/// Moves each input to the mean 0 and the standard deviation 1.
++pub fn Scale(comptime inputs: usize) type {
++    return struct {
++        const Self = @This();
++
++        mean: [inputs]f64 = @splat(0),
++        deviation: [inputs]f64 = @splat(0),
++
++        pub fn of(xs: []const [inputs]f64) Self {
++            const count: f64 = @floatFromInt(xs.len);
++            var scale: Self = .{};
++            for (xs) |x| for (&scale.mean, x) |*mean, number| {
++                mean.* += number / count;
++            };
++            for (xs) |x| for (&scale.deviation, x, scale.mean) |*sum, number, mean| {
++                sum.* += (number - mean) * (number - mean) / count;
++            };
++            for (&scale.deviation) |*sum| sum.* = @sqrt(sum.*);
++            return scale;
++        }
++
++        pub fn apply(scale: Self, x: [inputs]f64) [inputs]f64 {
++            var out: [inputs]f64 = undefined;
++            for (&out, x, scale.mean, scale.deviation) |*new, number, mean, deviation| new.* = (number - mean) / deviation;
++            return out;
++        }
++    };
++}
++
++/// Made-up rides: kilometres and metres uphill, and how many minutes they took. In truth it's 2.2 minutes for each kilometre, 0.06
++/// for each metre uphill, 8 for getting ready, and chance.
++pub fn rides(random: std.Random, xs: [][2]f64, ys: []f64) void {
++    for (xs, ys) |*x, *y| {
++        x.* = .{ @round(20 + 100 * sample.uniform(random)), @round(2000 * sample.uniform(random)) };
++        y.* = @round(2.2 * x[0] + 0.06 * x[1] + 8 + 10 * sample.normal(random));
++    }
++}
++
++test "equations worked out on paper" {
++    // 14 w + 6 b = 23 and 6 w + 3 b = 10
++    const found = solve(2, .{ .{ 14, 6 }, .{ 6, 3 } }, .{ 23, 10 }).?;
++    try std.testing.expectApproxEqAbs(1.5, found[0], 1e-12);
++    try std.testing.expectApproxEqAbs(1.0 / 3.0, found[1], 1e-12);
++    // The second equation is only the first one, twice: any number of answers.
++    try std.testing.expectEqual(null, solve(2, .{ .{ 1, 2 }, .{ 2, 4 } }, .{ 3, 6 }));
++    // A 0 at the top left is no problem, if the rows get swapped.
++    try std.testing.expectEqual([2]f64{ 5, 3 }, solve(2, .{ .{ 0, 1 }, .{ 1, 0 } }, .{ 3, 5 }).?);
++}
++
++test "without chance, it finds the numbers the data was made with" {
++    const xs = [_][2]f64{ .{ 1, 0 }, .{ 0, 1 }, .{ 2, 3 }, .{ -1, 4 }, .{ 5, 5 } };
++    var ys: [5]f64 = undefined;
++    for (&ys, xs) |*y, x| y.* = 3 * x[0] - 2 * x[1] + 7;
++    const model = Model(2).exact(&xs, &ys).?;
++    try std.testing.expectApproxEqAbs(3, model.weights[0], 1e-9);
++    try std.testing.expectApproxEqAbs(-2, model.weights[1], 1e-9);
++    try std.testing.expectApproxEqAbs(7, model.bias, 1e-9);
++}
++
++test "walking downhill ends at the exact answer" {
++    var prng: std.Random.DefaultPrng = .init(12);
++    var xs: [40][2]f64 = undefined;
++    var ys: [40]f64 = undefined;
++    rides(prng.random(), &xs, &ys);
++    const scale: Scale(2) = .of(&xs);
++    for (&xs) |*x| x.* = scale.apply(x.*);
++
++    const exact = Model(2).exact(&xs, &ys).?;
++    var walker: Model(2) = .{};
++    for (0..200) |_| walker = walker.step(&xs, &ys, 0.3);
++    try std.testing.expectApproxEqAbs(exact.weights[0], walker.weights[0], 1e-6);
++    try std.testing.expectApproxEqAbs(exact.weights[1], walker.weights[1], 1e-6);
++    try std.testing.expectApproxEqAbs(exact.bias, walker.bias, 1e-6);
++}
++
++test "scaled inputs have the mean 0 and the deviation 1, and give the same answers" {
++    var prng: std.Random.DefaultPrng = .init(3);
++    var xs: [30][2]f64 = undefined;
++    var ys: [30]f64 = undefined;
++    rides(prng.random(), &xs, &ys);
++    const scale: Scale(2) = .of(&xs);
++    var scaled: [30][2]f64 = undefined;
++    for (&scaled, xs) |*new, x| new.* = scale.apply(x);
++    const again: Scale(2) = .of(&scaled);
++    for (again.mean, again.deviation) |mean, deviation| {
++        try std.testing.expectApproxEqAbs(0, mean, 1e-9);
++        try std.testing.expectApproxEqAbs(1, deviation, 1e-9);
++    }
++    const plain = Model(2).exact(&xs, &ys).?;
++    const other = Model(2).exact(&scaled, &ys).?;
++    for (xs, scaled) |x, new| try std.testing.expectApproxEqAbs(plain.answer(x), other.answer(new), 1e-6);
++}

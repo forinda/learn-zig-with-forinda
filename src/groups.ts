@@ -62,6 +62,7 @@ const maths = [
 const ai = [
   { title: 'Maths for AI', icon: 'book' },
   { title: 'Statistics', icon: 'sparkles' },
+  { title: 'Learning from data', icon: 'layers' },
 ] as const
 
 export const groups = {

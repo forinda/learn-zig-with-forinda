@@ -1,0 +1,92 @@
+{{-- One point that wanders, and the line it pulls along (the Linear regression page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const others = [
+    [1, 1.4],
+    [2, 1.6],
+    [3, 2.3],
+    [4, 2.5],
+    [5, 3.2],
+    [6, 3.4],
+    [7, 4.2],
+  ] as const
+  let place = state(8)
+  let up = state(1)
+  let time = 0
+  const points = () => [...others, [place, up] as const]
+  const line = (all: readonly (readonly [number, number])[]) => {
+    const n = all.length
+    const [x1, y1] = [all.reduce((s, p) => s + p[0], 0) / n, all.reduce((s, p) => s + p[1], 0) / n]
+    const w = all.reduce((s, p) => s + (p[0] - x1) * (p[1] - y1), 0) / all.reduce((s, p) => s + (p[0] - x1) ** 2, 0)
+    return { w, b: y1 - w * x1 }
+  }
+  const path = (l: { w: number; b: number }) => 'M0 ' + -l.b + 'L10 ' + -(10 * l.w + l.b)
+  const without = path(line(others))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    time += 0.05
+    up = Math.round(100 * (3.5 - 3 * Math.cos(time))) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      up = 6.5
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -7 10 8"
+    role="img"
+    aria-label="Seven points on a slanted line, and an eighth that pulls the line up or down"
+  >
+    <path class="grid" [d]="grid(0, -7, 10, 8)" />
+    <path class="ring" d="M0 0H10" />
+    <path class="ring" [d]="without" />
+    <path class="goal" [d]="path(line(points()))" />
+    @for (p of others; track p[0]) {
+      <circle class="dot" r="0.12" [cx]="p[0]" [cy]="-p[1]" />
+    }
+    <circle class="rider" r="0.18" [cx]="place" [cy]="-up" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Across
+      <input type="range" min="0" max="10" step="0.1" [value]="place" (input)="place = Number($event.target.value)" />
+      <output>{{ place.toFixed(1) }}</output></label
+    >
+    <label
+      >Up
+      <input type="range" min="0" max="7" step="0.05" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ line(points()).w.toFixed(2) }} for each step to the right, and {{ line(others).w.toFixed(2) }} without the orange
+    point
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. The thin line is the best one without the orange point. Where does that point pull
+    the hardest: in the middle, or at the edge?
+  </figcaption>
+</figure>
