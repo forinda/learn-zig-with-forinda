@@ -1,0 +1,92 @@
+{{-- The answers in which two models differ, turned round by the throw of a coin (the Tests and confidence page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const LAST = 2000
+  let up = state(20)
+  let down = state(10)
+  let rounds = state(400)
+  const draw = chance(5)
+  // For each round, how many coins of the first n show heads.
+  const coins = Array.from({ length: LAST }, () => {
+    let heads = 0
+    return Array.from({ length: 81 }, (_, i) => (i === 0 ? 0 : (heads += draw() < 0.5 ? 1 : 0)))
+  })
+  const gaps = () => coins.slice(0, rounds).map((heads) => 2 * heads[up + down]! - up - down)
+  const far = () => gaps().filter((gap) => Math.abs(gap) >= Math.abs(up - down)).length
+  const bars = (beyond: boolean) => {
+    const counts = new Map<number, number>()
+    for (const gap of gaps()) counts.set(gap, (counts.get(gap) ?? 0) + 1)
+    return [...counts]
+      .filter(([gap]) => Math.abs(gap) >= Math.abs(up - down) === beyond)
+      .map(([gap, n]) => 'M' + (gap - 0.8) + ' 0v' + ((-100 * n) / rounds).toFixed(3) + 'h1.6V0Z')
+      .join('')
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    rounds = rounds >= LAST ? 1 : Math.min(LAST, rounds + Math.ceil(rounds / 20))
+    timer = setTimeout(tick, rounds >= LAST ? 1500 : 70)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      rounds = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-42 -30 84 32"
+    role="img"
+    aria-label="Bars for how far apart two models are by luck alone, orange where it's as far as in the real test"
+  >
+    <path class="grid" [d]="grid(-42, -30, 84, 32, 10)" />
+    <path class="ring" d="M-42 0H42M0 -30V2" />
+    <path class="fill" [d]="bars(false)" />
+    <path class="rider" [d]="bars(true)" />
+    <path class="path" [d]="'M' + (up - down) + ' 1V-28'" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Only the new one
+      <input type="range" min="0" max="40" step="1" [value]="up" (input)="up = Number($event.target.value)" />
+      <output>{{ up }}</output></label
+    >
+    <label
+      >Only the old one
+      <input type="range" min="0" max="40" step="1" [value]="down" (input)="down = Number($event.target.value)" />
+      <output>{{ down }}</output></label
+    >
+    <label
+      >Rounds
+      <input type="range" min="1" max="2000" step="1" [value]="rounds" (input)="rounds = Number($event.target.value)" />
+      <output>{{ rounds }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ up - down }} apart. Luck alone gets as far in {{ ((100 * far()) / rounds).toFixed(1) }}%
+  </p>
+  <figcaption>
+    A square is 10 answers wide and 10% high. The sliders say how many mails only one of the two got right. Keep them 10
+    apart, and make both larger: why does the same lead mean less and less?
+  </figcaption>
+</figure>

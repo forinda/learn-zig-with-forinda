@@ -1,0 +1,96 @@
+{{-- Many test sets for the same model, each with its interval: how many hold the truth? (the Tests and confidence page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const SETS = 50
+  let size = state(200)
+  let truth = state(90)
+  let luck = state(1)
+  let sets = state(SETS)
+  // The formula from the page, which a computer works out faster than a thousand draws.
+  const all = () => {
+    const draw = chance(1000 * luck)
+    return Array.from({ length: SETS }, () => {
+      let right = 0
+      for (let i = 0; i < size; i++) if (draw() < truth / 100) right++
+      const share = right / size
+      const wide = 1.96 * Math.sqrt((share * (1 - share)) / size)
+      return { share, low: share - wide, high: share + wide, holds: Math.abs(share - truth / 100) <= wide }
+    })
+  }
+  const seen = () => all().slice(0, sets)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (sets >= SETS) {
+      sets = 1
+      luck = (luck % 20) + 1
+    } else sets++
+    timer = setTimeout(tick, sets >= SETS ? 2000 : 80)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sets = SETS
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -100 51 51"
+    role="img"
+    aria-label="50 upright lines, most of them crossing the level line of the truth, and a few that miss it"
+  >
+    <path class="grid" [d]="grid(0, -100, 51, 51, 10)" />
+    <path class="goal" [d]="'M0 ' + -truth + 'H51'" />
+    @for (one of seen(); track $index; let i = $index) {
+      <path [class]="one.holds ? 'ring' : 'path'" [d]="'M' + (i + 1) + ' ' + -100 * one.low + 'V' + -100 * one.high" />
+      <circle [class]="one.holds ? 'dot' : 'rider'" r="0.4" [cx]="i + 1" [cy]="-100 * one.share" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Mails
+      <input type="range" min="50" max="1000" step="10" [value]="size" (input)="size = Number($event.target.value)" />
+      <output>{{ size }}</output></label
+    >
+    <label
+      >Truth
+      <input type="range" min="60" max="97" step="1" [value]="truth" (input)="truth = Number($event.target.value)" />
+      <output>{{ truth + '%' }}</output></label
+    >
+    <label
+      >Luck
+      <input type="range" min="1" max="20" step="1" [value]="luck" (input)="luck = Number($event.target.value)" />
+      <output>{{ luck }}</output></label
+    >
+    <label
+      >Test sets
+      <input type="range" min="1" max="50" step="1" [value]="sets" (input)="sets = Number($event.target.value)" />
+      <output>{{ sets }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ seen().filter((one) => one.holds).length }} of {{ sets }} hold the truth</p>
+  <figcaption>
+    A square is 10 test sets wide and 10% high. Each upright line is the interval of one test set, and it's orange if it
+    misses the truth. Take more mails: the lines get shorter. Do more of them hold the truth then?
+  </figcaption>
+</figure>
