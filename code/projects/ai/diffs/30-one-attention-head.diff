@@ -1,0 +1,594 @@
+diff --git src/attention.zig src/attention.zig
+new file mode 100644
+--- /dev/null
++++ src/attention.zig
+@@ -0,0 +1,213 @@
++//! Attention: each word looks back at all the words before it, and takes what it needs from them.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const graphs = @import("graph.zig");
++const recall = @import("recall.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++const Optimizer = @import("optimizer.zig").Optimizer;
++
++/// Random weights, small enough that a sum of `cols` of them stays near 1.
++pub fn scatter(arena: Allocator, random: std.Random, rows: usize, cols: usize) !Grid {
++    const grid: Grid = try .init(arena, rows, cols);
++    for (grid.values) |*w| w.* = random.floatNorm(f64) / @sqrt(@as(f64, @floatFromInt(rows)));
++    return grid;
++}
++
++pub const Head = struct {
++    /// What a word asks for, what it has to offer, and what it hands over.
++    params: [3]Grid,
++
++    pub fn init(arena: Allocator, random: std.Random, size: usize, own: usize) !Head {
++        var params: [3]Grid = undefined;
++        for (&params) |*param| param.* = try scatter(arena, random, size, own);
++        return .{ .params = params };
++    }
++
++    pub const Seen = struct {
++        /// A row for each word: how much it takes from each word before it, and from itself.
++        shares: Id,
++        /// What it got from them.
++        found: Id,
++    };
++
++    /// `words` has a row for each word of one text, and `own` has the three grids.
++    pub fn look(graph: *Graph, own: []const Id, words: Id) !Seen {
++        const questions = try graph.dot(words, own[0]);
++        const labels = try graph.dot(words, own[1]);
++        const values = try graph.dot(words, own[2]);
++        // How well does each question fit each label? Long arrows would make the scores too large, so they're divided.
++        const fits = try graph.dot(questions, try graph.turn(labels));
++        const shares = try graph.soft(try shrink(graph, fits, @floatFromInt(graph.at(labels).cols)));
++        return .{ .shares = shares, .found = try graph.dot(shares, values) };
++    }
++};
++
++/// Divides all numbers by the root of `size`.
++fn shrink(graph: *Graph, a: Id, size: f64) !Id {
++    const factors: Grid = try .init(graph.arena, 1, graph.at(a).cols);
++    @memset(factors.values, 1 / @sqrt(size));
++    return graph.times(a, try graph.leaf(factors));
++}
++
++/// A row for each word, with a single 1. Times the first grid of weights, that picks a vector for each.
++pub fn oneHot(graph: *Graph, text: []const u8, words: usize) !Id {
++    const grid: Grid = try .fixed(graph.arena, text.len, words);
++    for (text, 0..) |word, t| grid.values[t * words + word] = 1;
++    return graph.leaf(grid);
++}
++
++/// Only the last row.
++pub fn last(graph: *Graph, a: Id) !Id {
++    const rows = graph.at(a).rows;
++    const which: Grid = try .fixed(graph.arena, 1, rows);
++    which.values[rows - 1] = 1;
++    return graph.dot(try graph.leaf(which), a);
++}
++
++/// The test from the last step, with attention in place of a memory.
++pub const Finder = struct {
++    /// A vector for each word, the three grids of the head, and from what it found to the scores.
++    params: [5]Grid,
++    optimizer: Optimizer,
++    /// How many batches in a row had a loss below 0.1.
++    streak: usize = 0,
++
++    pub const vocabulary = recall.question + 1;
++    const size = 16;
++
++    pub fn init(arena: Allocator, random: std.Random) !Finder {
++        const words = try scatter(arena, random, vocabulary, size);
++        const head: Head = try .init(arena, random, size, size);
++        const params = [_]Grid{ words, head.params[0], head.params[1], head.params[2], try scatter(arena, random, size, vocabulary) };
++        return .{ .params = params, .optimizer = try .init(arena, .adam, 0.01, &params) };
++    }
++
++    pub const Read = struct { own: [5]Id, vectors: Id, seen: Head.Seen, scores: Id };
++
++    pub fn read(finder: *const Finder, graph: *Graph, text: []const u8) !Read {
++        var own: [5]Id = undefined;
++        for (&own, finder.params) |*id, param| id.* = try graph.leaf(param);
++        const vectors = try graph.dot(try oneHot(graph, text, vocabulary), own[0]);
++        const seen = try Head.look(graph, own[1..4], vectors);
++        return .{ .own = own, .vectors = vectors, .seen = seen, .scores = try graph.dot(seen.found, own[4]) };
++    }
++
++    /// 16 texts, each with one guess at the end, exactly as in the last step.
++    pub fn batch(finder: *Finder, scratch: *std.heap.ArenaAllocator, random: std.Random, distance: usize) !f64 {
++        defer _ = scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        var sum = try graph.number(0);
++        for (0..16) |_| {
++            const text = try graph.arena.alloc(u8, distance + 1);
++            recall.fill(random, text);
++            const answer = try graph.arena.alloc(usize, 1);
++            answer[0] = text[0];
++            const guess = try last(&graph, (try finder.read(&graph, text)).scores);
++            sum = try graph.add(sum, try graph.cost(guess, answer));
++        }
++        const cost = try graph.times(sum, try graph.number(1.0 / 16.0));
++        graph.backward(cost);
++        _ = recall.clip(&finder.params, 1);
++        finder.optimizer.step(&finder.params);
++        const loss = graph.at(cost).values[0];
++        finder.streak = if (loss < 0.1) finder.streak + 1 else 0;
++        return loss;
++    }
++
++    pub fn learn(finder: *Finder, scratch: *std.heap.ArenaAllocator, random: std.Random, distance: usize, most: usize) !?usize {
++        for (0..most) |done| {
++            _ = try finder.batch(scratch, random, distance);
++            if (finder.streak == 20) return done + 1;
++        }
++        return null;
++    }
++
++    /// How many of 200 new texts it gets right. Guessing gets 50.
++    pub fn right(finder: *const Finder, scratch: *std.heap.ArenaAllocator, random: std.Random, distance: usize) !usize {
++        var count: usize = 0;
++        for (0..200) |_| {
++            defer _ = scratch.reset(.retain_capacity);
++            var graph: Graph = .{ .arena = scratch.allocator() };
++            const text = try graph.arena.alloc(u8, distance + 1);
++            recall.fill(random, text);
++            const guess = graph.at(try last(&graph, (try finder.read(&graph, text)).scores));
++            count += @intFromBool(std.mem.findMax(f64, guess.values) == text[0]);
++        }
++        return count;
++    }
++};
++
++/// Of the slope at what the last word found, how much arrives at the first word?
++pub fn arrives(scratch: *std.heap.ArenaAllocator, finder: *const Finder, text: []const u8) !f64 {
++    defer _ = scratch.reset(.retain_capacity);
++    var graph: Graph = .{ .arena = scratch.allocator() };
++    const seen = try finder.read(&graph, text);
++    graph.backward(try graph.cost(try last(&graph, seen.scores), &.{text[0]}));
++    const found = graph.at(seen.seen.found);
++    const ends = [_][]const f64{ graph.at(seen.vectors).slopes[0..Finder.size], found.slopes[found.slopes.len - Finder.size ..] };
++    var sizes: [2]f64 = @splat(0);
++    for (&sizes, ends) |*size, slopes| for (slopes) |slope| {
++        size.* += slope * slope;
++    };
++    for (finder.params) |param| @memset(param.slopes, 0); // nobody learns from this
++    return @sqrt(sizes[0] / sizes[1]);
++}
++
++test "a later word changes nothing for the earlier ones" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(30);
++    const finder: Finder = try .init(arena.allocator(), prng.random());
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const one = graph.at((try finder.read(&graph, &.{ 2, 5, 4, 7, 8 })).scores);
++    const other = graph.at((try finder.read(&graph, &.{ 2, 5, 4, 1, 8 })).scores);
++    const same = 3 * Finder.vocabulary;
++    try std.testing.expectEqualSlices(f64, one.values[0..same], other.values[0..same]);
++    try std.testing.expect(!std.mem.eql(f64, one.values[same..], other.values[same..]));
++}
++
++test "the slopes of a head agree with the measured ones" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(30);
++    const finder: Finder = try .init(arena.allocator(), prng.random());
++    const text = [_]u8{ 2, 5, 4, 7, 8 };
++    const answers = [_]usize{ 2, 2, 0, 1, 2 };
++    var graph: Graph = .{ .arena = arena.allocator() };
++    graph.backward(try graph.cost((try finder.read(&graph, &text)).scores, &answers));
++    for (finder.params) |param| for (param.values, param.slopes) |*w, slope| {
++        const was = w.*;
++        var sides: [2]f64 = undefined;
++        for (&sides, [_]f64{ 1e-5, -1e-5 }) |*side, move| {
++            w.* = was + move;
++            var again: Graph = .{ .arena = arena.allocator() };
++            side.* = again.at(try again.cost((try finder.read(&again, &text)).scores, &answers)).values[0];
++        }
++        w.* = was;
++        try std.testing.expectApproxEqAbs((sides[0] - sides[1]) / 2e-5, slope, 1e-8);
++    };
++}
++
++test "it learns to recall a word from 30 steps ago" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(30);
++    var finder: Finder = try .init(arena.allocator(), prng.random());
++    try std.testing.expect(try finder.learn(&scratch, prng.random(), 30, 300) != null);
++    try std.testing.expect(try finder.right(&scratch, prng.random(), 30) > 190);
++}
+diff --git src/graph.zig src/graph.zig
+--- src/graph.zig
++++ src/graph.zig
+@@ -56,6 +56,8 @@ const Op = union(enum) {
+     level: Id,
+     slide: struct { pictures: Id, filters: Id, shape: Shape, edge: usize },
+     pool: struct { pictures: Id, shape: Shape },
++    turn: Id,
++    soft: Id,
+     cost: struct { scores: Id, answers: []const usize },
+ };
+ 
+@@ -214,6 +216,33 @@ pub const Graph = struct {
+     }
+ 
++    /// Rows become columns, and columns rows.
++    pub fn turn(graph: *Graph, a: Id) !Id {
++        const x = graph.at(a);
++        const id = try graph.new(x.cols, x.rows, .{ .turn = a });
++        for (graph.at(id).values, 0..) |*out, i| out.* = x.values[i % x.rows * x.cols + i / x.rows];
++        return id;
++    }
++
++    /// Softmax for each row: shares that add up to 1. Row 0 may only use the first score, row 1 the first two, and so on. The
++    /// others get 0, so no word can look at a later one.
++    pub fn soft(graph: *Graph, a: Id) !Id {
++        const x = graph.at(a);
++        const id = try graph.new(x.rows, x.cols, .{ .soft = a });
++        for (0..x.rows) |r| {
++            const seen = x.values[r * x.cols ..][0..@min(r + 1, x.cols)];
++            const most = std.mem.max(f64, seen); // so that no power gets too large
++            var sum: f64 = 0;
++            for (seen) |score| sum += @exp(score - most);
++            for (graph.at(id).values[r * x.cols ..][0..seen.len], seen) |*out, score| out.* = @exp(score - most) / sum;
++        }
++        return id;
++    }
++
+     /// Softmax, and then the average of -ln p. Each row has the scores of one example, and `answers` says which one is right.
+     pub fn cost(graph: *Graph, scores: Id, answers: []const usize) !Id {
+         const x = graph.at(scores);
+@@ -326,6 +355,23 @@ pub const Graph = struct {
+                     const x = graph.at(of.pictures);
+                     for (out.slopes, 0..) |s, k| x.slopes[largest(x, of.shape, k)] += s;
+                 },
++                .turn => |of| {
++                    const x = graph.at(of);
++                    for (out.slopes, 0..) |s, k| x.slopes[k % x.rows * x.cols + k / x.rows] += s;
++                },
++                .soft => |of| {
++                    const x = graph.at(of);
++                    for (0..x.rows) |r| {
++                        const from = r * x.cols;
++                        // If one share grows, the others shrink. So only what's above the average counts.
++                        const average = products(out.slopes[from..][0..x.cols], out.values[from..][0..x.cols]);
++                        for (x.slopes[from..][0..x.cols], out.slopes[from..][0..x.cols], out.values[from..][0..x.cols]) |*a, s, p| {
++                            a.* += p * (s - average);
++                        }
++                    }
++                },
+                 .cost => |of| {
+                     const x = graph.at(of.scores);
+                     for (of.answers, 0..) |answer, r| {
+@@ -523,13 +569,26 @@ test "the slopes of filters agree with the measured ones" {
+     };
+ }
+ 
++test "each row gives out shares, and only to what came before" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const grid: Grid = try .init(arena.allocator(), 3, 3);
++    @memcpy(grid.values, &[_]f64{ 5, 9, 9, 1, 1, 9, 2, 1, 0 });
++    const shares = graph.at(try graph.soft(try graph.leaf(grid))).values;
++    for (shares, [_]f64{ 1, 0, 0, 0.5, 0.5, 0, 0.665, 0.245, 0.090 }) |found, right| try std.testing.expectApproxEqAbs(right, found, 1e-3);
++}
++
+ /// Something of everything: two layers with both bends, and a loss made of two parts.
+ fn mixture(graph: *Graph, x: Grid, w: Grid, b: Grid, v: Grid) !Id {
+     const inputs = try graph.leaf(x);
+     const hidden = try graph.tanh(try graph.add(try graph.dot(inputs, try graph.leaf(w)), try graph.leaf(b)));
+     const scaled = try graph.times(try graph.level(hidden), try graph.leaf(b));
+     const scores = try graph.dot(try graph.relu(scaled), try graph.leaf(v));
+-    return graph.add(try graph.cost(scores, &.{ 0, 1, 1 }), try graph.mean(try graph.times(hidden, hidden)));
++    const seen = try graph.dot(try graph.soft(try graph.dot(hidden, try graph.turn(scaled))), hidden);
++    return graph.add(try graph.cost(scores, &.{ 0, 1, 1 }), try graph.mean(try graph.times(hidden, seen)));
+ }
+ 
+ test "every slope agrees with the measured one" {
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,10 +1,11 @@
+-//! ai: artificial intelligence from the ground up. Step 29: why a network with a memory forgets.
+-//! `zig build run` prints numbers. `zig build run -- fade`, `back`, `cliff` and `recall` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 30: one attention head, that looks back at every word.
++//! `zig build run` prints numbers. `zig build run -- ask`, `look`, `sharp` and `learn` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const recalls = @import("recall.zig");
+-const memories = @import("memory.zig");
+-const Recall = recalls.Recall;
++const attention = @import("attention.zig");
++const graphs = @import("graph.zig");
++const recall = @import("recall.zig");
++const Finder = attention.Finder;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [4096]u8 = undefined;
+@@ -12,21 +13,20 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+-    const arena = init.arena.allocator();
+-    const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, fade, back, cliff, recall };
++    const args = try init.minimal.args.toSlice(init.arena.allocator());
++    const Mode = enum { all, ask, look, sharp, learn };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("fade, back, cliff or recall\n");
++        return out.writeAll("ask, look, sharp or learn\n");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+     var prng: std.Random.DefaultPrng = .init(seed);
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .fade => try fade(init.io, out),
+-        .back => try back(init.io, random, out),
+-        .cliff => try cliff(init.io, out),
+-        .recall => try recall(init.io, random, out),
++        .ask => try ask(init.io, out),
++        .look => try look(init.io, random, out),
++        .sharp => try sharp(init.io, random, out),
++        .learn => try learn(init.io, random, out),
+     }
+ }
+ 
+@@ -36,141 +36,147 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+-const Score = struct { learned: usize, first: f64 };
+-
+-/// Ten new networks: how many learn it, and how long is the slope at the first word before they begin, typically?
+-fn ten(options: recalls.Options) !Score {
++fn all(out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    var score: Score = .{ .learned = 0, .first = 0 };
+-    for (0..10) |seed| {
+-        var prng: std.Random.DefaultPrng = .init(29 + seed);
+-        const random = prng.random();
+-        var one: Recall = try .init(arena.allocator(), random, options);
+-        const text = one.texts[0];
+-        recalls.fill(random, text);
+-        const slopes = try memories.influence(arena.allocator(), one.net, text, text[0]);
+-        score.first += @log10(slopes[0] / slopes[slopes.len - 1]) / 10;
+-        _ = try one.learn(&scratch, random, 1000);
+-        score.learned += @intFromBool(try one.right(arena.allocator(), random) >= 950);
++    try out.writeAll("steps back   slope that arrives   networks that learn it   batches\n");
++    for ([_]usize{ 5, 20, 100 }) |distance| {
++        var learned: usize = 0;
++        var batches: usize = 0;
++        var arrived: f64 = 0;
++        for (0..10) |seed| {
++            var prng: std.Random.DefaultPrng = .init(30 + seed);
++            const random = prng.random();
++            var finder: Finder = try .init(arena.allocator(), random);
++            const text = try arena.allocator().alloc(u8, distance + 1);
++            recall.fill(random, text);
++            arrived += @log10(try attention.arrives(&scratch, &finder, text)) / 10;
++            batches += try finder.learn(&scratch, random, distance, 1000) orelse 1000;
++            learned += @intFromBool(try finder.right(&scratch, random, distance) >= 190);
++        }
++        try out.print("{d:>10} {d:>20.4} {d:>15} of 10 {d:>17}\n", .{ distance, std.math.pow(f64, 10, arrived), learned, batches / 10 });
++        try out.flush();
+     }
+-    score.first = std.math.pow(f64, 10, score.first);
+-    return score;
+ }
+ 
+-fn all(out: *std.Io.Writer) !void {
+-    try out.writeAll("a slope, multiplied again and again\n  weight   20 times    100 times\n");
+-    for ([_]f64{ 0.5, 0.9, 1, 1.1, 1.5 }) |w| try out.print("{d:>8} {e:>10.1} {e:>12.1}\n", .{ w, recalls.single(w, 20), recalls.single(w, 100) });
+-
+-    try out.writeAll("\nsteps back   slope that arrives   networks that learn it\n");
+-    for ([_]usize{ 5, 10, 20, 50, 100 }) |distance| {
+-        const score = try ten(.{ .distance = distance });
+-        try out.print("{d:>10} {e:>20.1} {d:>15} of 10\n", .{ distance, score.first, score.learned });
+-        try out.flush();
+-    }
++/// Shares that add up to 1.
++fn shares(scores: []const f64, out: []f64) void {
++    for (out, 0..) |*share, i| share.* = graphs.share(scores, i);
++}
+ 
+-    try out.writeAll("\nplain steps, large weights, 10 steps back\n");
+-    for ([_]f64{ std.math.inf(f64), 1 }) |limit| {
+-        const score = try ten(.{ .distance = 10, .kind = .plain, .rate = 0.3, .gain = 1.5, .limit = limit });
+-        try out.print("{s:<17} {d} of 10 learn it\n", .{ if (limit == 1) "with clipping" else "without clipping", score.learned });
+-        try out.flush();
+-    }
++fn bar(out: *std.Io.Writer, value: f64, long: f64) !void {
++    for (0..@round(value * long)) |_| try out.writeAll("█");
+ }
+ 
+-/// The slope goes back through 20 steps, with a different weight each time around.
+-fn fade(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for ([_]f64{ 0.5, 0.8, 0.95, 1, 1.05, 1.15 }) |weight| {
+-        try out.print("\x1b[2J\x1b[Heach step back: times {d}\n\n", .{weight});
+-        for (0..21) |step| {
+-            const slope = recalls.single(weight, step);
+-            try out.print("{d:>3} ", .{step});
+-            for (0..@min(60, @as(usize, @round(10 * slope)))) |_| try out.writeAll("█");
+-            try out.print(" {d:.4}\n", .{slope});
+-            try pause(io, out, 90);
++/// Five labels are arrows, and the question is an arrow that turns around.
++fn ask(io: std.Io, out: *std.Io.Writer) !void {
++    const labels = [_]struct { []const u8, f64 }{ .{ "rider", 0 }, .{ "road", 72 }, .{ "climb", 144 }, .{ "race", 216 }, .{ "team", 288 } };
++    var degrees: usize = 0;
++    while (true) : (degrees = (degrees + 4) % 360) {
++        try out.print("\x1b[2J\x1b[Hthe question points to {d}°\n\n", .{degrees});
++        var fits: [5]f64 = undefined;
++        for (&fits, labels) |*fit, label| fit.* = 3 * @cos((@as(f64, @floatFromInt(degrees)) - label[1]) * std.math.pi / 180.0);
++        var parts: [5]f64 = undefined;
++        shares(&fits, &parts);
++        for (labels, fits, parts) |label, fit, part| {
++            const sign: []const u8 = if (fit < 0) "-" else " ";
++            try out.print("{s:<6} at {d:>3}°   fits {s}{d:.2}   {d:>3.0}% ", .{ label[0], label[1], sign, @abs(fit), 100 * part });
++            try bar(out, part, 40);
++            try out.writeAll("\n");
+         }
+-        try pause(io, out, 1500);
+-    };
++        try pause(io, out, 120);
++    }
+ }
+ 
+-/// New networks with small, normal and large weights. Two squares more on a bar are ten times as much.
+-fn back(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A trained head reads a text. For each word, you see how much it takes from those before it.
++fn look(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    while (true) for ([_]f64{ 0.5, 1, 1.5, 3 }) |gain| {
+-        const one: Recall = try .init(arena.allocator(), random, .{ .distance = 24, .gain = gain });
+-        recalls.fill(random, one.texts[0]);
+-        const slopes = try memories.influence(arena.allocator(), one.net, one.texts[0], one.texts[0][0]);
+-        try out.print("\x1b[2J\x1b[Ha new network, its own weights times {d}\nsteps back  0.000001           1     1000000\n", .{gain});
+-        for (0..slopes.len) |step| {
+-            const size = slopes[slopes.len - 1 - step] / slopes[slopes.len - 1];
+-            try out.print("{d:>10}  ", .{step});
+-            const long: usize = @round(std.math.clamp(20 + 2 * @log10(size), 0, 40));
+-            for (0..long) |_| try out.writeAll("█");
+-            try out.print(" {e:.1}\n", .{size});
+-            try pause(io, out, 90);
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    var finder: Finder = try .init(arena.allocator(), random);
++    _ = try finder.learn(&scratch, random, 12, 1000);
++    const names = [_][]const u8{ "red", "blue", "green", "gold", "hm", "so", "well", "oh", "which?" };
++    while (true) {
++        var text: [13]u8 = undefined;
++        recall.fill(random, &text);
++        var graph: graphs.Graph = .{ .arena = scratch.allocator() };
++        const seen = try finder.read(&graph, &text);
++        const parts = graph.at(seen.seen.shares);
++        for (0..text.len) |now| {
++            try out.writeAll("\x1b[2J\x1b[H");
++            for (text[0 .. now + 1], 0..) |word, before| {
++                const part = parts.values[now * text.len + before];
++                try out.print("{s:<7} {d:>3.0}% ", .{ names[word], 100 * part });
++                try bar(out, part, 40);
++                try out.writeAll(if (before == now) " <- looks back\n" else "\n");
++            }
++            if (now == text.len - 1) {
++                const scores = graph.at(seen.scores).values[now * Finder.vocabulary ..][0..Finder.vocabulary];
++                try out.print("\nit says: {s}\n", .{names[std.mem.findMax(f64, scores)]});
++            }
++            try pause(io, out, 350);
+         }
+-        try pause(io, out, 1500);
+-        _ = arena.reset(.retain_capacity);
+-    };
++        try pause(io, out, 1800);
++        _ = scratch.reset(.retain_capacity);
++    }
+ }
+ 
+-/// The same walk downhill twice: with a limit for the slope, and without.
+-fn cliff(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for ([_]f64{ 5, std.math.inf(f64) }) |limit| {
+-        var w: f64 = 1.25;
+-        for (0..26) |step| {
+-            try out.print("\x1b[2J\x1b[H{s}\n\n", .{if (limit == 5) "the slope is at most 5" else "without a limit"});
+-            // The valley from the side: each column is a weight from 0.7 to 1.3.
+-            for (0..12) |row| {
+-                for (0..61) |col| {
+-                    const at = 0.7 + 0.01 * @as(f64, @floatFromInt(col));
+-                    const high = 11 - @min(11, recalls.cliff(at).loss);
+-                    const own = @abs(at - w) < 0.005;
+-                    const top: usize = @round(high);
+-                    try out.writeAll(if (own and row + 1 == @max(1, top)) "\x1b[31m●\x1b[0m" else if (row >= top) "░" else " ");
+-                }
++/// Random questions and labels get longer. Without the root, one label soon takes everything.
++fn sharp(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) for (0..9) |power| {
++        const size = @as(usize, 1) << @intCast(power);
++        var fits: [6]f64 = @splat(0);
++        for (0..size) |_| {
++            const question = random.floatNorm(f64);
++            for (&fits) |*fit| fit.* += question * random.floatNorm(f64);
++        }
++        var plain: [6]f64 = undefined;
++        shares(&fits, &plain);
++        for (&fits) |*fit| fit.* /= @sqrt(@as(f64, @floatFromInt(size)));
++        var divided: [6]f64 = undefined;
++        shares(&fits, &divided);
++        try out.print("\x1b[2J\x1b[Harrows of {d} numbers\n", .{size});
++        for ([_]*const [6]f64{ &plain, &divided }, [_][]const u8{ "as they are", "divided by the root" }) |parts, name| {
++            try out.print("\n{s}\n", .{name});
++            for (parts) |part| {
++                try out.print("{d:>3.0}% ", .{100 * part});
++                try bar(out, part, 40);
+                 try out.writeAll("\n");
+             }
+-            try out.print("\nstep {d}: weight {d:.3}, slope {d:.1}\n", .{ step, w, recalls.cliff(w).slope });
+-            if (w < 0.7) {
+-                try out.writeAll("it jumped out of the picture\n");
+-                break;
+-            }
+-            try pause(io, out, 180);
+-            w = recalls.walk(w, limit);
+         }
+-        try pause(io, out, 2000);
++        try pause(io, out, 1100);
+     };
+ }
+ 
+-/// Three networks learn at the same time: one has to look back 5 steps, one 20, and one 100.
+-fn recall(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// The race from the last step again: 5, 20 and 100 steps back.
++fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+     const distances = [_]usize{ 5, 20, 100 };
+     while (true) {
+-        var three: [3]Recall = undefined;
+-        for (&three, distances) |*one, distance| one.* = try .init(arena.allocator(), random, .{ .distance = distance });
+-        for (0..60) |turn| {
+-            try out.print("\x1b[2J\x1b[Hafter {d} batches\n\nsteps back   right answers\n", .{10 * turn});
++        var three: [3]Finder = undefined;
++        for (&three) |*one| one.* = try .init(arena.allocator(), random);
++        for (0..30) |turn| {
++            try out.print("\x1b[2J\x1b[Hafter {d} batches\n\nsteps back   right answers\n", .{5 * turn});
+             for (&three, distances) |*one, distance| {
+-                const right = try one.right(scratch.allocator(), random);
++                const right = try one.right(&scratch, random, distance);
+                 try out.print("{d:>10}   ", .{distance});
+-                for (0..40) |i| try out.writeAll(if (25 * i < right) "█" else "·");
+-                try out.print(" {d}%\n", .{right / 10});
+-                for (0..10) |_| _ = try one.batch(&scratch, random);
++                for (0..40) |i| try out.writeAll(if (5 * i < right) "█" else "·");
++                try out.print(" {d}%\n", .{right / 2});
++                for (0..5) |_| _ = try one.batch(&scratch, random, distance);
+             }
+             try out.writeAll("             ^ guessing gets 25%\n");
+             try pause(io, out, 60);
+@@ -179,11 +185,12 @@ fn recall(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+         _ = arena.reset(.retain_capacity);
+     }
+ }
+ 
+ test {
+-    _ = memories;
+-    _ = recalls;
++    _ = attention;
++    _ = @import("memory.zig");
++    _ = recall;
+     _ = @import("agama.zig");
+     _ = @import("bayes.zig");
+     _ = @import("confidence.zig");
