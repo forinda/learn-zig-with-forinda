@@ -1,0 +1,378 @@
+diff --git src/editor.zig src/editor.zig
+--- src/editor.zig
++++ src/editor.zig
+@@ -2,6 +2,7 @@
+ 
+ const std = @import("std");
+ const Color = @import("color.zig").Color;
++const History = @import("history.zig").History;
+ const Key = @import("keys.zig").Key;
+ const light = @import("light.zig");
+ const picture_ = @import("picture.zig");
+@@ -30,27 +31,58 @@ pub const Editor = struct {
+     preview: Sprite,
+     /// For the bucket.
+     waiting: []Pixel,
++    history: History = .{},
++    /// The picture as it was after the last step.
++    saved: []u8,
+     done: bool = false,
+ 
+     pub fn init(gpa: std.mem.Allocator, sprite: Sprite, palette: Palette) !Editor {
+         const preview: Sprite = try .init(gpa, sprite.width, sprite.height);
+         errdefer preview.deinit(gpa);
++        const saved = try gpa.dupe(u8, sprite.marks);
++        errdefer gpa.free(saved);
+         return .{
+             .sprite = sprite,
+             .palette = palette,
+             .mark = palette.marks[0],
+             .preview = preview,
+             .waiting = try gpa.alloc(Pixel, sprite.marks.len),
++            .saved = saved,
+         };
+     }
+ 
+     /// The sprite isn't the editor's own, so it stays.
+-    pub fn deinit(editor: Editor, gpa: std.mem.Allocator) void {
++    pub fn deinit(editor: *Editor, gpa: std.mem.Allocator) void {
++        editor.history.deinit(gpa);
++        gpa.free(editor.saved);
+         editor.preview.deinit(gpa);
+         gpa.free(editor.waiting);
+     }
+ 
+-    pub fn press(editor: *Editor, key: Key) void {
++    pub fn press(editor: *Editor, gpa: std.mem.Allocator, key: Key) !void {
++        switch (key) {
++            .char => |c| if (c == 'u' or c == 'r') {
++                try editor.keep(gpa); // a line that isn't finished yet
++                editor.pen_down = false;
++                editor.shape = null;
++                if (c == 'u') editor.history.undo(editor.sprite) else editor.history.redo(editor.sprite);
++                @memcpy(editor.saved, editor.sprite.marks);
++                return;
++            },
++            else => {},
++        }
++        editor.act(key);
++        // All that the pen does until it's lifted is one step.
++        if (!editor.pen_down) try editor.keep(gpa);
++    }
++
++    /// Whatever changed since the last step is a step.
++    fn keep(editor: *Editor, gpa: std.mem.Allocator) !void {
++        try editor.history.record(gpa, editor.saved, editor.sprite.marks);
++        @memcpy(editor.saved, editor.sprite.marks);
++    }
++
++    fn act(editor: *Editor, key: Key) void {
+         switch (key) {
+             .left => editor.step(-1, 0),
+             .right => editor.step(1, 0),
+@@ -165,8 +197,11 @@ pub const Editor = struct {
+         const what = if (editor.shape) |shape| @tagName(shape.kind) else if (editor.pen_down) "pen down" else "pen up";
+         screen.write(2, bottom, what, bright, back);
+         if (editor.mirror) screen.write(12, bottom, "mirror", bright, back);
++        var buffer: [32]u8 = undefined;
++        const steps = std.fmt.bufPrint(&buffer, "step {d} of {d}", .{ editor.history.done, editor.history.ends.items.len }) catch "";
++        screen.write(22, bottom, steps, dim, back);
+         screen.write(2, bottom + 1, "arrows move  space paints  p pen  l line  b box  c circle", dim, back);
+-        screen.write(2, bottom + 2, "f fill  m mirror  i takes a colour  esc stops a shape  q quits", dim, back);
++        screen.write(2, bottom + 2, "f fill  m mirror  i takes a colour  u undo  r redo  esc stops  q quits", dim, back);
+     }
+ };
+@@ -196,7 +231,7 @@ fn expectTypedInto(width: u31, height: u31, keys: []const u8, expected: []const
+     defer sprite.deinit(gpa);
+     var editor: Editor = try .init(gpa, sprite, two);
+     defer editor.deinit(gpa);
+-    for (keys) |c| editor.press(keyOf(c));
++    for (keys) |c| try editor.press(gpa, keyOf(c));
+     var buffer: [64]u8 = undefined;
+     var out: std.Io.Writer = .fixed(&buffer);
+     try sprite.write(&out);
+@@ -249,6 +284,39 @@ test "in the mirror, everything happens twice" {
+     try expectTyped("ml>vv 2^^f", "rwwr\nrwwr\n.rr.\n");
+ }
+ 
++test "u takes back a whole line of the pen, and r draws it again" {
++    try expectTyped(" >>p>vvp" ++ "u", "r...\n....\n....\n");
++    try expectTyped(" >>p>vvp" ++ "uur", "r...\n....\n....\n");
++    try expectTyped(" >>p>vvp" ++ "uurr", "r.rr\n...r\n...r\n");
++    // Also if the pen is still down.
++    try expectTyped(" >>p>vv" ++ "u", "r...\n....\n....\n");
++}
++
++test "whatever you type, u brings you back to the empty picture, and r to the last one" {
++    const gpa = std.testing.allocator;
++    var random: std.Random.DefaultPrng = .init(35);
++    const keys = "<>^v<>^v  pppfmlbc0123i~ur";
++    for (0..50) |_| {
++        const sprite: Sprite = try .init(gpa, 9, 7);
++        defer sprite.deinit(gpa);
++        var editor: Editor = try .init(gpa, sprite, two);
++        defer editor.deinit(gpa);
++        for (0..200) |_| try editor.press(gpa, keyOf(keys[random.random().uintLessThan(usize, keys.len)]));
++        // Lift the pen, and go to the newest step.
++        while (editor.pen_down or editor.history.done < editor.history.ends.items.len) {
++            try editor.press(gpa, keyOf(if (editor.pen_down) 'p' else 'r'));
++        }
++
++        const last = try gpa.dupe(u8, sprite.marks);
++        defer gpa.free(last);
++        const steps = editor.history.ends.items.len;
++        for (0..steps) |_| try editor.press(gpa, keyOf('u'));
++        for (sprite.marks) |mark| try std.testing.expectEqual(sprite_.clear, mark);
++        for (0..steps) |_| try editor.press(gpa, keyOf('r'));
++        try std.testing.expectEqualStrings(last, sprite.marks);
++    }
++}
++
+ test "a key that moves the cursor changes only a few cells" {
+     const gpa = std.testing.allocator;
+     const sprite: Sprite = try .init(gpa, 16, 16);
+@@ -263,7 +331,7 @@ test "a key that moves the cursor changes only a few cells" {
+     editor.draw(screen);
+     try std.testing.expectEqual(0, try screen.flush(&out.writer));
+     // Two characters where it was, and two where it is.
+-    editor.press(.right);
++    try editor.press(gpa, .right);
+     editor.draw(screen);
+     try std.testing.expectEqual(4, try screen.flush(&out.writer));
+ }
+diff --git src/history.zig src/history.zig
+new file mode 100644
+--- /dev/null
++++ src/history.zig
+@@ -0,0 +1,110 @@
++//! Every change to a sprite, in order, so that you can go back and forth.
++
++const std = @import("std");
++const Sprite = @import("sprite.zig").Sprite;
++
++/// One pixel that got another mark.
++pub const Change = struct { pixel: u32, before: u8, after: u8 };
++
++pub const History = struct {
++    /// All changes, one after another.
++    changes: std.ArrayList(Change) = .empty,
++    /// Where each step ends in `changes`. One step can change many pixels.
++    ends: std.ArrayList(usize) = .empty,
++    /// How many steps are done. The ones after them are undone, and can be done again.
++    done: usize = 0,
++
++    pub fn deinit(history: *History, gpa: std.mem.Allocator) void {
++        history.changes.deinit(gpa);
++        history.ends.deinit(gpa);
++    }
++
++    /// A new step: whatever is different between the two. If nothing is, there's no step.
++    pub fn record(history: *History, gpa: std.mem.Allocator, before: []const u8, after: []const u8) !void {
++        if (std.mem.eql(u8, before, after)) return;
++        // Whoever goes back and then paints has left the old way. What came after is gone.
++        history.changes.shrinkRetainingCapacity(history.startOf(history.done));
++        history.ends.shrinkRetainingCapacity(history.done);
++        errdefer history.changes.shrinkRetainingCapacity(history.startOf(history.done));
++
++        for (before, after, 0..) |b, a, i| {
++            if (a != b) try history.changes.append(gpa, .{ .pixel = @intCast(i), .before = b, .after = a });
++        }
++        try history.ends.append(gpa, history.changes.items.len);
++        history.done += 1;
++    }
++
++    pub fn undo(history: *History, sprite: Sprite) void {
++        if (history.done == 0) return;
++        history.done -= 1;
++        for (history.step(history.done)) |change| sprite.marks[change.pixel] = change.before;
++    }
++
++    pub fn redo(history: *History, sprite: Sprite) void {
++        if (history.done == history.ends.items.len) return;
++        for (history.step(history.done)) |change| sprite.marks[change.pixel] = change.after;
++        history.done += 1;
++    }
++
++    fn startOf(history: History, number: usize) usize {
++        return if (number == 0) 0 else history.ends.items[number - 1];
++    }
++
++    fn step(history: History, number: usize) []const Change {
++        return history.changes.items[history.startOf(number)..history.ends.items[number]];
++    }
++};
++
++test "back to the start, and forth to the end" {
++    const gpa = std.testing.allocator;
++    var history: History = .{};
++    defer history.deinit(gpa);
++    const sprite: Sprite = try .init(gpa, 2, 2);
++    defer sprite.deinit(gpa);
++
++    for ([_][]const u8{ "r...", "rr..", "ww.b" }) |now| {
++        try history.record(gpa, sprite.marks, now);
++        @memcpy(sprite.marks, now);
++    }
++    for ([_][]const u8{ "rr..", "r...", "....", "...." }) |expected| {
++        history.undo(sprite);
++        try std.testing.expectEqualStrings(expected, sprite.marks);
++    }
++    for ([_][]const u8{ "r...", "rr..", "ww.b", "ww.b" }) |expected| {
++        history.redo(sprite);
++        try std.testing.expectEqualStrings(expected, sprite.marks);
++    }
++}
++
++test "a step after going back cuts off what came next" {
++    const gpa = std.testing.allocator;
++    var history: History = .{};
++    defer history.deinit(gpa);
++    const sprite: Sprite = try .init(gpa, 2, 1);
++    defer sprite.deinit(gpa);
++
++    try history.record(gpa, "..", "r.");
++    try history.record(gpa, "r.", "rr");
++    @memcpy(sprite.marks, "rr");
++    history.undo(sprite);
++    try history.record(gpa, "r.", "rb");
++    @memcpy(sprite.marks, "rb");
++    history.redo(sprite);
++    try std.testing.expectEqualStrings("rb", sprite.marks);
++    try std.testing.expectEqual(2, history.ends.items.len);
++    history.undo(sprite);
++    history.undo(sprite);
++    try std.testing.expectEqualStrings("..", sprite.marks);
++}
++
++test "nothing changed is no step" {
++    const gpa = std.testing.allocator;
++    var history: History = .{};
++    defer history.deinit(gpa);
++    try history.record(gpa, "r.", "r.");
++    try std.testing.expectEqual(0, history.ends.items.len);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,6 +1,6 @@
+-//! gfx: the mathematics of drawing and motion. Step 34: lines, boxes, circles, a bucket and a mirror.
++//! gfx: the mathematics of drawing and motion. Step 35: undo.
+ //! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters. `zig build run`
+-//! types a house into it and shows what comes out, and `zig build run -- move` lets you watch that, until you press
++//! types a house into it and takes some of it back, and `zig build run -- move` goes back and forth, until you press
+ //! Ctrl+C.
+ 
+ const std = @import("std");
+@@ -8,6 +8,8 @@ const Color = @import("color.zig").Color;
+ const editor_ = @import("editor.zig");
+ const Editor = editor_.Editor;
+ const half = @import("half.zig");
++const history_ = @import("history.zig");
++const Change = history_.Change;
+ const keys_ = @import("keys.zig");
+ const Picture = @import("picture.zig").Picture;
+ const rider = @import("rider.zig");
+@@ -16,6 +18,7 @@ const Screen = screen_.Screen;
+ const sprite_ = @import("sprite.zig");
+ const Sprite = sprite_.Sprite;
+ 
++const sky: Color = .{ .r = 150, .g = 195, .b = 240 };
+ const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+ 
+@@ -42,25 +45,34 @@ pub fn main(init: std.process.Init) !void {
+     defer editor.deinit(init.gpa);
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "draw")) return edit(init.io, out, &editor, screen);
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out, &editor, screen);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "draw")) return edit(init, out, &editor, screen);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out, &editor, screen);
+ 
+-    for (house) |c| editor.press(editor_.keyOf(c));
+-    const picture: Picture = try .init(init.gpa, sprite.width, sprite.height, .{ .r = 150, .g = 195, .b = 240 });
++    for (house) |c| try editor.press(init.gpa, editor_.keyOf(c));
++    const history = editor.history;
++    const steps = history.ends.items.len;
++    try out.print("a house of {d} steps and {d} changes\n\n", .{ steps, history.changes.items.len });
++    try out.writeAll("to keep them    16 x 16   64 x 64\n");
++    try out.print("as pictures     {d:>7}   {d:>7}  bytes\n", .{ steps * 16 * 16, steps * 64 * 64 });
++    const bytes = history.changes.items.len * @sizeOf(Change) + steps * @sizeOf(usize);
++    try out.print("as changes      {d:>7}   {d:>7}  bytes\n\n", .{ bytes, bytes });
++
++    const picture: Picture = try .init(init.gpa, sprite.width, sprite.height, sky);
+     defer picture.deinit(init.gpa);
+-    sprite.stamp(rider.palette, picture, .{ .x = 0, .y = 0 });
+-    try half.show(picture, out);
+-    try sprite.write(out);
+-    var painted: usize = 0;
+-    for (sprite.marks) |mark| painted += @intFromBool(mark != sprite_.clear);
+-    try out.print("{d} keys for {d} pixels\n", .{ house.len, painted });
++    for (0..3) |_| {
++        @memset(picture.colors, sky);
++        sprite.stamp(rider.palette, picture, .{ .x = 0, .y = 0 });
++        try half.show(picture, out);
++        try out.print("step {d} of {d}\n\n", .{ editor.history.done, steps });
++        for (0..3) |_| try editor.press(init.gpa, editor_.keyOf('u'));
++    }
+ }
+ 
+ /// The editor, until you press q.
+-fn edit(io: std.Io, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
++fn edit(init: std.process.Init, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
+     const stdin: std.Io.File = .stdin();
+     const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("draw needs a terminal\n");
+     defer raw.leave(stdin);
+@@ -71,33 +83,31 @@ fn edit(io: std.Io, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void
+     while (!editor.done) {
+         var buffer: [16]keys_.Key = undefined;
+         const pressed = try keys_.readKeys(stdin, &decoder, &buffer);
+-        for (pressed) |key| editor.press(key);
++        for (pressed) |key| try editor.press(init.gpa, key);
+         // Nothing after an Escape: it was the key itself, and not the start of an arrow.
+-        if (pressed.len == 0) for (decoder.flush(&buffer)) |key| editor.press(key);
++        if (pressed.len == 0) for (decoder.flush(&buffer)) |key| try editor.press(init.gpa, key);
+         editor.draw(screen);
+         _ = try screen.flush(out);
+         try out.flush();
+-        try io.sleep(.fromMilliseconds(15), .awake);
++        try init.io.sleep(.fromMilliseconds(15), .awake);
+     }
+ }
+ 
+-/// Watch the house being drawn, again and again, until you press Ctrl+C.
+-fn move(io: std.Io, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
++/// Goes back to the empty picture, step by step, and forth again, until you press Ctrl+C.
++fn move(init: std.process.Init, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
++    for (house) |c| try editor.press(init.gpa, editor_.keyOf(c));
++    const steps = editor.history.ends.items.len;
+     try out.writeAll("\x1b[2J");
+-    while (true) {
+-        @memset(editor.sprite.marks, '.');
+-        editor.cursor = .{ .x = 0, .y = 0 };
+-        for (house) |c| {
+-            editor.press(editor_.keyOf(c));
+-            editor.draw(screen);
+-            _ = try screen.flush(out);
+-            try out.flush();
+-            try io.sleep(.fromMilliseconds(120), .awake);
+-        }
+-        try io.sleep(.fromMilliseconds(1000), .awake);
+-    }
++    while (true) for ("ur") |c| for (0..steps + 1) |i| {
++        // The first time only shows it, and rests a little.
++        if (i > 0) try editor.press(init.gpa, editor_.keyOf(c));
++        editor.draw(screen);
++        _ = try screen.flush(out);
++        try out.flush();
++        try init.io.sleep(.fromMilliseconds(if (i == 0) 800 else 300), .awake);
++    };
+ }
+ 
+@@ -120,6 +130,7 @@ test {
+     _ = @import("fill.zig");
+     _ = half;
+     _ = @import("hills.zig");
++    _ = history_;
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
+     _ = keys_;
