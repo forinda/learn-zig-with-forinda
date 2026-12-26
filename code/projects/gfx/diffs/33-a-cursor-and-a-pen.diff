@@ -1,0 +1,630 @@
+diff --git src/editor.zig src/editor.zig
+new file mode 100644
+--- /dev/null
++++ src/editor.zig
+@@ -0,0 +1,183 @@
++//! The editor for pixel art: what each key does, and how it looks.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const Key = @import("keys.zig").Key;
++const light = @import("light.zig");
++const picture_ = @import("picture.zig");
++const Picture = picture_.Picture;
++const Pixel = picture_.Pixel;
++const Screen = @import("screen.zig").Screen;
++const sprite_ = @import("sprite.zig");
++const Palette = sprite_.Palette;
++const Sprite = sprite_.Sprite;
++
++pub const Editor = struct {
++    sprite: Sprite,
++    palette: Palette,
++    cursor: Pixel = .{ .x = 0, .y = 0 },
++    /// The colour you paint with.
++    mark: u8,
++    /// Down, the pen paints wherever the cursor goes.
++    pen_down: bool = false,
++    done: bool = false,
++
++    pub fn press(editor: *Editor, key: Key) void {
++        switch (key) {
++            .left => editor.step(-1, 0),
++            .right => editor.step(1, 0),
++            .up => editor.step(0, -1),
++            .down => editor.step(0, 1),
++            .escape => {},
++            .char => |c| switch (c) {
++                ' ' => editor.paint(),
++                'p' => {
++                    editor.pen_down = !editor.pen_down;
++                    if (editor.pen_down) editor.paint();
++                },
++                // Take the colour that's under the cursor.
++                'i' => editor.mark = editor.sprite.at(editor.cursor).?.*,
++                '0' => editor.mark = sprite_.clear,
++                '1'...'9' => if (c - '1' < editor.palette.marks.len) {
++                    editor.mark = editor.palette.marks[c - '1'];
++                },
++                'q', ctrl_c => editor.done = true,
++                else => {},
++            },
++        }
++    }
++
++    const ctrl_c = 3;
++
++    /// One pixel on, and never over the edge.
++    fn step(editor: *Editor, x: i32, y: i32) void {
++        const to: Pixel = .{ .x = editor.cursor.x + x, .y = editor.cursor.y + y };
++        if (editor.sprite.at(to) == null) return;
++        editor.cursor = to;
++        if (editor.pen_down) editor.paint();
++    }
++
++    fn paint(editor: *Editor) void {
++        editor.sprite.at(editor.cursor).?.* = editor.mark;
++    }
++
++    /// The picture, each pixel two characters wide, and beside it the picture at its real size and the colours.
++    pub fn draw(editor: Editor, screen: Screen) void {
++        screen.clear(back);
++        for (editor.sprite.marks, 0..) |mark, i| {
++            const x = i % editor.sprite.width;
++            const y = i / editor.sprite.width;
++            const color = editor.palette.colorOf(mark) orelse chequers[(x + y) % 2];
++            const here = x == editor.cursor.x and y == editor.cursor.y;
++            for ([_]u8{ '[', ']' }, 0..) |bracket, k| screen.set(2 + 2 * x + k, 1 + y, .{
++                .top = if (here) readableOn(color) else color,
++                .bottom = color,
++                .text = if (here) bracket else 0,
++            });
++        }
++
++        const side = 2 * @as(usize, editor.sprite.width) + 5;
++        for (0..editor.sprite.height / 2) |line| for (0..editor.sprite.width) |x| {
++            const above = editor.sprite.marks[2 * line * editor.sprite.width + x];
++            const below = editor.sprite.marks[(2 * line + 1) * editor.sprite.width + x];
++            screen.set(side + x, 1 + line, .{
++                .top = editor.palette.colorOf(above) orelse chequers[0],
++                .bottom = editor.palette.colorOf(below) orelse chequers[0],
++            });
++        };
++
++        const colors = 2 + @as(usize, editor.sprite.height) / 2;
++        for (0..editor.palette.marks.len + 1) |i| {
++            const mark = if (i == 0) sprite_.clear else editor.palette.marks[i - 1];
++            const line = colors + i;
++            const picked = mark == editor.mark;
++            screen.write(side, line, if (picked) ">" else " ", bright, back);
++            screen.write(side + 2, line, &.{'0' + @as(u8, @intCast(i))}, if (picked) bright else dim, back);
++            for (0..4) |k| {
++                const color = editor.palette.colorOf(mark) orelse chequers[k / 2];
++                screen.set(side + 4 + k, line, .{ .top = color, .bottom = color });
++            }
++        }
++
++        const bottom = 2 + @max(@as(usize, editor.sprite.height), colors + editor.palette.marks.len);
++        screen.write(2, bottom, if (editor.pen_down) "pen down" else "pen up", bright, back);
++        screen.write(2, bottom + 1, "arrows move  space paints  p pen  i takes a colour  q quits", dim, back);
++    }
++};
++
++const back: Color = .{ .r = 24, .g = 28, .b = 38 };
++const bright: Color = .{ .r = 235, .g = 235, .b = 230 };
++const dim: Color = .{ .r = 140, .g = 145, .b = 160 };
++const chequers = [2]Color{ .{ .r = 52, .g = 57, .b = 70 }, .{ .r = 44, .g = 48, .b = 60 } };
++
++/// Black or white, whichever you can read on this colour.
++fn readableOn(color: Color) Color {
++    const amount = 0.2126 * light.amount(color.r) + 0.7152 * light.amount(color.g) + 0.0722 * light.amount(color.b);
++    return if (amount > 0.18) .{ .r = 0, .g = 0, .b = 0 } else .{ .r = 255, .g = 255, .b = 255 };
++}
++
++const two: Palette = .{ .marks = "rw", .colors = &.{ .{ .r = 230, .g = 60, .b = 50 }, .{ .r = 255, .g = 255, .b = 255 } } };
++
++/// Types `keys` into an empty picture of 4 x 3 pixels. `<`, `>`, `^` and `v` stand for the arrows.
++fn expectTyped(keys: []const u8, expected: []const u8) !void {
++    const gpa = std.testing.allocator;
++    const sprite: Sprite = try .init(gpa, 4, 3);
++    defer sprite.deinit(gpa);
++    var editor: Editor = .{ .sprite = sprite, .palette = two, .mark = 'r' };
++    for (keys) |c| editor.press(keyOf(c));
++    var buffer: [64]u8 = undefined;
++    var out: std.Io.Writer = .fixed(&buffer);
++    try sprite.write(&out);
++    try std.testing.expectEqualStrings(expected, out.buffered());
++}
++
++pub fn keyOf(c: u8) Key {
++    return switch (c) {
++        '<' => .left,
++        '>' => .right,
++        '^' => .up,
++        'v' => .down,
++        else => .{ .char = c },
++    };
++}
++
++test "space paints one pixel, and moving doesn't" {
++    try expectTyped(" >>v ", "r...\n..r.\n....\n");
++}
++
++test "with the pen down, the cursor leaves a line" {
++    try expectTyped("p>>vvp>", "rrr.\n..r.\n..r.\n");
++}
++
++test "the cursor stops at the edge" {
++    try expectTyped("<<^^ >>>>>>vvvvv2 ", "r...\n....\n...w\n");
++}
++
++test "0 paints with nothing, and i takes a colour" {
++    // Three red ones, the middle one cleared again, and then red from the left one put into the row below.
++    try expectTyped("p>>p<0 <iv ", "r.r.\nr...\n....\n");
++}
++
++test "a key that moves the cursor changes only a few cells" {
++    const gpa = std.testing.allocator;
++    const sprite: Sprite = try .init(gpa, 16, 16);
++    defer sprite.deinit(gpa);
++    const screen: Screen = try .init(gpa, 80, 24, back);
++    defer screen.deinit(gpa);
++    var editor: Editor = .{ .sprite = sprite, .palette = two, .mark = 'r' };
++    var out: std.Io.Writer.Discarding = .init(&.{});
++    editor.draw(screen);
++    try std.testing.expectEqual(80 * 24, try screen.flush(&out.writer));
++    editor.draw(screen);
++    try std.testing.expectEqual(0, try screen.flush(&out.writer));
++    // Two characters where it was, and two where it is.
++    editor.press(.right);
++    editor.draw(screen);
++    try std.testing.expectEqual(4, try screen.flush(&out.writer));
++}
+diff --git src/keys.zig src/keys.zig
+new file mode 100644
+--- /dev/null
++++ src/keys.zig
+@@ -0,0 +1,164 @@
++//! Keys as they're pressed: the terminal in raw mode, and turning its bytes into keys.
++
++const std = @import("std");
++const builtin = @import("builtin");
++
++/// A key the editor understands.
++pub const Key = union(enum) { char: u8, up, down, left, right, escape };
++
++/// Turns the bytes a terminal sends into keys. Most keys are one byte; arrows are three (ESC, `[`, a letter), and
++/// those can arrive split across two reads, so the decoder remembers where it got to.
++pub const KeyDecoder = struct {
++    state: enum { plain, after_escape, in_sequence } = .plain,
++
++    /// Decodes `bytes` into `keys` (as many as fit) and returns the keys found.
++    pub fn feed(self: *KeyDecoder, bytes: []const u8, keys: []Key) []Key {
++        var n: usize = 0;
++        for (bytes) |byte| {
++            if (n == keys.len) break;
++            switch (self.state) {
++                .plain => if (byte == 0x1b) {
++                    self.state = .after_escape;
++                } else {
++                    keys[n] = .{ .char = byte };
++                    n += 1;
++                },
++                .after_escape => if (byte == '[') {
++                    self.state = .in_sequence;
++                } else { // ESC then something else: the escape key, then this byte as itself
++                    keys[n] = .escape;
++                    n += 1;
++                    self.state = .plain;
++                    if (n < keys.len) n += self.feed(&.{byte}, keys[n..]).len;
++                },
++                .in_sequence => {
++                    if (byte >= 0x30 and byte <= 0x3f) continue; // numbers and `;` inside a sequence: skip
++                    self.state = .plain; // any other byte ends the sequence
++                    const key: ?Key = switch (byte) {
++                        'A' => .up,
++                        'B' => .down,
++                        'C' => .right,
++                        'D' => .left,
++                        else => null, // a sequence the editor doesn't use
++                    };
++                    if (key) |k| {
++                        keys[n] = k;
++                        n += 1;
++                    }
++                },
++            }
++        }
++        return keys[0..n];
++    }
++
++    /// No more bytes are coming for now: an ESC on its own was the escape key.
++    pub fn flush(self: *KeyDecoder, keys: []Key) []Key {
++        defer self.state = .plain;
++        if (self.state != .after_escape or keys.len == 0) return keys[0..0];
++        keys[0] = .escape;
++        return keys[0..1];
++    }
++};
++
++
++/// The terminal in raw mode: each key as it's pressed (not a line at a time, after Enter), and not echoed.
++/// `leave` puts it back as it was; call it on every way out, or the terminal stays raw after the program ends.
++pub const RawMode = struct {
++    original: if (builtin.os.tag == .windows) u32 else std.posix.termios,
++
++    pub fn enter(stdin: std.Io.File) !RawMode {
++        if (builtin.os.tag == .windows) {
++            var mode: u32 = undefined;
++            if (windows.GetConsoleMode(stdin.handle, &mode) == 0) return error.NotATerminal;
++            const raw = (mode & ~windows.cooked_input) | windows.virtual_terminal_input;
++            if (windows.SetConsoleMode(stdin.handle, raw) == 0) return error.NotATerminal;
++            return .{ .original = mode };
++        }
++        const original = try std.posix.tcgetattr(stdin.handle);
++        var raw = original;
++        raw.lflag.ICANON = false; // keys one at a time, not a line at a time
++        raw.lflag.ECHO = false; // and not printed
++        raw.lflag.ISIG = false; // Ctrl+C is a key like any other, so that nothing ends without `leave`
++        raw.cc[@backingInt(std.posix.V.MIN)] = 0; // a read returns at once, with or without a key
++        raw.cc[@backingInt(std.posix.V.TIME)] = 0;
++        try std.posix.tcsetattr(stdin.handle, .NOW, raw);
++        return .{ .original = original };
++    }
++
++    pub fn leave(self: RawMode, stdin: std.Io.File) void {
++        if (builtin.os.tag == .windows) {
++            _ = windows.SetConsoleMode(stdin.handle, self.original);
++        } else {
++            std.posix.tcsetattr(stdin.handle, .NOW, self.original) catch {};
++        }
++    }
++};
++
++/// Whatever bytes are waiting, without waiting for more: an empty slice when no key has been pressed.
++pub fn readAvailable(stdin: std.Io.File, buf: []u8) ![]u8 {
++    if (builtin.os.tag == .windows) {
++        if (windows.WaitForSingleObject(stdin.handle, 0) != 0) return buf[0..0]; // nothing waiting
++        var n: u32 = 0;
++        if (windows.ReadFile(stdin.handle, buf.ptr, @intCast(buf.len), &n, null) == 0) return error.ReadFailed;
++        return buf[0..n];
++    }
++    const n = try std.posix.read(stdin.handle, buf);
++    return buf[0..n];
++}
++
++/// The keys pressed since the last call, decoded into `keys`, without waiting for more.
++pub fn readKeys(stdin: std.Io.File, decoder: *KeyDecoder, keys: []Key) ![]Key {
++    var bytes: [16]u8 = undefined;
++    return decoder.feed(try readAvailable(stdin, &bytes), keys);
++}
++
++
++/// Zig 0.17's standard library has no console functions for Windows, so these are declared here: they live in
++/// kernel32.dll, which every Windows program can call.
++const windows = struct {
++    const HANDLE = std.os.windows.HANDLE;
++    const cooked_input: u32 = 0x1 | 0x2 | 0x4; // processed (Ctrl+C), line and echo input
++    const virtual_terminal_input: u32 = 0x200; // arrows arrive as escape sequences, as on other systems
++    extern "kernel32" fn GetConsoleMode(console: HANDLE, mode: *u32) callconv(.winapi) c_int;
++    extern "kernel32" fn SetConsoleMode(console: HANDLE, mode: u32) callconv(.winapi) c_int;
++    extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: u32) callconv(.winapi) u32;
++    extern "kernel32" fn ReadFile(file: HANDLE, buf: [*]u8, len: u32, read: *u32, overlapped: ?*anyopaque) callconv(.winapi) c_int;
++};
++
++test "plain keys come out as they are" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    const got = decoder.feed("q ", &keys);
++    try std.testing.expectEqual(@as(usize, 2), got.len);
++    try std.testing.expectEqual(Key{ .char = 'q' }, got[0]);
++    try std.testing.expectEqual(Key{ .char = ' ' }, got[1]);
++}
++
++test "arrows are escape sequences, even split across two reads" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    try std.testing.expectEqual(@as(usize, 0), decoder.feed("\x1b[", &keys).len); // not a key yet
++    const got = decoder.feed("Aw\x1b[B", &keys);
++    try std.testing.expectEqualSlices(Key, &.{ .up, .{ .char = 'w' }, .down }, got);
++}
++
++test "an unknown escape sequence is skipped, not read as letters" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    const got = decoder.feed("\x1b[Zq", &keys); // shift-tab, then q
++    try std.testing.expectEqualSlices(Key, &.{.{ .char = 'q' }}, got);
++}
++
++test "escape on its own is the escape key" {
++    var decoder: KeyDecoder = .{};
++    var keys: [8]Key = undefined;
++    _ = decoder.feed("\x1b", &keys); // could be the start of a sequence: wait
++    const got = decoder.flush(&keys); // nothing followed: it was the escape key
++    try std.testing.expectEqualSlices(Key, &.{.escape}, got);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,18 +1,22 @@
+-//! gfx: the mathematics of drawing and motion. Step 32: small pixels, and pictures written as text.
+-//! `zig build run` shows a rider with large and with small pixels, and `zig build run -- move` lets the rider ride past
+-//! until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 33: a cursor and a pen.
++//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters. `zig build run`
++//! types a few keys into it and shows what comes out, and `zig build run -- move` lets you watch that, until you press
++//! Ctrl+C.
+ 
+ const std = @import("std");
+ const Color = @import("color.zig").Color;
+-const half = @import("half.zig");
+-const Picture = @import("picture.zig").Picture;
++const editor_ = @import("editor.zig");
++const Editor = editor_.Editor;
++const keys_ = @import("keys.zig");
+ const rider = @import("rider.zig");
+-const sprite_ = @import("sprite.zig");
+-const Sprite = sprite_.Sprite;
++const screen_ = @import("screen.zig");
++const Screen = screen_.Screen;
++const Sprite = @import("sprite.zig").Sprite;
+ 
+-const sky: Color = .{ .r = 150, .g = 195, .b = 240 };
+-const grass: Color = .{ .r = 110, .g = 165, .b = 90 };
+-const stripe: Color = .{ .r = 130, .g = 185, .b = 105 };
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++
++/// A heart, typed: `<`, `>`, `^` and `v` stand for the arrows.
++const heart = "3vvvvvvvvvvvvv>>>>>>>>p" ++ "<^<^<^<^<^<^" ++ "^^^>^>>>v>v>" ++ ">^>^>>>v>vvv" ++ "v<v<v<v<v<v<" ++ "p";
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -20,50 +24,65 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+-    const sprite: Sprite = try .parse(init.gpa, rider.palette, rider.text);
++    const sprite: Sprite = try .init(init.gpa, 16, 16);
+     defer sprite.deinit(init.gpa);
++    const screen: Screen = try .init(init.gpa, 80, 24, black);
++    defer screen.deinit(init.gpa);
++    var editor: Editor = .{ .sprite = sprite, .palette = rider.palette, .mark = 'r' };
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init, out, sprite);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "draw")) return edit(init.io, out, &editor, screen);
++    if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out, &editor, screen);
+ 
+-    const picture: Picture = try .init(init.gpa, sprite.width, sprite.height, sky);
+-    defer picture.deinit(init.gpa);
+-    sprite.stamp(rider.palette, picture, .{ .x = 0, .y = 0 });
++    var sent: std.Io.Writer.Discarding = .init(&.{});
++    try out.writeAll("                  cells  bytes\n");
++    for ([_][]const u8{ "", "", ">", "p" }, [_][]const u8{ "the first frame", "nothing pressed", "one to the right", "the pen goes down" }) |typed, what| {
++        for (typed) |c| editor.press(editor_.keyOf(c));
++        editor.draw(screen);
++        const before = sent.fullCount();
++        const cells = try screen.flush(&sent.writer);
++        try out.print("{s:<17} {d:>5}  {d:>5}\n", .{ what, cells, sent.fullCount() - before });
++    }
++}
+ 
+-    try out.writeAll("two spaces for each pixel:\n");
+-    try picture.show(out);
+-    try out.writeAll("\ntwo pixels in each character:\n");
+-    try half.show(picture, out);
++/// The editor, until you press q.
++fn edit(io: std.Io, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
++    const stdin: std.Io.File = .stdin();
++    const raw = keys_.RawMode.enter(stdin) catch return out.writeAll("draw needs a terminal\n");
++    defer raw.leave(stdin);
++    try out.writeAll(screen_.enter);
++    defer out.writeAll(screen_.leave) catch {};
+ 
+-    // Count what each of them sends to the terminal.
+-    var large: std.Io.Writer.Discarding = .init(&.{});
+-    try picture.show(&large.writer);
+-    var small: std.Io.Writer.Discarding = .init(&.{});
+-    try half.show(picture, &small.writer);
+-    try out.print("\nlarge: {d} x {d} characters, {d} bytes\n", .{ picture.width * 2, picture.height, large.fullCount() });
+-    try out.print("small: {d} x {d} characters, {d} bytes\n", .{ picture.width, half.lines(picture), small.fullCount() });
++    var decoder: keys_.KeyDecoder = .{};
++    while (!editor.done) {
++        var buffer: [16]keys_.Key = undefined;
++        for (try keys_.readKeys(stdin, &decoder, &buffer)) |key| editor.press(key);
++        editor.draw(screen);
++        _ = try screen.flush(out);
++        try out.flush();
++        try io.sleep(.fromMilliseconds(15), .awake);
++    }
+ }
+ 
+-/// The rider rides past, one pixel for each frame, until you press Ctrl+C.
+-fn move(init: std.process.Init, out: *std.Io.Writer, sprite: Sprite) !void {
+-    const picture: Picture = try .init(init.gpa, 72, 24, sky);
+-    defer picture.deinit(init.gpa);
+-    const start = -@as(i32, sprite.width);
+-    var x = start;
+-    while (true) : (x = if (x == picture.width) start else x + 1) {
+-        for (picture.colors, 0..) |*color, i| {
+-            const row = i / picture.width;
+-            const column = i % picture.width;
+-            color.* = if (row < 18) sky else if ((column + row) / 6 % 2 == 0) grass else stripe;
++/// Watch the heart being drawn, again and again, until you press Ctrl+C.
++fn move(io: std.Io, out: *std.Io.Writer, editor: *Editor, screen: Screen) !void {
++    try out.writeAll("\x1b[2J");
++    while (true) {
++        @memset(editor.sprite.marks, '.');
++        editor.cursor = .{ .x = 0, .y = 0 };
++        for (heart) |c| {
++            editor.press(editor_.keyOf(c));
++            editor.draw(screen);
++            _ = try screen.flush(out);
++            try out.flush();
++            try io.sleep(.fromMilliseconds(120), .awake);
+         }
+-        sprite.stamp(rider.palette, picture, .{ .x = x, .y = 5 });
+-        try half.show(picture, out);
+-        try out.flush();
+-        try init.io.sleep(.fromMilliseconds(40), .awake);
+-        try out.print("\x1b[{d}A", .{half.lines(picture)});
++        try io.sleep(.fromMilliseconds(1000), .awake);
+     }
+ }
+@@ -83,11 +102,13 @@ test {
+     _ = @import("direction.zig");
+     _ = @import("ease.zig");
+     _ = @import("geometry.zig");
++    _ = editor_;
+     _ = @import("fill.zig");
+-    _ = half;
++    _ = @import("half.zig");
+     _ = @import("hills.zig");
+     _ = @import("hit.zig");
+     _ = @import("hue.zig");
++    _ = keys_;
+     _ = @import("lamp.zig");
+     _ = @import("light.zig");
+     _ = @import("line.zig");
+@@ -99,11 +120,12 @@ test {
+     _ = @import("place.zig");
+     _ = @import("planks.zig");
+     _ = @import("quaternion.zig");
+-    _ = rider;
++    _ = @import("rider.zig");
+     _ = @import("road.zig");
+     _ = @import("road3d.zig");
++    _ = screen_;
+     _ = @import("spring.zig");
+-    _ = sprite_;
++    _ = @import("sprite.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/screen.zig src/screen.zig
+new file mode 100644
+--- /dev/null
++++ src/screen.zig
+@@ -0,0 +1,130 @@
++//! The terminal as a table of cells, that sends only what changed.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const Picture = @import("picture.zig").Picture;
++
++/// One character on the screen. Without `text`, it's two small pixels: `top` and `bottom`.
++/// With `text`, `top` is the colour of the character, and `bottom` the one behind it.
++pub const Cell = struct { top: Color, bottom: Color, text: u8 = 0 };
++
++pub const Screen = struct {
++    width: usize,
++    height: usize,
++    /// What you want to see.
++    next: []Cell,
++    /// What the terminal shows. Null for what nobody knows yet.
++    shown: []?Cell,
++
++    pub fn init(gpa: std.mem.Allocator, width: usize, height: usize, empty: Color) !Screen {
++        const next = try gpa.alloc(Cell, width * height);
++        errdefer gpa.free(next);
++        const shown = try gpa.alloc(?Cell, width * height);
++        @memset(shown, null);
++        const screen: Screen = .{ .width = width, .height = height, .next = next, .shown = shown };
++        screen.clear(empty);
++        return screen;
++    }
++
++    pub fn deinit(screen: Screen, gpa: std.mem.Allocator) void {
++        gpa.free(screen.next);
++        gpa.free(screen.shown);
++    }
++
++    pub fn clear(screen: Screen, empty: Color) void {
++        @memset(screen.next, .{ .top = empty, .bottom = empty });
++    }
++
++    /// Changes one cell. Outside of the screen, nothing happens.
++    pub fn set(screen: Screen, column: usize, line: usize, cell: Cell) void {
++        if (column < screen.width and line < screen.height) screen.next[line * screen.width + column] = cell;
++    }
++
++    pub fn write(screen: Screen, column: usize, line: usize, text: []const u8, color: Color, behind: Color) void {
++        for (text, column..) |c, x| screen.set(x, line, .{ .top = color, .bottom = behind, .text = c });
++    }
++
++    /// A picture in small pixels. It should have an even number of rows.
++    pub fn picture(screen: Screen, column: usize, line: usize, p: Picture) void {
++        for (0..p.height / 2) |row| for (0..p.width) |x| screen.set(column + x, line + row, .{
++            .top = p.colors[2 * row * p.width + x],
++            .bottom = p.colors[(2 * row + 1) * p.width + x],
++        });
++    }
++
++    /// Sends every cell that isn't on the terminal yet, and says how many there were.
++    pub fn flush(screen: Screen, out: *std.Io.Writer) !usize {
++        var sent: usize = 0;
++        var last: ?usize = null; // the cell before this one is where the terminal's cursor stands
++        var color: ?Color = null;
++        var behind: ?Color = null;
++        for (screen.next, screen.shown, 0..) |cell, *shown, i| {
++            if (std.meta.eql(shown.*, cell)) continue;
++            const goes_on = last != null and last.? + 1 == i and i % screen.width != 0;
++            // Lines and columns count from 1 here.
++            if (!goes_on) try out.print("\x1b[{d};{d}H", .{ i / screen.width + 1, i % screen.width + 1 });
++            if (!std.meta.eql(color, cell.top)) try out.print("\x1b[38;2;{d};{d};{d}m", .{ cell.top.r, cell.top.g, cell.top.b });
++            if (!std.meta.eql(behind, cell.bottom)) try out.print("\x1b[48;2;{d};{d};{d}m", .{ cell.bottom.r, cell.bottom.g, cell.bottom.b });
++            color = cell.top;
++            behind = cell.bottom;
++            if (cell.text == 0) try out.writeAll("▀") else try out.writeByte(cell.text);
++            shown.* = cell;
++            last = i;
++            sent += 1;
++        }
++        if (sent > 0) try out.writeAll("\x1b[0m");
++        return sent;
++    }
++};
++
++/// Take the whole window, and give it back later just as it was.
++pub const enter = "\x1b[?1049h\x1b[?25l\x1b[2J";
++pub const leave = "\x1b[0m\x1b[?25h\x1b[?1049l";
++
++const black: Color = .{ .r = 0, .g = 0, .b = 0 };
++const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++
++test "two equal frames: the second one sends nothing" {
++    const gpa = std.testing.allocator;
++    const screen: Screen = try .init(gpa, 10, 4, black);
++    defer screen.deinit(gpa);
++    var out: std.Io.Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try std.testing.expectEqual(40, try screen.flush(&out.writer));
++    const before = out.written().len;
++    screen.clear(black);
++    try std.testing.expectEqual(0, try screen.flush(&out.writer));
++    try std.testing.expectEqual(before, out.written().len);
++}
++
++test "one cell changes, and only that one is sent" {
++    const gpa = std.testing.allocator;
++    const screen: Screen = try .init(gpa, 10, 4, black);
++    defer screen.deinit(gpa);
++    var out: std.Io.Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    _ = try screen.flush(&out.writer);
++    out.clearRetainingCapacity();
++    screen.set(3, 1, .{ .top = red, .bottom = black, .text = 'x' });
++    try std.testing.expectEqual(1, try screen.flush(&out.writer));
++    try std.testing.expectEqualStrings("\x1b[2;4H\x1b[38;2;255;0;0m\x1b[48;2;0;0;0mx\x1b[0m", out.written());
++}
++
++test "off the screen, nothing happens" {
++    const gpa = std.testing.allocator;
++    const screen: Screen = try .init(gpa, 4, 1, black);
++    defer screen.deinit(gpa);
++    screen.write(2, 0, "long", red, black);
++    screen.write(0, 5, "low", red, black);
++    try std.testing.expectEqual('l', screen.next[2].text);
++    try std.testing.expectEqual('o', screen.next[3].text);
++    try std.testing.expectEqual(0, screen.next[0].text);
++}

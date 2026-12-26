@@ -320,6 +320,7 @@ export const maths: Project[] = [
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can write small pictures as text, stamp them over a background, and show two pixels in each character of a terminal',
+      "I can build an editor that's steered with keys, test it by typing, and send the terminal only the cells that changed",
     ],
   },
 ]

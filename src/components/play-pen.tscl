@@ -1,0 +1,84 @@
+{{-- A pen that you steer with keys, and the cells that change on the screen (the A cursor and a pen page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const SIZE = 16
+  // A heart, as keys: < > ^ v are the arrows, and p puts the pen down and up.
+  const heart = 'vvvvvvvvvvvvv>>>>>>>>p' + '<^<^<^<^<^<^' + '^^^>^>>>v>v>' + '>^>^>>>v>vvv' + 'v<v<v<v<v<v<' + 'p'
+  type Look = { cursor: number; painted: number[] }
+  let cursor = state(0)
+  let painted = state<number[]>([])
+  let down = state(false)
+  let changed = state<number[]>([])
+  let running = state(false)
+  let typed = 0
+
+  function press(key: string) {
+    const before: Look = { cursor, painted }
+    if (key === 'p') down = !down
+    const x = (cursor % SIZE) + (key === '>' ? 1 : key === '<' ? -1 : 0)
+    const y = Math.floor(cursor / SIZE) + (key === 'v' ? 1 : key === '^' ? -1 : 0)
+    if (x >= 0 && y >= 0 && x < SIZE && y < SIZE) cursor = y * SIZE + x
+    if (down && !painted.includes(cursor)) painted = [...painted, cursor]
+    const look = (l: Look, i: number) => (l.painted.includes(i) ? 1 : 0) + (l.cursor === i ? 2 : 0)
+    changed = [...new Set([before.cursor, cursor])].filter((i) => look(before, i) !== look({ cursor, painted }, i))
+  }
+  function clear() {
+    cursor = 0
+    painted = []
+    down = false
+    changed = []
+    typed = 0
+  }
+  const squares = (cells: number[]) => cells.map((i) => `M${i % SIZE} ${Math.floor(i / SIZE)}h1v1h-1z`).join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (typed >= heart.length) clear()
+    else press(heart[typed++]!)
+    timer = setTimeout(tick, typed >= heart.length ? 1000 : 120)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    clear()
+    // Less motion asked for: draw it all at once.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const key of heart) press(key)
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 120)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 16 16" role="img" aria-label="An empty picture with a cursor that leaves a red line behind it">
+    <path fill="#d23c32" shape-rendering="crispEdges" [d]="squares(painted)" />
+    <path class="grid" [d]="grid(0, 0, 16, 16)" />
+    <path fill="none" stroke="#e0a100" stroke-width="0.18" [d]="squares(changed)" />
+    <circle class="rider" r="0.22" [cx]="(cursor % SIZE) + 0.5" [cy]="Math.floor(cursor / SIZE) + 0.5" />
+  </svg>
+  <div class="play-controls">
+    <button type="button" aria-label="Left" (click)="press('<')">←</button>
+    <button type="button" aria-label="Up" (click)="press('^')">↑</button>
+    <button type="button" aria-label="Down" (click)="press('v')">↓</button>
+    <button type="button" aria-label="Right" (click)="press('>')">→</button>
+    <button type="button" [aria-pressed]="down ? 'true' : 'false'" (click)="press('p')">Pen</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">changed: {{ changed.length }} of 256 pixels</p>
+  <figcaption>
+    A square is a pixel, and the dot is the cursor. Put the pen down and use the arrows, or press Run and watch. The
+    yellow frames show what's different from the picture before. Everything else needn't be sent again.
+  </figcaption>
+</figure>
