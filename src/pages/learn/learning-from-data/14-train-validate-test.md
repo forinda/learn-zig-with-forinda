@@ -98,10 +98,8 @@ Then build a guard. Write `leaks(rows, a, b)`, which counts how many rows of par
 
 Next, repeat the choice from the page 200 times, each time with new moons. How often does each number of neighbours win? And how much higher is the winner's result on the second part than on the third, on average? That difference is the price of choosing.
 
+If you'd like more: give the neighbours a third input that's pure chance, and then a tenth and a fiftieth. What happens to the share of right answers? In many dimensions, everything is about equally far from everything else, and "close" loses its meaning. It's called the curse of dimensionality. So how can a network tell pictures apart that have thousands of pixels? Think of [24 words](/ai/maths-for-ai/06-eigenvectors-and-pca#24-words) and their two directions: are all those dimensions really used?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Give the neighbours a third input that's pure chance, and then a tenth and a fiftieth. What happens to the share of right answers? In many dimensions, everything is about equally far from everything else, and "close" loses its meaning. It's called the curse of dimensionality. So how can a network tell pictures apart that have thousands of pixels? Think of [24 words](/ai/maths-for-ai/06-eigenvectors-and-pca#24-words) and their two directions: are all those dimensions really used?

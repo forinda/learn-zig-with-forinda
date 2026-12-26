@@ -397,12 +397,13 @@ export const ai: Project[] = [
     slug: 'learning-from-data',
     code: 'ai',
     title: 'Learning from data',
-    summary: 'Simple models that learn from tables: a line through data, exactly or step by step, a border between yes and no, and fair results on rows the model has never seen.',
+    summary: 'Simple models that learn from tables: a line through data, exactly or step by step, a border between yes and no, fair results on rows the model has never seen, and what to do when a model learns the noise.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can fit a line or a plane to data, exactly and by walking downhill, and say why inputs get scaled',
       'I can teach a neuron to answer yes or no, and say what its border and its loss mean',
       'I can split data into parts to learn, to choose and to report, and find what leaks from one to another',
+      'I can see when a model learns the noise, tell bias from variance, and choose the right cure',
     ],
   },
 ]

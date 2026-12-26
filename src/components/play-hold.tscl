@@ -1,0 +1,93 @@
+{{-- Power 15 with its weights held down (the Overfitting page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { at, fit, loss, seeded, trace } from '~/curve.ts'
+  const all = seeded(3, 20)
+  const others = seeded(4, 300)
+  let exponent = state(-10)
+  let way = 1
+  const curve = () => fit(all, 15, 10 ** exponent)
+  const size = () =>
+    curve()
+      .slice(1)
+      .reduce((sum, w) => sum + w * w, 0)
+  // Weights from -1000 to 1000 have to fit: each bar is as long as the logarithm says.
+  const bar = (w: number) => (Math.sign(w) * Math.log10(1 + Math.abs(w))) / 4
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (exponent >= 1) way = -1
+    if (exponent <= -10) way = 1
+    exponent = Math.round(10 * exponent + way) / 10
+    timer = setTimeout(tick, exponent === -4 ? 1200 : 70)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      exponent = -4
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-1 -1.8 2 3.6"
+    preserveAspectRatio="none"
+    style="aspect-ratio: 3 / 2"
+    role="img"
+    aria-label="Twenty points, a curve through them, and a bar for each weight"
+  >
+    <path class="grid" [d]="grid(-1, -1.8, 2, 3.6, 0.2)" vector-effect="non-scaling-stroke" />
+    <path class="ring" d="M-1 0H1" vector-effect="non-scaling-stroke" />
+    @for (w of curve().slice(1); track $index; let i = $index) {
+      <path
+        class="fill"
+        [d]="'M' + (i * 0.13 - 0.96) + ' 0h0.08v' + -bar(w) + 'h-0.08z'"
+        vector-effect="non-scaling-stroke"
+      />
+    }
+    <polyline class="goal" [points]="trace((x) => at(curve(), x))" vector-effect="non-scaling-stroke" />
+    @for (p of all; track $index) {
+      <ellipse class="rider" rx="0.014" ry="0.038" [cx]="p[0]" [cy]="-p[1]" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Hold, 10 to the
+      <input
+        type="range"
+        min="-10"
+        max="1"
+        step="0.1"
+        [value]="exponent"
+        (input)="exponent = Number($event.target.value)"
+      />
+      <output>{{ exponent.toFixed(1) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    weights squared {{ size().toPrecision(3) }}, loss on these 20: {{ loss(curve(), all).toFixed(3) }}, on 300 others:
+    {{ loss(curve(), others).toFixed(3) }}
+  </p>
+  <figcaption>
+    A square is 0.2 wide and 0.2 high. The pale bars are the 15 weights, on a scale of logarithms, so that the large
+    ones fit in. Where is the loss on the others smallest?
+  </figcaption>
+</figure>
