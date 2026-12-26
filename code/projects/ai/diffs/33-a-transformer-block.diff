@@ -1,0 +1,601 @@
+diff --git src/block.zig src/block.zig
+new file mode 100644
+--- /dev/null
++++ src/block.zig
+@@ -0,0 +1,284 @@
++//! A transformer block: look back, then think about it. Blocks are stacked, and each works with what the ones before found.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const attention = @import("attention.zig");
++const graphs = @import("graph.zig");
++const places = @import("places.zig");
++const recall = @import("recall.zig");
++const sentences = @import("sentences.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++const Optimizer = @import("optimizer.zig").Optimizer;
++
++pub const Options = struct {
++    size: usize = 16,
++    heads: usize = 2,
++    /// Without one of these, a block still works, only not as well. That's how you find out what they're good for.
++    past: bool = true,
++    level: bool = true,
++    think: bool = true,
++};
++
++pub const Block = struct {
++    options: Options,
++    /// Three grids for each head and one to mix, two for levelling, and three for the small network.
++    params: []Grid,
++
++    pub fn init(arena: Allocator, random: std.Random, options: Options) !Block {
++        const size = options.size;
++        const params = try arena.alloc(Grid, 3 * options.heads + 6);
++        for (params[0 .. 3 * options.heads]) |*param| param.* = try attention.scatter(arena, random, size, size / options.heads);
++        const rest = params[3 * options.heads ..];
++        rest[0] = try attention.scatter(arena, random, size, size);
++        for (rest[1..3]) |*param| {
++            param.* = try .init(arena, 1, size);
++            @memset(param.values, 1);
++        }
++        rest[3] = try attention.scatter(arena, random, size, 4 * size);
++        rest[4] = try .init(arena, 1, 4 * size);
++        rest[5] = try attention.scatter(arena, random, 4 * size, size);
++        return .{ .options = options, .params = params };
++    }
++
++    pub const Seen = struct { shares: []Id, words: Id };
++
++    pub fn pass(block: Block, graph: *Graph, own: []const Id, words: Id) !Seen {
++        const heads = block.options.heads;
++        const rest = own[3 * heads ..];
++
++        // First each word looks back.
++        const before = try block.levelled(graph, words, rest[1]);
++        const shares = try graph.arena.alloc(Id, heads);
++        var all: Id = undefined;
++        for (shares, 0..) |*share, i| {
++            const seen = try places.look(graph, own[3 * i ..][0..3], before, true);
++            share.* = seen.shares;
++            all = if (i == 0) seen.found else try graph.join(all, seen.found);
++        }
++        const looked = try block.added(graph, words, try graph.dot(all, rest[0]));
++        if (!block.options.think) return .{ .shares = shares, .words = looked };
++
++        // Then it thinks about what it found, on its own.
++        const inside = try graph.relu(try graph.add(try graph.dot(try block.levelled(graph, looked, rest[2]), rest[3]), rest[4]));
++        return .{ .shares = shares, .words = try block.added(graph, looked, try graph.dot(inside, rest[5])) };
++    }
++
++    fn levelled(block: Block, graph: *Graph, words: Id, stretch: Id) !Id {
++        return if (block.options.level) graph.times(try graph.level(words), stretch) else words;
++    }
++
++    fn added(block: Block, graph: *Graph, words: Id, found: Id) !Id {
++        return if (block.options.past) graph.add(words, found) else found;
++    }
++};
++
++pub const Task = enum {
++    /// 4 to 10 random words, again and again.
++    pattern,
++    /// Each word is a number, and the sum of the last three. From 8 on, it starts again at 0.
++    sums,
++};
++
++/// Blocks on top of each other. After each word, it says which one is next.
++pub const Stack = struct {
++    blocks: []Block,
++    task: Task,
++    /// A vector for each word, all blocks, and the scores.
++    params: []Grid,
++    optimizer: Optimizer,
++
++    pub const words = 8;
++    pub const len = 24;
++
++    pub fn init(arena: Allocator, random: std.Random, depth: usize, task: Task, options: Options) !Stack {
++        const blocks = try arena.alloc(Block, depth);
++        var params: std.ArrayList(Grid) = .empty;
++        try params.append(arena, try attention.scatter(arena, random, words, options.size));
++        for (blocks) |*block| {
++            block.* = try .init(arena, random, options);
++            try params.appendSlice(arena, block.params);
++        }
++        try params.append(arena, try attention.scatter(arena, random, options.size, words));
++        return .{ .blocks = blocks, .task = task, .params = params.items, .optimizer = try .init(arena, .adam, 0.01, params.items) };
++    }
++
++    pub const Read = struct { shares: [][]Id, scores: Id };
++
++    pub fn read(net: *const Stack, graph: *Graph, own: []const Id, text: []const u8) !Read {
++        var vectors = try graph.dot(try attention.oneHot(graph, text, words), own[0]);
++        const shares = try graph.arena.alloc([]Id, net.blocks.len);
++        var from: usize = 1;
++        for (net.blocks, shares) |block, *share| {
++            const seen = try block.pass(graph, own[from..][0..block.params.len], vectors);
++            share.* = seen.shares;
++            vectors = seen.words;
++            from += block.params.len;
++        }
++        return .{ .shares = shares, .scores = try graph.dot(vectors, own[from]) };
++    }
++
++    /// Fills the text with an exercise, and returns the first word after which the next one is certain.
++    pub fn fill(task: Task, random: std.Random, text: []u8) usize {
++        const free = if (task == .pattern) random.intRangeAtMost(usize, 4, 10) else 3;
++        for (text, 0..) |*word, i| word.* = if (i < free)
++            random.uintLessThan(u8, words)
++        else switch (task) {
++            .pattern => text[i - free],
++            .sums => (text[i - 3] + text[i - 2] + text[i - 1]) % words,
++        };
++        return if (task == .pattern) free else free - 1;
++    }
++
++    /// Only guesses that can be right count.
++    fn guesses(net: *const Stack, graph: *Graph, own: []const Id, text: []const u8, first: usize) !Id {
++        const which: Grid = try .fixed(graph.arena, text.len - 1 - first, text.len - 1);
++        for (0..which.rows) |r| which.values[r * which.cols + r + first] = 1;
++        return graph.dot(try graph.leaf(which), (try net.read(graph, own, text[0 .. text.len - 1])).scores);
++    }
++
++    pub fn batch(net: *Stack, scratch: *std.heap.ArenaAllocator, random: std.Random, rate: f64, done: usize, all: usize) !f64 {
++        defer _ = scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const own = try sentences.leaves(&graph, net.params);
++        var sum = try graph.number(0);
++        for (0..16) |_| {
++            const text = try graph.arena.alloc(u8, len);
++            const first = fill(net.task, random, text);
++            const answers = try graph.arena.alloc(usize, len - 1 - first);
++            for (answers, text[first + 1 ..]) |*answer, word| answer.* = word;
++            sum = try graph.add(sum, try graph.cost(try net.guesses(&graph, own, text, first), answers));
++        }
++        const loss = try graph.times(sum, try graph.number(1.0 / 16.0));
++        graph.backward(loss);
++        _ = recall.clip(net.params, 1);
++        net.optimizer.rate = rate * (1 - @as(f64, @floatFromInt(done)) / @as(f64, @floatFromInt(all)));
++        net.optimizer.step(net.params);
++        return graph.at(loss).values[0];
++    }
++
++    pub fn right(net: *const Stack, scratch: *std.heap.ArenaAllocator, random: std.Random, many: usize) !f64 {
++        var good: f64 = 0;
++        var count: f64 = 0;
++        for (0..many) |_| {
++            defer _ = scratch.reset(.retain_capacity);
++            var graph: Graph = .{ .arena = scratch.allocator() };
++            var text: [len]u8 = undefined;
++            const first = fill(net.task, random, &text);
++            const scores = graph.at(try net.guesses(&graph, try sentences.leaves(&graph, net.params), &text, first));
++            for (0..scores.rows, text[first + 1 ..]) |r, word| {
++                good += if (std.mem.findMax(f64, scores.values[r * words ..][0..words]) == word) 1 else 0;
++                count += 1;
++            }
++        }
++        return good / count;
++    }
++};
++
++/// How long the vector of the last word is after each block, in a network that hasn't learned anything.
++pub fn lengths(arena: Allocator, random: std.Random, level: bool, out: []f64) !void {
++    const net: Stack = try .init(arena, random, out.len, .pattern, .{ .level = level });
++    var graph: Graph = .{ .arena = arena };
++    const own = try sentences.leaves(&graph, net.params);
++    var text: [Stack.len]u8 = undefined;
++    _ = Stack.fill(.pattern, random, &text);
++    var vectors = try graph.dot(try attention.oneHot(&graph, &text, Stack.words), own[0]);
++    var from: usize = 1;
++    for (net.blocks, out) |block, *length| {
++        vectors = (try block.pass(&graph, own[from..][0..block.params.len], vectors)).words;
++        from += block.params.len;
++        const grid = graph.at(vectors);
++        var sum: f64 = 0;
++        for (grid.values[grid.values.len - grid.cols ..]) |v| sum += v * v;
++        length.* = @sqrt(sum);
++    }
++}
++
++test "the slopes of two blocks agree with the measured ones" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(33);
++    const random = prng.random();
++    const net: Stack = try .init(arena.allocator(), random, 2, .pattern, .{ .size = 8 });
++    const text = [_]u8{ 0, 5, 2, 7, 0, 5, 2, 7 };
++    const loss = struct {
++        fn of(graph: *Graph, n: *const Stack, words: []const u8) !Id {
++            return graph.cost(try n.guesses(graph, try sentences.leaves(graph, n.params), words, 4), &.{ 5, 2, 7 });
++        }
++    }.of;
++    var graph: Graph = .{ .arena = arena.allocator() };
++    graph.backward(try loss(&graph, &net, &text));
++    for (net.params) |param| for (0..@min(20, param.values.len)) |_| {
++        const i = random.uintLessThan(usize, param.values.len);
++        const was = param.values[i];
++        var sides: [2]f64 = undefined;
++        for (&sides, [_]f64{ 1e-6, -1e-6 }) |*side, move| {
++            param.values[i] = was + move;
++            var again: Graph = .{ .arena = arena.allocator() };
++            side.* = again.at(try loss(&again, &net, &text)).values[0];
++        }
++        param.values[i] = was;
++        try std.testing.expectApproxEqAbs((sides[0] - sides[1]) / 2e-6, param.slopes[i], 1e-6);
++    };
++}
++
++test "a block that finds nothing passes its words on unchanged" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(33);
++    const block: Block = try .init(arena.allocator(), prng.random(), .{ .size = 8 });
++    // The last grid of each half decides what is added.
++    @memset(block.params[3 * block.options.heads].values, 0);
++    @memset(block.params[block.params.len - 1].values, 0);
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const words = try graph.leaf(try attention.scatter(arena.allocator(), prng.random(), 5, 8));
++    const seen = try block.pass(&graph, try sentences.leaves(&graph, block.params), words);
++    try std.testing.expectEqualSlices(f64, graph.at(words).values, graph.at(seen.words).values);
++}
++
++test "exercises: a pattern comes again, and sums start again at 8" {
++    var prng: std.Random.DefaultPrng = .init(33);
++    var text: [Stack.len]u8 = undefined;
++    const first = Stack.fill(.pattern, prng.random(), &text);
++    try std.testing.expect(first >= 4 and first <= 10);
++    try std.testing.expectEqualSlices(u8, text[0 .. text.len - first], text[first..]);
++    try std.testing.expectEqual(2, Stack.fill(.sums, prng.random(), &text));
++    for (3..text.len) |i| try std.testing.expectEqual((text[i - 3] + text[i - 2] + text[i - 1]) % 8, text[i]);
++}
++
++test "levelling keeps the numbers small, however many blocks there are" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(33);
++    var long: [2][24]f64 = undefined;
++    for (&long, [_]bool{ true, false }) |*out, level| try lengths(arena.allocator(), prng.random(), level, out);
++    try std.testing.expect(long[0][23] < 100);
++    try std.testing.expect(long[1][23] > 10_000);
++}
++
++test "it learns, and nobody looks ahead" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(33);
++    var net: Stack = try .init(arena.allocator(), prng.random(), 1, .pattern, .{});
++    const before = try net.batch(&scratch, prng.random(), 0.01, 0, 40);
++    var after: f64 = 0;
++    for (1..40) |done| after = try net.batch(&scratch, prng.random(), 0.01, done, 40);
++    try std.testing.expect(after < before);
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const own = try sentences.leaves(&graph, net.params);
++    const long = graph.at((try net.read(&graph, own, &.{ 0, 1, 7, 5 })).scores);
++    const short = graph.at((try net.read(&graph, own, &.{ 0, 1, 7 })).scores);
++    try std.testing.expectEqualSlices(f64, short.values, long.values[0..short.values.len]);
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,11 +1,13 @@
+-//! ai: artificial intelligence from the ground up. Step 32: marks for the place of a word, learned or turned.
+-//! `zig build run` prints numbers. `zig build run -- shuffle`, `turn`, `peak` and `learn` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 33: a transformer block, and what each of its parts is good for.
++//! `zig build run` prints numbers. `zig build run -- copy`, `pass`, `tower` and `learn` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const Graph = @import("graph.zig").Graph;
+-const places = @import("places.zig");
+-const Echo = places.Echo;
+-const Places = places.Places;
++const attention = @import("attention.zig");
++const blocks = @import("block.zig");
++const graphs = @import("graph.zig");
++const sentences = @import("sentences.zig");
++const training = @import("training.zig");
++const Stack = blocks.Stack;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [4096]u8 = undefined;
+@@ -13,19 +15,20 @@ pub fn main(init: std.process.Init) !void {
+     const out = &stdout.interface;
+     defer out.flush() catch {};
+ 
+-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, shuffle, turn, peak, learn };
++    const arena = init.arena.allocator();
++    const args = try init.minimal.args.toSlice(arena);
++    const Mode = enum { all, copy, pass, tower, learn };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("shuffle, turn, peak or learn\n");
++        return out.writeAll("copy, pass, tower or learn\n");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+     var prng: std.Random.DefaultPrng = .init(seed);
+     const random = prng.random();
+     switch (mode) {
+         .all => try all(out),
+-        .shuffle => try shuffle(init.io, random, out),
+-        .turn => try turn(init.io, out),
+-        .peak => try peak(init.io, out),
++        .copy => try copy(init.io, random, out, try trained(init.io, arena, out)),
++        .pass => try pass(init.io, random, out),
++        .tower => try tower(init.io, random, out),
+         .learn => try learn(init.io, random, out),
+     }
+ }
+@@ -36,136 +39,193 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+-const lengths = [_]usize{ Echo.trained, 2 * Echo.trained, 4 * Echo.trained };
+-
+-/// The averages of eight networks, for each length of text.
++/// The average of four networks.
+ const Score = struct {
+-    places: Places,
+-    right: [lengths.len]f64 = @splat(0),
++    title: []const u8,
++    task: blocks.Task,
++    depth: usize,
++    options: blocks.Options = .{},
++    right: f64 = 0,
+ 
+     fn measure(score: *Score) void {
+-        score.eight() catch |err| std.debug.panic("{t}", .{err});
++        score.four() catch |err| std.debug.panic("{t}", .{err});
+     }
+ 
+-    fn eight(score: *Score) !void {
++    fn four(score: *Score) !void {
+         var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+         defer arena.deinit();
+         var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+         defer scratch.deinit();
+-        for (0..8) |seed| {
+-            var prng: std.Random.DefaultPrng = .init(32 + seed);
++        const batches: usize = if (score.task == .pattern) 1000 else 600;
++        for (0..4) |seed| {
++            var prng: std.Random.DefaultPrng = .init(33 + seed);
+             const random = prng.random();
+-            var net: Echo = try .init(arena.allocator(), random, score.places);
+-            for (0..300) |done| _ = try net.batch(&scratch, random, done, 300);
+-            for (&score.right, lengths) |*right, len| right.* += try net.right(&scratch, random, len) / 8;
++            var net: Stack = try .init(arena.allocator(), random, score.depth, score.task, score.options);
++            for (0..batches) |done| _ = try net.batch(&scratch, random, 0.01, done, batches);
++            score.right += try net.right(&scratch, random, 300) / 4;
+         }
+     }
+ };
+ 
+ fn all(out: *std.Io.Writer) !void {
+-    var scores = [_]Score{ .{ .places = .none }, .{ .places = .learned }, .{ .places = .turned } };
++    var scores = [_]Score{
++        .{ .title = "one block", .task = .pattern, .depth = 1 },
++        .{ .title = "two blocks", .task = .pattern, .depth = 2 },
++        .{ .title = "two, without the way past", .task = .pattern, .depth = 2, .options = .{ .past = false } },
++        .{ .title = "two, without levelling", .task = .pattern, .depth = 2, .options = .{ .level = false } },
++        .{ .title = "one block", .task = .sums, .depth = 1 },
++        .{ .title = "one, without thinking", .task = .sums, .depth = 1, .options = .{ .think = false } },
++    };
+     var threads: [scores.len]std.Thread = undefined;
+     for (&threads, &scores) |*thread, *score| thread.* = try .spawn(.{}, Score.measure, .{score});
+     for (threads) |thread| thread.join();
+-    try out.writeAll("which word stood three places before?\nplaces     24 words, as in training   48 words   96 words\n");
+-    for (scores) |score| {
+-        try out.print("{s:<10} {d:>23.0}% {d:>9.0}% {d:>9.0}%\n", .{ @tagName(score.places), 100 * score.right[0], 100 * score.right[1], 100 * score.right[2] });
++    for (scores, 0..) |score, i| {
++        if (i == 0 or score.task != scores[i - 1].task) try out.print("{s}\n", .{if (score.task == .pattern) "a pattern that comes again" else "\nthe sum of the last three"});
++        try out.print("  {s:<27} {d:>3.0}% right\n", .{ score.title, 100 * score.right });
+     }
++    try out.writeAll("\nhow long a word's vector is, before any learning\nblocks   levelled   not levelled\n");
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(60);
++    var long: [2][24]f64 = undefined;
++    for (&long, [_]bool{ true, false }) |*lengths, level| try blocks.lengths(arena.allocator(), prng.random(), level, lengths);
++    for ([_]usize{ 1, 4, 8, 16, 24 }) |depth| try out.print("{d:>6} {d:>10.1} {d:>14.1}\n", .{ depth, long[0][depth - 1], long[1][depth - 1] });
+ }
+ 
+-/// The words before the last one change places. What does the last one find, without marks and with them?
+-fn shuffle(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-    defer arena.deinit();
+-    const names = [_][]const u8{ "dog", "bites", "man", "today" };
+-    const nets = [_]Echo{ try .init(arena.allocator(), random, .none), try .init(arena.allocator(), random, .turned) };
++/// Two blocks that copy patterns, from the file, or trained now and kept.
++fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !Stack {
++    var prng: std.Random.DefaultPrng = .init(33);
++    var net: Stack = try .init(arena, prng.random(), 2, .pattern, .{});
++    if (training.load(io, arena, "copy.net", net.params)) return net else |err| if (err != error.FileNotFound) return err;
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    var text = [_]u8{ 0, 1, 2, 3 };
++    for (0..1000) |done| {
++        _ = try net.batch(&scratch, prng.random(), 0.01, done, 1000);
++        if (done % 50 == 0) {
++            try out.print("\rit learns first, just this once: {d}%", .{done / 10});
++            try out.flush();
++        }
++    }
++    try training.save(io, arena, "copy.net", net.params);
++    return net;
++}
++
++/// Reads a pattern letter by letter. You see where the first and the second block look most.
++fn copy(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Stack) !void {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
+     while (true) {
+-        try out.writeAll("\x1b[2J\x1b[H");
+-        for (text) |word| try out.print("{s} ", .{names[word]});
+-        for (nets, [_][]const u8{ "without marks", "with marks" }) |net, title| {
+-            defer _ = scratch.reset(.retain_capacity);
+-            var graph: Graph = .{ .arena = scratch.allocator() };
+-            const read = try net.read(&graph, try @import("sentences.zig").leaves(&graph, &net.params), &text);
+-            const scores = graph.at(read.scores).values[3 * Echo.words ..];
+-            try out.print("\n\n\"today\" finds, {s}:\n", .{title});
+-            for (scores[0..5]) |score| {
+-                const filled: usize = @round(std.math.clamp(15 + 10 * score, 0, 30));
+-                for (0..31) |i| try out.writeAll(if (i == filled) "●" else if (i == 15) "│" else "·");
+-                try out.writeAll("\n");
++        var text: [Stack.len]u8 = undefined;
++        const first = Stack.fill(.pattern, random, &text);
++        var graph: graphs.Graph = .{ .arena = arena.allocator() };
++        const read = try net.read(&graph, try sentences.leaves(&graph, net.params), &text);
++        for (0..text.len - 1) |now| {
++            try out.writeAll("\x1b[2J\x1b[Htext     ");
++            for (text[0 .. now + 1]) |word| try out.print(" {c}", .{'A' + word});
++            for (read.shares, 1..) |heads, number| {
++                try out.print("\nblock {d}  ", .{number});
++                for (0..now + 1) |before| {
++                    var most: f64 = 0;
++                    for (heads) |id| most = @max(most, graph.at(id).values[now * text.len + before]);
++                    try out.print(" {s}", .{if (most > 0.6) "█" else if (most > 0.3) "▒" else "·"});
++                }
+             }
++            const guess = std.mem.findMax(f64, graph.at(read.scores).values[now * Stack.words ..][0..Stack.words]);
++            const known = now >= first;
++            try out.print("\n\nit says: {c}   next is: {c}   {s}\n", .{
++                @as(u8, @intCast('A' + guess)),
++                'A' + text[now + 1],
++                if (!known) "nobody could know yet" else if (guess == text[now + 1]) "\x1b[32mright\x1b[0m" else "\x1b[31mwrong\x1b[0m",
++            });
++            try pause(io, out, 500);
+         }
+-        random.shuffle(u8, text[0..3]);
+         try pause(io, out, 1200);
++        _ = arena.reset(.retain_capacity);
+     }
+ }
+ 
+-/// A question and a label, three places apart, move through a text. Each pair of numbers is an arrow.
+-fn turn(io: std.Io, out: *std.Io.Writer) !void {
+-    const arrows = [_][]const u8{ "→", "↗", "↑", "↖", "←", "↙", "↓", "↘" };
+-    var place: usize = 3;
+-    while (true) : (place = if (place == 40) 3 else place + 1) {
+-        try out.print("\x1b[2J\x1b[Hthe question stands at place {d}, the label at {d}\n\npair   question   label   between them\n", .{ place, place - 3 });
+-        for (0..4) |pair| {
+-            const angles = [_]f64{ Graph.angle(place, pair, 4), Graph.angle(place - 3, pair, 4) };
+-            var signs: [2][]const u8 = undefined;
+-            for (&signs, angles) |*sign, angle| {
+-                const eighths: usize = @round(@mod(angle, std.math.tau) / std.math.tau * 8);
+-                sign.* = arrows[eighths % 8];
++/// The vector of one word on its way through six new blocks. Each one only adds a little.
++fn pass(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
++    while (true) {
++        const net: Stack = try .init(arena.allocator(), random, 6, .pattern, .{});
++        var graph: graphs.Graph = .{ .arena = arena.allocator() };
++        const own = try sentences.leaves(&graph, net.params);
++        var text: [Stack.len]u8 = undefined;
++        _ = Stack.fill(.pattern, random, &text);
++        var vectors = try graph.dot(try attention.oneHot(&graph, &text, Stack.words), own[0]);
++        for (0..7) |done| {
++            try out.print("\x1b[2J\x1b[Hafter {d} blocks\n\n", .{done});
++            const grid = graph.at(vectors);
++            for (grid.values[grid.values.len - grid.cols ..]) |v| {
++                const to: usize = @round(std.math.clamp(20 + 4 * v, 0, 40));
++                for (0..41) |i| try out.writeAll(if (i == 20) "│" else if ((i > 20 and i <= to) or (i < 20 and i >= to)) "█" else " ");
++                try out.writeAll("\n");
++            }
++            try pause(io, out, 900);
++            if (done < 6) {
++                const size = net.blocks[done].params.len;
++                vectors = (try net.blocks[done].pass(&graph, own[1 + done * size ..][0..size], vectors)).words;
+             }
+-            try out.print("{d:>4}       {s}         {s}     {d:>6.0}°\n", .{ pair + 1, signs[0], signs[1], (angles[0] - angles[1]) * 180.0 / std.math.pi });
+         }
+-        try pause(io, out, 400);
++        try pause(io, out, 800);
++        _ = arena.reset(.retain_capacity);
+     }
+ }
+ 
+-/// How well a question for "three places back" fits each distance, with more and more pairs.
+-fn peak(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (1..9) |pairs| {
+-        try out.print("\x1b[2J\x1b[Hthe question looks for three places back, with {d} pairs\n\n", .{pairs});
+-        for (0..24) |distance| {
+-            var fit: f64 = 0;
+-            for (0..pairs) |pair| fit += @cos(Graph.angle(distance, pair, 8) - Graph.angle(3, pair, 8)) / @as(f64, @floatFromInt(pairs));
+-            try out.print("{d:>3} back ", .{distance});
+-            for (0..@round(20 + 20 * fit)) |_| try out.writeAll(if (distance == 3) "█" else "▒");
++/// How long the vectors get, block after block. Two squares more on a bar are ten times as much.
++fn tower(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
++    while (true) {
++        var long: [2][24]f64 = undefined;
++        for (&long, [_]bool{ true, false }) |*lengths, level| try blocks.lengths(arena.allocator(), random, level, lengths);
++        try out.writeAll("\x1b[2J\x1b[Hblock   levelled                   not levelled\n");
++        for (long[0], long[1], 1..) |with, without, depth| {
++            try out.print("{d:>5}   ", .{depth});
++            for ([_]f64{ with, without }) |length| {
++                const filled: usize = @round(std.math.clamp(2 * @log10(length), 0, 14));
++                for (0..14) |i| try out.writeAll(if (i < filled) "█" else " ");
++                try out.print(" {d:<11.0}", .{length});
++            }
+             try out.writeAll("\n");
++            try pause(io, out, 130);
+         }
+-        try pause(io, out, 1100);
+-    };
++        try pause(io, out, 2000);
++        _ = arena.reset(.retain_capacity);
++    }
+ }
+ 
+-/// The three ways learn side by side. Each has two bars: texts as in training, and texts four times as long.
++/// One block and two blocks learn to go on with a pattern, side by side.
+ fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+     while (true) {
+-        var nets: [3]Echo = undefined;
+-        for (&nets, std.enums.values(Places)) |*net, way| net.* = try .init(arena.allocator(), random, way);
+-        for (0..21) |turns| {
+-            try out.print("\x1b[2J\x1b[Hafter {d} batches\n", .{10 * turns});
+-            for (&nets) |*net| {
+-                try out.print("\n{s}\n", .{@tagName(net.places)});
+-                for ([_]usize{ lengths[0], lengths[2] }) |len| {
+-                    const right = try net.right(&scratch, random, len);
+-                    try out.print("  {d} words  ", .{len});
+-                    for (0..30) |i| try out.writeAll(if (@as(f64, @floatFromInt(i)) < 30 * right) "█" else "·");
+-                    try out.print(" {d:.0}%\n", .{100 * right});
+-                }
+-                for (0..10) |i| _ = try net.batch(&scratch, random, 10 * turns + i, 210);
++        var nets: [2]Stack = undefined;
++        for (&nets, 1..) |*net, depth| net.* = try .init(arena.allocator(), random, depth, .pattern, .{});
++        for (0..41) |turn| {
++            try out.print("\x1b[2J\x1b[Hafter {d} batches\n\nblocks   right answers\n", .{25 * turn});
++            for (&nets, 1..) |*net, depth| {
++                const right = try net.right(&scratch, random, 40);
++                try out.print("{d:>6}   ", .{depth});
++                for (0..40) |i| try out.writeAll(if (@as(f64, @floatFromInt(i)) < 40 * right) "█" else "·");
++                try out.print(" {d:.0}%\n", .{100 * right});
+             }
+-            try pause(io, out, 60);
++            try out.flush();
++            for (&nets) |*net| for (0..25) |i| {
++                _ = try net.batch(&scratch, random, 0.01, 25 * turn + i, 1025);
++            };
+         }
+         try pause(io, out, 3000);
+         _ = arena.reset(.retain_capacity);
+@@ -174,7 +234,8 @@ fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+ 
+ test {
+-    _ = places;
++    _ = blocks;
++    _ = @import("places.zig");
+     _ = @import("sentences.zig");
+     _ = @import("heads.zig");
+     _ = @import("attention.zig");
