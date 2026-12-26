@@ -49,6 +49,7 @@ const maths = [
   { title: 'Angles', icon: 'image' },
   { title: 'Vectors', icon: 'pointer' },
   { title: 'Transforms', icon: 'layers' },
+  { title: 'Motion', icon: 'rocket' },
 ] as const
 
 export const groups = {
