@@ -1,0 +1,108 @@
+{{-- Points that are yes or no, and the curve that says how likely a yes is (the Logistic regression page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  // Hours of training in a week, and whether the rider finished the race.
+  const riders = [
+    [1, 0],
+    [2, 0],
+    [2.6, 0],
+    [3.3, 0],
+    [4, 1],
+    [4.4, 0],
+    [5, 0],
+    [5.5, 1],
+    [6, 1],
+    [6.7, 0],
+    [7.3, 1],
+    [8, 1],
+    [8.8, 1],
+    [9.5, 1],
+  ] as const
+  let w = state(0.4)
+  let b = state(0)
+  let step = 0
+  const chance = (x: number) => 1 / (1 + Math.exp(-(w * x + b)))
+  const loss = () =>
+    riders.reduce((sum, [x, yes]) => sum - Math.log(yes ? chance(x) : 1 - chance(x)), 0) / riders.length
+  const right = () => riders.filter(([x, yes]) => (chance(x) > 0.5 ? 1 : 0) === yes).length
+  const curve = () =>
+    Array.from({ length: 101 }, (_, i) => (i / 10).toFixed(1) + ',' + (-4 * chance(i / 10)).toFixed(3)).join(' ')
+  const misses = () => riders.map(([x, yes]) => 'M' + x + ' ' + -4 * yes + 'V' + (-4 * chance(x)).toFixed(3)).join('')
+  const downhill = () => {
+    let [p, q] = [0, 0]
+    for (const [x, yes] of riders) {
+      p += ((chance(x) - yes) * x) / riders.length
+      q += (chance(x) - yes) / riders.length
+    }
+    w -= 0.1 * p
+    b -= 0.1 * q
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (step >= 120) {
+      step = 0
+      ;[w, b] = w > 0.6 ? [-0.5, 1] : [0.4, 0]
+    } else {
+      step++
+      for (let i = 0; i < 10; i++) downhill()
+    }
+    timer = setTimeout(tick, step >= 120 ? 1500 : 50)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (let i = 0; i < 3000; i++) downhill()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -4.7 10 5.4"
+    role="img"
+    aria-label="Points at the bottom and at the top, and a curve like an S between them"
+  >
+    <path class="grid" [d]="grid(0, -4.7, 10, 5.4)" />
+    <path class="ring" d="M0 0H10M0 -4H10" />
+    <path class="ring" [d]="misses()" />
+    <polyline class="goal" [points]="curve()" />
+    @for (rider of riders; track rider[0]) {
+      <circle [class]="rider[1] ? 'rider' : 'dot'" r="0.13" [cx]="rider[0]" [cy]="-4 * rider[1]" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Weight
+      <input type="range" min="-1" max="3" step="0.01" [value]="w" (input)="w = Number($event.target.value)" />
+      <output>{{ w.toFixed(2) }}</output></label
+    >
+    <label
+      >Bias
+      <input type="range" min="-10" max="5" step="0.01" [value]="b" (input)="b = Number($event.target.value)" />
+      <output>{{ b.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">loss {{ loss().toFixed(3) }}, {{ right() }} of {{ riders.length }} right</p>
+  <figcaption>
+    A square is 1 hour of training wide and 25% high. The points at the top finished the race, those at the bottom
+    didn't. What does the weight do to the curve, and what does the bias do?
+  </figcaption>
+</figure>

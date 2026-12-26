@@ -102,10 +102,8 @@ Then make the model bend without changing a line of it. Give it $x$ **and** $x^2
 
 Tests first: from the points of $y = x^2 - 3x + 1$, it finds 1, −3 and 1. Then take air drag. A rider needs 60, 105, 180, 290 and 450 watts at 20, 25, 30, 35 and 40 km/h. Does it fit better with $x$, with $x^2$, or with $x^3$? Which one would you expect from physics? And what does your best model say for 60 km/h, would you trust it?
 
+If you'd like more: squares make the line run after every wrong number. Take the distance itself instead, without squaring. There are no equations for that, but you can walk: the slope of a distance is 1 or −1. Compare both on 20 good points and one that's 100 too high. Which line would you rather have? And what does the walk do at the end, when it's nearly there? Networks often use a mixture of both, called the Huber loss. Can you see what it's good for?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Squares make the line run after every wrong number. Take the distance itself instead, without squaring. There are no equations for that, but you can walk: the slope of a distance is 1 or −1. Compare both on 20 good points and one that's 100 too high. Which line would you rather have? And what does the walk do at the end, when it's nearly there? Networks often use a mixture of both, called the Huber loss. Can you see what it's good for?
