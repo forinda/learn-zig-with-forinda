@@ -1,0 +1,260 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,12 +1,19 @@
+-//! gfx: the mathematics of drawing and motion. Step 20: springs, which pull back and are braked.
+-//! `zig build run` prints what different braking does; `zig build run -- move` lets three springs chase a goal that jumps,
++//! gfx: the mathematics of drawing and motion. Step 21: a smooth road through any points.
++//! `zig build run` draws the road, and a car's places each half second in two ways; `zig build run -- move` drives round
+ //! until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const Canvas = @import("canvas.zig").Canvas;
+-const Clock = @import("motion.zig").Clock;
+-const spring = @import("spring.zig");
+-const Spring = spring.Spring;
++const direction = @import("direction.zig");
++const Point = @import("geometry.zig").Point;
++const road = @import("road.zig");
++
++const points = [_]Point{
++    .{ .x = -4.5, .y = -3 }, .{ .x = -4, .y = 2.5 },  .{ .x = -1, .y = 3 },
++    .{ .x = 0.5, .y = -1 },  .{ .x = 3.5, .y = 3.5 }, .{ .x = 4.5, .y = -3.5 },
++};
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -18,25 +25,18 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    try out.print("stiffness 100, just right: {d}\n\nbraking   past the goal   settled after\n", .{spring.justRight(100)});
+-    for ([_]f32{ 2, 6, 14, 20, 40, 80 }) |braking| {
+-        const flight: spring.Flight = .of(100, braking);
+-        try out.print("{d:>7}   {d:>11.0} %   {d:>11.2} s\n", .{ braking, flight.past * 100, flight.settled });
+-    }
++    const ruler: road.Ruler = .of(&points);
++    try out.print("the road is {d:.1} long\n\n", .{ruler.length()});
+ 
+-    // Time goes across, a whole second. The goal is the dashed line.
+     var pictures: [3]Canvas = @splat(.{});
+-    for (&pictures, brakings) |*picture, braking| {
+-        for (0..Canvas.width) |column| if (column % 2 == 0) {
+-            picture.plot(.{ .x = (@as(f32, @floatFromInt(column)) - 11) / 2, .y = 1 }, '-');
+-        };
+-        var s: Spring = .{ .stiffness = 100, .braking = braking };
+-        for (0..129) |i| {
+-            picture.plot(.{ .x = @as(f32, @floatFromInt(i)) / 128 * 11 - 5.5, .y = s.at * 6 - 5 }, '*');
+-            s.advance(1, Clock.step);
+-        }
++    pictures[0] = drawn(ruler);
++    for (points, 0..) |p, i| pictures[0].plot(p, '1' + @as(u8, @intCast(i)));
++    for (0..24) |i| {
++        const part = @as(f32, @floatFromInt(i)) / 24;
++        pictures[1].plot(road.at(&points, part * points.len), 'o');
++        pictures[2].plot(ruler.after(part * ruler.length()), 'o');
+     }
+-    try out.print("\n{s:<25}{s:<25}{s}\n", .{ "braking 4", "braking 20", "braking 60" });
++    try out.print("{s:<25}{s:<25}{s}\n", .{ "the road", "24 equal times", "24 equal ways" });
+     for (0..Canvas.height) |row| {
+         for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
+         try out.writeAll("\n");
+@@ -44,33 +44,28 @@ pub fn main(init: std.process.Init) !void {
+ }
+ 
+-const brakings = [_]f32{ 4, 20, 60 };
++fn drawn(ruler: road.Ruler) Canvas {
++    var canvas: Canvas = .{};
++    for (0..200) |i| canvas.plot(ruler.after(ruler.length() * @as(f32, @floatFromInt(i)) / 200), '.');
++    return canvas;
++}
+ 
+-/// Three springs that chase the same goal, until you press Ctrl+C. The goal doesn't always wait for them.
++/// A car that drives round and round, always looking where it's going, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    var springs: [3]Spring = undefined;
+-    for (&springs, brakings) |*s, braking| s.* = .{ .stiffness = 100, .braking = braking, .at = 15 };
+-    const goals = [_]struct { at: f32, frames: usize }{
+-        .{ .at = 35, .frames = 60 },
+-        .{ .at = 15, .frames = 60 },
+-        .{ .at = 35, .frames = 6 }, // it changes its mind on the way
+-        .{ .at = 15, .frames = 54 },
+-    };
+-    var clock: Clock = .{};
+-    while (true) for (goals) |goal| for (0..goal.frames) |_| {
+-        for (0..clock.steps(0.033)) |_| {
+-            for (&springs) |*s| s.advance(goal.at, Clock.step);
+-        }
+-        for (springs) |s| {
+-            var line: [51]u8 = @splat(' ');
+-            line[@intFromFloat(goal.at)] = '|';
+-            line[@intFromFloat(@round(std.math.clamp(s.at, 0, 50)))] = 'O';
+-            try out.print("braking {d:<4}{s}\n", .{ s.braking, line });
+-        }
++    const ruler: road.Ruler = .of(&points);
++    const empty = drawn(ruler);
++    const frames = 150;
++    while (true) for (0..frames) |frame| {
++        const driven = ruler.length() * @as(f32, @floatFromInt(frame)) / frames;
++        const car = ruler.after(driven);
++        const ahead = ruler.after(driven + 0.2);
++        var canvas = empty;
++        canvas.plot(car, direction.arrow(direction.towards(car, ahead)));
++        try canvas.write(out);
+         try out.flush();
+         try io.sleep(.fromMilliseconds(33), .awake);
+-        try out.print("\x1b[{d}A\x1b[J", .{springs.len});
++        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+     };
+ }
+@@ -81,7 +76,7 @@ test {
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+     _ = @import("cube.zig");
+-    _ = @import("direction.zig");
++    _ = direction;
+     _ = @import("ease.zig");
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+@@ -91,7 +86,8 @@ test {
+     _ = @import("part.zig");
+     _ = @import("place.zig");
+     _ = @import("quaternion.zig");
+-    _ = spring;
++    _ = road;
++    _ = @import("spring.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/road.zig src/road.zig
+new file mode 100644
+--- /dev/null
++++ src/road.zig
+@@ -0,0 +1,134 @@
++//! A smooth, closed road through any points, and driving along it at an even speed.
++
++const std = @import("std");
++const ease = @import("ease.zig");
++const geometry = @import("geometry.zig");
++const vector = @import("vector.zig");
++const Arrow = vector.Arrow;
++const Point = geometry.Point;
++
++/// Where the road is at `t`. At 0 it's at the first point, at 1 at the second, and after the last one it's at the first
++/// again.
++pub fn at(points: []const Point, t: f32) Point {
++    const whole = @floor(t);
++    const i: usize = @intFromFloat(whole);
++    const a = points[i % points.len];
++    const b = points[(i + 1) % points.len];
++    // Two handles: straight ahead after `a`, and straight back before `b`.
++    const after = vector.moved(a, ahead(points, i).times(1.0 / 3.0));
++    const before = vector.moved(b, ahead(points, i + 1).times(-1.0 / 3.0));
++    return bend4(a, after, before, b, t - whole);
++}
++
++/// Which way the road goes at a point: as from the point before it to the point after it, and half as long.
++fn ahead(points: []const Point, i: usize) Arrow {
++    const before = points[(i + points.len - 1) % points.len];
++    const after = points[(i + 1) % points.len];
++    return vector.way(before, after).times(0.5);
++}
++
++/// A bent path with two handles: one more mix than with one.
++fn bend4(a: Point, h: Point, k: Point, b: Point, t: f32) Point {
++    return ease.mixPoints(ease.bend(a, h, k, t), ease.bend(h, k, b, t), t);
++}
++
++/// How long the road is up to each of many places along it.
++pub const Ruler = struct {
++    const count = 512;
++    points: []const Point,
++    /// `lengths[i]` is the way from the start to the place i / count of the way round.
++    lengths: [count + 1]f32,
++
++    pub fn of(points: []const Point) Ruler {
++        var ruler: Ruler = .{ .points = points, .lengths = undefined };
++        ruler.lengths[0] = 0;
++        var last = points[0];
++        for (1..count + 1) |i| {
++            const here = at(points, ruler.time(@floatFromInt(i)));
++            ruler.lengths[i] = ruler.lengths[i - 1] + geometry.distance(last, here);
++            last = here;
++        }
++        return ruler;
++    }
++
++    pub fn length(ruler: *const Ruler) f32 {
++        return ruler.lengths[count];
++    }
++
++    /// Where you are after driving so far from the start. It goes round as often as you like.
++    pub fn after(ruler: *const Ruler, driven: f32) Point {
++        const way = @mod(driven, ruler.length());
++        // The first mark that isn't before this place, and how far we are between it and the one before.
++        const next = @max(1, std.sort.lowerBound(f32, &ruler.lengths, way, order));
++        const low = ruler.lengths[next - 1];
++        const part = (way - low) / (ruler.lengths[next] - low);
++        return at(ruler.points, ruler.time(@as(f32, @floatFromInt(next - 1)) + part));
++    }
++
++    fn time(ruler: *const Ruler, mark: f32) f32 {
++        return mark / count * @as(f32, @floatFromInt(ruler.points.len));
++    }
++
++    fn order(way: f32, mark: f32) std.math.Order {
++        return std.math.order(way, mark);
++    }
++};
++
++const some = [_]Point{ .{ .x = -4, .y = -3 }, .{ .x = -3, .y = 3 }, .{ .x = 1, .y = 0 }, .{ .x = 4, .y = 3 }, .{ .x = 4.5, .y = -4 } };
++
++test "the road goes through every point, and round to the first" {
++    for (some, 0..) |p, i| {
++        const here = at(&some, @floatFromInt(i));
++        try std.testing.expectApproxEqAbs(0, geometry.distance(p, here), 0.0001);
++    }
++    try std.testing.expectApproxEqAbs(0, geometry.distance(some[0], at(&some, 5)), 0.0001);
++}
++
++test "there's no corner: it leaves a point as it came" {
++    for (1..some.len) |i| {
++        const t: f32 = @floatFromInt(i);
++        const came = vector.way(at(&some, t - 0.01), some[i]).unit().?;
++        const leaves = vector.way(some[i], at(&some, t + 0.01)).unit().?;
++        try std.testing.expect(came.dot(leaves) > 0.99);
++    }
++}
++
++test "twelve points on a circle give a circle" {
++    var points: [12]Point = undefined;
++    for (&points, 0..) |*p, i| {
++        const a = @as(f32, @floatFromInt(i)) * std.math.pi / 6.0;
++        p.* = .{ .x = 2 * @cos(a), .y = 2 * @sin(a) };
++    }
++    try std.testing.expectApproxEqAbs(4 * std.math.pi, Ruler.of(&points).length(), 0.05);
++}
++
++test "equal ways are equally long, and equal times aren't" {
++    const ruler: Ruler = .of(&some);
++    try std.testing.expect(gaps(ruler, .even) < 1.02);
++    try std.testing.expect(gaps(ruler, .by_time) > 1.5);
++}
++
++/// How many times longer the longest of 400 parts of the road is than the shortest. They're
++/// measured straight, so with fewer parts, tight bends would look shorter than they are.
++fn gaps(ruler: Ruler, way: enum { even, by_time }) f32 {
++    var shortest: f32 = std.math.inf(f32);
++    var longest: f32 = 0;
++    var last = ruler.points[0];
++    for (1..401) |i| {
++        const part = @as(f32, @floatFromInt(i)) / 400;
++        const here = switch (way) {
++            .even => ruler.after(part * ruler.length()),
++            .by_time => at(ruler.points, part * @as(f32, @floatFromInt(ruler.points.len))),
++        };
++        shortest = @min(shortest, geometry.distance(last, here));
++        longest = @max(longest, geometry.distance(last, here));
++        last = here;
++    }
++    return longest / shortest;
++}
