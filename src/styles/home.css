@@ -2,7 +2,7 @@
    the hero: Tour itself on a terminal, with Agama racing past it; the route below is the road the course follows,
    kilometre stones and all. Everything else stays quiet. */
 
-.content.home {
+.td-content.td-home {
   max-width: none;
   padding: 0;
   font-size: 17px;
@@ -12,14 +12,14 @@
   margin: 0 auto;
   padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 max(20px, env(safe-area-inset-left, 0px));
 }
-.content.home h2 {
+.td-content.td-home h2 {
   margin: 0 0 12px;
   font-size: clamp(28px, 3.4vw, 38px);
   line-height: 1.12;
   letter-spacing: -0.035em;
 }
-.content.home h3,
-.content.home h4 {
+.td-content.td-home h3,
+.td-content.td-home h4 {
   margin: 0;
 }
 
@@ -29,7 +29,7 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.content.home .button {
+.td-content.td-home .button {
   display: inline-flex;
   align-items: center;
   min-height: 48px;
@@ -42,15 +42,15 @@
   font-size: 16px;
   text-decoration: none;
 }
-.content.home .button:hover {
+.td-content.td-home .button:hover {
   border-color: var(--fg);
 }
-.content.home .button.primary {
+.td-content.td-home .button.primary {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
 }
-.content.home .button.primary:hover {
+.td-content.td-home .button.primary:hover {
   background: color-mix(in oklab, var(--accent) 86%, var(--fg));
 }
 
@@ -85,7 +85,7 @@
   font-size: 15px;
   color: var(--muted);
 }
-.content.home .pill a {
+.td-content.td-home .pill a {
   padding: 3px 12px;
   border-radius: 999px;
   background: var(--accent-soft);
@@ -202,7 +202,7 @@
 .proof-grid li {
   margin: 0;
 }
-.content.home .proof h2 {
+.td-content.td-home .proof h2 {
   margin: 0 0 6px;
   font-size: 18px;
   letter-spacing: -0.015em;
@@ -243,7 +243,7 @@
   border-radius: var(--radius-lg);
   background: var(--bg);
 }
-.content.home .side h3 {
+.td-content.td-home .side h3 {
   font-size: 22px;
   letter-spacing: -0.025em;
 }
@@ -333,7 +333,7 @@
   font-weight: 700;
   font-size: 13px;
 }
-.content.home .side-link {
+.td-content.td-home .side-link {
   font-weight: 600;
 }
 
@@ -369,7 +369,7 @@
   margin-top: 2px;
   box-shadow: 0 0 0 5px var(--bg);
 }
-.content.home .stage h3 {
+.td-content.td-home .stage h3 {
   font-size: 20px;
   letter-spacing: -0.02em;
 }
@@ -391,7 +391,7 @@
   margin: 8px 0 4px;
   padding-left: 1.2em;
 }
-.content.home .stage-links {
+.td-content.td-home .stage-links {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
@@ -419,11 +419,11 @@
   background: repeating-conic-gradient(var(--fg) 0 25%, var(--bg) 0 50%) 0 0 / 10px 10px;
   box-shadow: 0 0 0 1px var(--rule);
 }
-.content.home .projects-title {
+.td-content.td-home .projects-title {
   font-size: 24px;
   letter-spacing: -0.03em;
 }
-.content.home .projects + .projects-title {
+.td-content.td-home .projects + .projects-title {
   margin-top: 56px;
 }
 .projects-lead {
@@ -452,7 +452,7 @@
   height: auto;
   margin-bottom: 8px;
 }
-.content.home .projects h4 {
+.td-content.td-home .projects h4 {
   font-size: 16px;
   letter-spacing: -0.01em;
 }
@@ -574,7 +574,7 @@
   .hero-game .rider {
     animation: ride-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.5s both;
   }
-  .content.home .button {
+  .td-content.td-home .button {
     transition:
       background-color 0.15s,
       border-color 0.15s;

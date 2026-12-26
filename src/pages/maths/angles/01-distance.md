@@ -34,7 +34,7 @@ away² = along² + up²
 
 This is **Pythagoras' theorem**. For 3 and 4: 9 + 16 = 25, and 5 × 5 is 25, so the bird flies 5.
 
-<playDistance />
+<play-distance />
 
 The number that gives 25 when multiplied by itself is the **square root** of 25, written √25.
 

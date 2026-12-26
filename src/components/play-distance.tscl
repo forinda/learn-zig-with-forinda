@@ -13,9 +13,9 @@
     aria-label="A right-angled triangle: the side along, the side up, and the straight line that joins their ends"
   >
     <path class="goal" [d]="'M0 0H' + along + 'V' + -up" />
-    {{-- No @if inside an svg until clarusjs is upgraded: 0.23 brings its elements back as HTML ones, which don't draw
-         (fixed after it: https://github.com/forinda/clarusjs/pull/1017). --}}
-    <path class="ring" [d]="along > 0 && up > 0 ? 'M' + (along - 0.3) + ' 0v-0.3h0.3' : ''" />
+    @if (along > 0 && up > 0) {
+      <path class="ring" [d]="'M' + (along - 0.3) + ' 0v-0.3h0.3'" />
+    }
     <path class="path" [d]="'M0 0L' + along + ' ' + -up" />
     <circle class="rider" r="0.13" cx="0" cy="0" />
     <circle class="rider" r="0.13" [cx]="along" [cy]="-up" />

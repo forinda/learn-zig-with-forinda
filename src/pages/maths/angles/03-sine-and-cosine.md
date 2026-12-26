@@ -24,7 +24,7 @@ y = sin(a)        the sine: how far up
 That's all they are. No formula with multiplying and adding gives them exactly, so for a long time people looked them
 up in printed tables. Zig has them built in, as `@cos` and `@sin`.
 
-<playCircle />
+<play-circle />
 
 Press Turn and watch the orange line. The sine grows from 0 to 1, shrinks back through 0 to -1, and returns: a smooth
 **wave**. Things that swing, bob or pulse in a game often move like this.
