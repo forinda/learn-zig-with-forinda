@@ -99,9 +99,3 @@ points up, 3 points right, and 6 points down. (The hour hand moves between the h
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Let the wheel roll. Redraw the canvas about 20 times a second (the [game loop](/guide/terminal-game/37-the-game-loop)
-shows how), and each time turn the spokes by the distance moved divided by the radius, from
-[Radians](/maths/angles/02-radians). Which way must the angle change for a wheel that rolls to the right?

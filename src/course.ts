@@ -232,11 +232,12 @@ export const maths: Project[] = [
     slug: 'angles',
     code: 'gfx',
     title: 'Angles',
-    summary: 'Distance, radians, and sine and cosine, from a triangle drawn on paper to a wheel drawn by your own program.',
+    summary: 'Distance, radians, sine and cosine, and which way something is: from a triangle on paper to pictures drawn by your own program.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can measure distances and angles, and turn one into the other',
       'I can place a point on a circle with sine and cosine',
+      'I can tell which way something is, and which way to turn towards it',
     ],
   },
 ]
