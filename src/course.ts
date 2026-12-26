@@ -246,13 +246,14 @@ export const maths: Project[] = [
     slug: 'vectors',
     code: 'gfx',
     title: 'Vectors',
-    summary: 'Arrows that say how far and which way: the way to a target, adding speeds and pushes, moving equally fast in every direction, telling front from behind and left from right, and the first solid shapes in 3D.',
+    summary: 'Arrows that say how far and which way: the way to a target, adding speeds and pushes, moving equally fast in every direction, telling front from behind and left from right, the first solid shapes in 3D, and what hits what.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can move things by adding and stretching arrows',
       'I can move things equally fast in every direction, and stop them at a target',
       "I can use the dot product to tell what's in front, what's in view and how bright a surface is",
       'I can use the cross product to tell left from right, fill a triangle and find the way a side faces',
+      'I can tell what hits what, even between two frames, and make it bounce',
     ],
   },
 ]

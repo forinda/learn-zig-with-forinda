@@ -1,0 +1,75 @@
+{{-- A ray and a circle: how far along the middle is, how far the ray passes from it, and where it hits (the Did it hit?
+     page). Styled in docs.css. --}}
+
+<script lang="ts">
+  const X = -4 // where the ray starts, at height 0
+  const BX = 1 // the middle of the circle
+  const BY = 1
+  let degrees = state(20)
+  let radius = state(1.5)
+  const dx = () => Math.cos((degrees * Math.PI) / 180)
+  const dy = () => Math.sin((degrees * Math.PI) / 180)
+  const along = () => (BX - X) * dx() + BY * dy()
+  const aside = () => Math.abs((BX - X) * dy() - BY * dx())
+  // The distance to the first hit, or -1: past it, or behind.
+  const far = () => {
+    const rest = radius * radius - aside() * aside()
+    return rest < 0 || along() < 0 ? -1 : along() - Math.sqrt(rest)
+  }
+  const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
+  const result = () => (far() >= 0 ? `hits after ${show(far())}` : along() < 0 ? 'the circle is behind' : 'passes by')
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-5.6 -4.2 10.8 8.4"
+    role="img"
+    aria-label="A ray from the left, a circle, the place on the ray beside the circle's middle, and the point where the ray hits"
+  >
+    <path class="ring" [d]="'M' + X + ' 0L' + (X + 14 * dx()) + ' ' + -14 * dy()" />
+    <circle class="goal" [cx]="BX" [cy]="-BY" [r]="radius" />
+    <path
+      class="goal"
+      [d]="'M' + BX + ' ' + -BY + 'L' + (X + Math.max(0, along()) * dx()) + ' ' + -Math.max(0, along()) * dy()"
+    />
+    <path
+      class="path"
+      [d]="'M' + X + ' 0L' + (X + (far() < 0 ? 14 : far()) * dx()) + ' ' + -(far() < 0 ? 14 : far()) * dy()"
+    />
+    <circle class="ring" [cx]="X" cy="0" r="0.12" />
+    @if (far() >= 0) {
+      <circle class="rider" r="0.14" [cx]="X + far() * dx()" [cy]="-far() * dy()" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Angle
+      <input
+        type="range"
+        min="-60"
+        max="240"
+        step="5"
+        [value]="degrees"
+        (input)="degrees = Number($event.target.value)"
+      />
+      <output>{{ degrees }}°</output></label
+    >
+    <label
+      >Radius
+      <input
+        type="range"
+        min="0.5"
+        max="3"
+        step="0.25"
+        [value]="radius"
+        (input)="radius = Number($event.target.value)"
+      />
+      <output>{{ radius }}</output></label
+    >
+  </div>
+  <p class="play-numbers">along {{ show(along()) }}, aside {{ show(aside()) }}: {{ result() }}</p>
+  <figcaption>
+    The blue line goes from the middle to the ray, square to it. While it's no longer than the radius, the ray hits.
+    Turn the ray until it only just touches, and then right round.
+  </figcaption>
+</figure>
