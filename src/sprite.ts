@@ -86,6 +86,46 @@ export const bird = [
   ],
 ]
 
+/** The rider in two frames, with turning pedals (as in gfx's rider.art). */
+export const riding = [
+  [
+    '........ooo.......',
+    '.......ooooo......',
+    '.......osss.......',
+    '.....bbb.s........',
+    '....bbbbbb........',
+    '....bwwbbssss.....',
+    '....bbbb....s.....',
+    '....kkk.....kk....',
+    '....kkkrrrrrr.....',
+    '..kkkskr...rkkkk..',
+    '.k...rss..rrk...k.',
+    'k...r..rsr.k.r...k',
+    'k..grrrrrs.k..g..k',
+    'k..g...kkk.k..g..k',
+    '.k...k......k...k.',
+    '..kkk........kkk..',
+  ],
+  [
+    '........ooo.......',
+    '.......ooooo......',
+    '.......osss.......',
+    '.....bbb.s........',
+    '....bbbbbb........',
+    '....bwwbbssss.....',
+    '....bbbb....s.....',
+    '....kkk.....kk....',
+    '....kkkrrrrrr.....',
+    '..kkkskr...rkkkk..',
+    '.k...rsss.r.k...k.',
+    'k...r.kkkr.k.r...k',
+    'k.ggrrrrr..k.gg..k',
+    'k..........k.....k',
+    '.k...k......k...k.',
+    '..kkk........kkk..',
+  ],
+]
+
 /** One SVG path for each colour: a square for each of its pixels, with the top left one at `x`, `y`. */
 export const paths = (rows: readonly string[], x = 0, y = 0): { mark: string; color: string; d: string }[] =>
   Object.entries(colors).map(([mark, color]) => ({

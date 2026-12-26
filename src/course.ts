@@ -324,6 +324,7 @@ export const maths: Project[] = [
       'I can draw circles with whole numbers, fill any shape without the paint running out, and draw in a mirror',
       'I can give any program undo and redo with a list of changes, and test it with random keys',
       'I can draw something that moves in a few frames, and play them at the same speed on any computer',
+      'I can save my drawings in a format of my own, read them back without trusting the file, and use them in a game',
     ],
   },
 ]

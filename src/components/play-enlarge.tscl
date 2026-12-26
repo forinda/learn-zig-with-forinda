@@ -1,0 +1,49 @@
+{{-- The rider at any size: with a whole number all pixels are equally large, and else they aren't (the Save and use page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { colors, riding } from '~/sprite.ts'
+  // The upper half of the rider, so that you can see the pixels.
+  const rows = riding[0]!.slice(0, 9)
+  let times = state(2.5)
+  const WIDTH = 54
+
+  // For each column on the screen, the pixel of the drawing that's there.
+  const wide = () => Math.min(WIDTH, Math.round(18 * times))
+  const high = () => Math.round(9 * times)
+  function pathOf(mark: string) {
+    let d = ''
+    for (let y = 0; y < high(); y++)
+      for (let x = 0; x < wide(); x++)
+        if (rows[Math.floor(y / times)]?.[Math.floor(x / times)] === mark) d += `M${x} ${y}h1v1h-1z`
+    return d
+  }
+  // How many columns each pixel of the drawing gets.
+  const widths = () => [
+    ...new Set(Array.from({ length: 18 }, (_, i) => Math.ceil((i + 1) * times - 1e-9) - Math.ceil(i * times - 1e-9))),
+  ]
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 54 27" role="img" aria-label="The upper half of a rider made of pixels, enlarged">
+    <g shape-rendering="crispEdges">
+      @for (entry of Object.entries(colors); track entry[0]) {
+        <path [fill]="entry[1]" [d]="pathOf(entry[0])" />
+      }
+    </g>
+    <path class="grid" [d]="grid(0, 0, 54, 27)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Times
+      <input type="range" min="1" max="3" step="0.25" [value]="times" (input)="times = Number($event.target.value)" />
+      <output>{{ times.toFixed(2) }}</output></label
+    >
+  </div>
+  <p class="play-numbers">columns for each pixel: {{ widths().sort().join(' or ') }}</p>
+  <figcaption>
+    A square is a pixel of the screen. Look at the white stripe and the helmet. With a whole number, all pixels of the
+    drawing are equally large. In between some get more than others, and the drawing gets crooked.
+  </figcaption>
+</figure>

@@ -22,3 +22,6 @@ code/projects/*/steps/*/zedis.kv
 code/projects/*/steps/*/zedis.kv.tmp
 # Pictures gfx saves while it runs (projects)
 code/projects/gfx/steps/*/*.ppm
+# Drawings made with its editor
+code/projects/gfx/steps/*/*.art
+code/projects/gfx/steps/*/*.art.tmp
