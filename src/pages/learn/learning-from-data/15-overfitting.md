@@ -99,10 +99,8 @@ Then let the program choose. For powers from 1 to 15 and for `hold` from `1e-9` 
 
 And then stop early. Learn power 15 by walking downhill, starting from zeros, without holding anything down. Every 100 steps, write down both losses. Does the second one turn up? What do the weights look like at the best place, compared with the exact answer?
 
+If you'd like more: for a long time, everybody drew the loss on others as a U: too simple on the left, too free on the right. But the largest networks have more weights than there are rows, they learn all of them by heart, and they're still good on others. Try it: 20 points, and powers up to 60. Instead of powers of x, take waves, `cos(n · acos(x))`, so that the numbers stay small. Of all curves that go through every point, take the one with the smallest weights (a tiny `hold` does that). What does the loss on others do when there are as many weights as points, and what does it do after that? It's called double descent.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-For a long time, everybody drew the loss on others as a U: too simple on the left, too free on the right. But the largest networks have more weights than there are rows, they learn all of them by heart, and they're still good on others. Try it: 20 points, and powers up to 60. Instead of powers of x, take waves, `cos(n · acos(x))`, so that the numbers stay small. Of all curves that go through every point, take the one with the smallest weights (a tiny `hold` does that). What does the loss on others do when there are as many weights as points, and what does it do after that? It's called double descent.

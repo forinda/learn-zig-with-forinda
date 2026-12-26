@@ -1,0 +1,112 @@
+{{-- One question to a group of points, and how mixed both answers are (the Trees and forests page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { moons } from '~/moons.ts'
+  import { after, best } from '~/tree.ts'
+  const rows = moons(6, 60)
+  let input = state<'x' | 'y'>('x')
+  let edge = state(-1.5)
+  let wait = 0
+  const ends = () => (input === 'x' ? 2.4 : 1.6)
+  const line = () => (input === 'x' ? 'M' + edge + ' -1.6V1.6' : 'M-2.4 ' + -edge + 'H2.4')
+  // Two bars: the rows below the edge, and those above. Orange comes first in each.
+  const groups = () => {
+    const wide = 4.4 / rows.length
+    const cut = (below: boolean, yes: boolean) =>
+      rows.filter((row) => row[input] < edge === below && row.yes === yes).length * wide
+    const [a, b, c, d] = [cut(true, true), cut(true, false), cut(false, true), cut(false, false)]
+    return [
+      { kind: 'rider', x: -2.4, wide: a },
+      { kind: 'dot', x: -2.4 + a, wide: b },
+      { kind: 'rider', x: -2 + a + b, wide: c },
+      { kind: 'dot', x: -2 + a + b + c, wide: d },
+    ]
+  }
+  const found = () => best(rows, [input])!
+  function look() {
+    stop()
+    edge = Math.round(100 * found().edge) / 100
+  }
+  function turn() {
+    input = input === 'x' ? 'y' : 'x'
+    edge = Math.max(-ends(), Math.min(ends(), edge))
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (wait > 0) {
+      if (--wait === 0) {
+        input = input === 'x' ? 'y' : 'x'
+        edge = -ends()
+      }
+    } else if (edge >= ends()) {
+      edge = Math.round(100 * found().edge) / 100
+      wait = 25
+    } else edge = Math.min(ends(), Math.round(100 * (edge + 0.05)) / 100)
+    timer = setTimeout(tick, 70)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      edge = Math.round(100 * found().edge) / 100
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-2.4 -1.6 4.8 3.7"
+    role="img"
+    aria-label="Orange and blue points, a straight edge between them, and a bar for each side of it"
+  >
+    <path class="grid" [d]="grid(-2.4, -1.6, 4.8, 3.2, 0.4)" />
+    <path class="path" [d]="line()" />
+    @for (row of rows; track $index) {
+      <circle [class]="row.yes ? 'rider' : 'dot'" r="0.045" [cx]="row.x" [cy]="-row.y" />
+    }
+    @for (group of groups(); track $index) {
+      <rect [class]="group.kind" y="1.75" height="0.25" [x]="group.x" [width]="group.wide" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="turn()">Ask about the other input</button>
+    <button type="button" (click)="look()">Best edge</button>
+    <label
+      >Edge
+      <input
+        type="range"
+        min="-2.4"
+        max="2.4"
+        step="0.05"
+        [value]="edge"
+        (input)="edge = Number($event.target.value)"
+      />
+      <output>{{ edge.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    is it below {{ edge.toFixed(2) }}? Still mixed: {{ after(rows, input, edge).toFixed(3) }}. The best edge leaves
+    {{ found().left.toFixed(3) }}
+  </p>
+  <figcaption>
+    A square is 0.4 wide and high. The two bars at the bottom are the rows on both sides of the edge. A bar of only one
+    colour would be a pure group. Can you find an edge that makes both of them pure?
+  </figcaption>
+</figure>
