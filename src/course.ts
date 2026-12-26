@@ -270,6 +270,14 @@ export const maths: Project[] = [
       'I can turn things in space without locking up, and go smoothly from one position to another',
     ],
   },
+  {
+    slug: 'motion',
+    code: 'gfx',
+    title: 'Motion',
+    summary: 'Things that move by themselves: falling and jumping, the same at every frame rate.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can make things fall and jump the way I want, the same at every frame rate'],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */

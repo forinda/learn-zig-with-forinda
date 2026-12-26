@@ -1,0 +1,248 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,13 +1,16 @@
+-//! gfx: the mathematics of drawing and motion. Step 16: turning in space.
+-//! `zig build run` shows how three angles lock up, and a turn at its start, halfway and end; `zig build run -- move`
+-//! turns a brick from one position to the next until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 17: speed and acceleration.
++//! `zig build run` does the same jump at four frame rates, in three ways; `zig build run -- move` lets a ball jump to and
++//! fro until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const Canvas = @import("canvas.zig").Canvas;
+-const cube = @import("cube.zig");
+-const quaternion = @import("quaternion.zig");
+-const Arrow3 = @import("ball.zig").Arrow3;
+-const Quaternion = quaternion.Quaternion;
++const motion = @import("motion.zig");
++const Body = motion.Body;
++const Clock = motion.Clock;
++const Jump = motion.Jump;
++
++/// 3 high, and 0.4 seconds to the top.
++const jump: Jump = .{ .height = 3, .rise = 0.4 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [1024]u8 = undefined;
+@@ -19,57 +22,76 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    try out.writeAll("yaw pitch roll   where the right wing points\n");
+-    for ([_][3]f32{ .{ 30, 0, 0 }, .{ 0, 0, -30 }, .{ 30, 90, 0 }, .{ 0, 90, -30 } }) |a| {
+-        const wing = quaternion.fromAngles(a[0], a[1], a[2]).apply(quaternion.right);
+-        try out.print("{d:>3} {d:>5} {d:>4}   {d:>5.2} {d:>5.2} {d:>5.2}\n", .{ a[0], a[1], a[2], wing[0], wing[1], wing[2] });
+-    }
+-
+-    const from = stops[0];
+-    const to = stops[1];
+-    const pictures = [_]Canvas{ brick(from), brick(quaternion.between(from, to, 0.5)), brick(to) };
+-    try out.print("\n{s:<25}{s:<25}{s}\n", .{ "start", "halfway", "end" });
+-    for (0..Canvas.height) |row| {
+-        for (pictures) |p| try out.print("{s}  ", .{p.cells[row]});
++    try out.print("pull {d:.1}, speed at the start {d:.1}\n\n", .{ jump.pull(), jump.speed() });
++    try out.writeAll("frames   each frame     with seconds   equal steps\n");
++    for ([_]f32{ 20, 30, 60, 144 }) |rate| {
++        try out.print("{d:>6}", .{rate});
++        for ([_]Way{ .each_frame, .with_seconds, .equal_steps }) |way| {
++            const r = tryJump(way, rate);
++            try out.print("   {d:.2} in {d:.2}s", .{ r.top, r.seconds });
++        }
+         try out.writeAll("\n");
+     }
+ }
+ 
+-/// The positions the brick turns to, one after the other.
+-const stops = [_]Quaternion{
+-    quaternion.fromAngles(20, 15, 0),
+-    quaternion.fromAngles(-35, 40, 90),
+-    quaternion.fromAngles(60, -30, 40),
+-    quaternion.fromAngles(180, 30, -45),
+-};
++const Way = enum { each_frame, with_seconds, equal_steps };
+ 
+-fn brick(q: Quaternion) Canvas {
+-    var corners: [8]Arrow3 = undefined;
+-    for (&corners, 0..) |*p, i| p.* = q.apply(.{
+-        if (i & 1 != 0) 4 else -4,
+-        if (i & 2 != 0) 2 else -2,
+-        if (i & 4 != 0) 0.8 else -0.8,
+-    });
+-    return cube.box(corners);
++/// How high the jump gets, and how long it takes, in a game that draws `rate` frames a second.
++fn tryJump(way: Way, rate: f32) struct { top: f32, seconds: f32 } {
++    var ball: Body = .{ .at = .{ .x = 0, .y = 0 }, .speed = .{ .x = 0, .y = jump.speed() } };
++    var clock: Clock = .{};
++    var top: f32 = 0;
++    var seconds: f32 = 0;
++    while (true) {
++        const frame = 1 / rate;
++        const step: f32 = switch (way) {
++            .each_frame => 1.0 / 60.0, // tuned on the author's own screen
++            .with_seconds => frame,
++            .equal_steps => Clock.step,
++        };
++        for (0..if (way == .equal_steps) clock.steps(frame) else 1) |_| {
++            ball.advance(.{ .x = 0, .y = -jump.pull() }, step);
++            seconds += if (way == .equal_steps) step else frame;
++            top = @max(top, ball.at.y);
++            if (ball.at.y <= 0) return .{ .top = top, .seconds = seconds };
++        }
++    }
+ }
+ 
+-/// Turns the brick from stop to stop and back to the first, until you press Ctrl+C.
++/// A ball that jumps to the right and back again, until you press Ctrl+C.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (stops, 0..) |from, i| {
+-        const to = stops[(i + 1) % stops.len];
+-        for (0..45) |frame| {
+-            // Starts and stops gently: half a cosine wave from 0 to 1.
+-            const t = (1 - @cos(std.math.pi * @as(f32, @floatFromInt(frame)) / 45)) / 2;
+-            try brick(quaternion.between(from, to, t)).write(out);
+-            try out.flush();
+-            try io.sleep(.fromMilliseconds(33), .awake);
+-            try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++    const ground = -4;
++    const high: Jump = .{ .height = 7, .rise = 0.5 };
++    var ball: Body = .{ .at = .{ .x = -4.5, .y = ground }, .speed = .{ .x = 3, .y = high.speed() } };
++    var clock: Clock = .{};
++    var jumps: usize = 0;
++    var last: std.Io.Timestamp = .now(io, .awake);
++    while (true) {
++        // How long did the last frame really take?
++        const now: std.Io.Timestamp = .now(io, .awake);
++        const passed = @as(f32, @floatFromInt(last.durationTo(now).toNanoseconds())) / std.time.ns_per_s;
++        last = now;
++        for (0..clock.steps(passed)) |_| {
++            ball.advance(.{ .x = 0, .y = -high.pull() }, Clock.step);
++            if (ball.at.y > ground) continue;
++            // It's on the ground: off again, and after every third jump the other way.
++            jumps += 1;
++            ball.at.y = ground;
++            ball.speed.y = high.speed();
++            if (jumps % 3 == 0) ball.speed.x = -ball.speed.x;
+         }
+-    };
++        var canvas: Canvas = .{};
++        canvas.cells[Canvas.height - 1] = @splat('=');
++        canvas.plot(ball.at, 'O');
++        try canvas.write(out);
++        try out.flush();
++        try io.sleep(.fromMilliseconds(33), .awake);
++        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
++    }
+ }
+ 
+@@ -78,14 +100,15 @@ test {
+     _ = @import("ball.zig");
+     _ = @import("canvas.zig");
+     _ = @import("circle.zig");
+-    _ = cube;
++    _ = @import("cube.zig");
+     _ = @import("direction.zig");
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
+     _ = @import("matrix.zig");
++    _ = motion;
+     _ = @import("part.zig");
+     _ = @import("place.zig");
+-    _ = quaternion;
++    _ = @import("quaternion.zig");
+     _ = @import("table.zig");
+     _ = @import("triangle.zig");
+     _ = @import("turn.zig");
+diff --git src/motion.zig src/motion.zig
+new file mode 100644
+--- /dev/null
++++ src/motion.zig
+@@ -0,0 +1,97 @@
++//! Speed and acceleration: things that fall, jump and fly.
++
++const std = @import("std");
++const vector = @import("vector.zig");
++const Arrow = vector.Arrow;
++const Point = @import("geometry.zig").Point;
++
++/// Something that moves. The speed is in steps per second, as an arrow.
++pub const Body = struct {
++    at: Point,
++    speed: Arrow,
++
++    /// Moves on by `seconds`. `pull` is the acceleration: how much the speed changes each second.
++    pub fn advance(body: *Body, pull: Arrow, seconds: f32) void {
++        body.speed = body.speed.plus(pull.times(seconds));
++        body.at = vector.moved(body.at, body.speed.times(seconds));
++    }
++};
++
++/// A jump as you'd describe it: how high, and how many seconds up to the top.
++pub const Jump = struct {
++    height: f32,
++    rise: f32,
++
++    /// How hard it's pulled down.
++    pub fn pull(jump: Jump) f32 {
++        return 2 * jump.height / (jump.rise * jump.rise);
++    }
++
++    /// How fast it leaves the ground.
++    pub fn speed(jump: Jump) f32 {
++        return 2 * jump.height / jump.rise;
++    }
++};
++
++/// Cuts time into equal steps, however long the frames are.
++pub const Clock = struct {
++    /// In seconds. A float holds 1/128 exactly, and 1/120 only nearly.
++    pub const step = 1.0 / 128.0;
++    /// Time that has passed but doesn't fill a step yet.
++    left: f32 = 0,
++
++    /// How many steps to do after a frame of `seconds`.
++    pub fn steps(clock: *Clock, seconds: f32) usize {
++        // After a long pause, don't try to catch up with all of it.
++        clock.left += @min(seconds, 0.25);
++        const whole = @floor(clock.left / step);
++        clock.left -= whole * step;
++        return @intFromFloat(whole);
++    }
++};
++
++test "one second of falling, in ten steps" {
++    var ball: Body = .{ .at = .{ .x = 0, .y = 0 }, .speed = .{ .x = 3, .y = 0 } };
++    for (0..10) |_| ball.advance(.{ .x = 0, .y = -10 }, 0.1);
++    try std.testing.expectApproxEqAbs(-10, ball.speed.y, 0.0001);
++    try std.testing.expectApproxEqAbs(3, ball.at.x, 0.0001); // nothing pulls sideways
++    try std.testing.expectApproxEqAbs(-5.5, ball.at.y, 0.0001); // exactly it would be -5
++}
++
++test "smaller steps come nearer to the exact answer" {
++    var last_miss: f32 = std.math.inf(f32);
++    for ([_]usize{ 10, 100, 1000 }) |count| {
++        var ball: Body = .{ .at = .{ .x = 0, .y = 0 }, .speed = .{ .x = 0, .y = 0 } };
++        for (0..count) |_| ball.advance(.{ .x = 0, .y = -10 }, 1 / @as(f32, @floatFromInt(count)));
++        const miss = @abs(ball.at.y + 5);
++        try std.testing.expect(miss < last_miss / 5);
++        last_miss = miss;
++    }
++}
++
++test "a jump reaches its height, and at the top it stands still" {
++    const jump: Jump = .{ .height = 3, .rise = 0.4 };
++    const t = jump.rise;
++    try std.testing.expectApproxEqAbs(0, jump.speed() - jump.pull() * t, 0.0001);
++    try std.testing.expectApproxEqAbs(3, jump.speed() * t - jump.pull() * t * t / 2, 0.0001);
++}
++
++test "a clock gives the same number of steps at every frame rate" {
++    for ([_]usize{ 24, 30, 60, 144 }) |rate| {
++        var clock: Clock = .{};
++        var steps: usize = 0;
++        for (0..rate * 10) |_| steps += clock.steps(1 / @as(f32, @floatFromInt(rate)));
++        // Ten seconds, give or take a step that isn't full yet.
++        try std.testing.expect(steps >= 1279 and steps <= 1280);
++    }
++    var clock: Clock = .{};
++    try std.testing.expectEqual(32, clock.steps(60)); // the laptop was closed for a minute
++}
