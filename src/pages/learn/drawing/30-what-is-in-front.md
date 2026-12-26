@@ -108,7 +108,3 @@ Tests first: every place is exactly 1 away from the circle in the middle of the 
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Go back to the star from [Lines on pixels](/maths/drawing/27-lines-on-pixels). Each point is joined to the one with twice its number. Try three times, four times, five times, and count the petals. Then try 2.0, 2.01, 2.02 and so on, and save a picture for each. ImageMagick turns them into a film: `magick -delay 4 star-*.ppm star.gif`.
