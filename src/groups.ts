@@ -59,7 +59,10 @@ const maths = [
 ] as const
 
 /** The stages of AI from scratch, in order (its section's groups, and the Course's after the maths). */
-const ai = [{ title: 'Maths for AI', icon: 'book' }] as const
+const ai = [
+  { title: 'Maths for AI', icon: 'book' },
+  { title: 'Statistics', icon: 'sparkles' },
+] as const
 
 export const groups = {
   start: [{ title: 'Welcome', icon: 'rocket' }],

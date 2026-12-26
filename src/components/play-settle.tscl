@@ -1,0 +1,93 @@
+{{-- The average of all throws so far, for several rows of throws (the Random samples page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const LAST = 400
+  let throws = state(LAST)
+  let luck = state(1)
+  // Five rows of dice: the average after each throw.
+  const rows = () =>
+    Array.from({ length: 5 }, (_, i) => {
+      const draw = chance(100 * luck + i)
+      let sum = 0
+      return Array.from({ length: throws }, (_, k) => (sum += Math.floor(6 * draw()) + 1) / (k + 1))
+    })
+  const trace = (row: number[]) => row.map((y, k) => (k + 1) / 50 + ',' + -y).join(' ')
+  const edge = (sign: number) =>
+    Array.from({ length: LAST }, (_, k) => (k + 1) / 50 + ',' + -(3.5 + (sign * 2 * 1.708) / Math.sqrt(k + 1))).join(
+      ' ',
+    )
+  const [above, below] = [edge(1), edge(-1)]
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (throws >= LAST) {
+      throws = 1
+      luck = (luck % 20) + 1
+    } else throws = Math.min(LAST, throws + 3)
+    timer = setTimeout(tick, throws >= LAST ? 1500 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      throws = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -6 8 5"
+    role="img"
+    aria-label="Five jagged lines that begin far apart and come together at 3.5, between two curves that close in on each other"
+  >
+    <path class="grid" [d]="grid(0, -6, 8, 5)" />
+    <path class="ring" d="M0 -3.5H8" />
+    <polyline class="goal" [points]="above" />
+    <polyline class="goal" [points]="below" />
+    @for (row of rows(); track $index) {
+      <polyline class="path" [points]="trace(row)" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Throws
+      <input type="range" min="1" max="400" step="1" [value]="throws" (input)="throws = Number($event.target.value)" />
+      <output>{{ throws }}</output></label
+    >
+    <label
+      >Luck
+      <input type="range" min="1" max="20" step="1" [value]="luck" (input)="luck = Number($event.target.value)" />
+      <output>{{ luck }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    after {{ throws }} throws:
+    {{
+      rows()
+        .map((row) => row.at(-1)!.toFixed(2))
+        .join(', ')
+    }}
+  </p>
+  <figcaption>
+    A square is 50 throws wide and 1 high. Each orange line is the average of one row of throws. The blue ones are 2
+    standard deviations away from 3.5. Do the lines always stay between them?
+  </figcaption>
+</figure>

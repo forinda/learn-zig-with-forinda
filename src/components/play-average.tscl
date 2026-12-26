@@ -1,0 +1,103 @@
+{{-- The chance of each average of several dice, and the bell curve (the Random samples page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let dice = state(1)
+  let fair = state(true)
+  // The chance of each sum, one die after another: no throws are needed for that.
+  const sums = () => {
+    const die = fair ? [1, 1, 1, 1, 1, 1] : [5, 0, 0, 0, 0, 1]
+    const all = die.reduce((a, b) => a + b, 0)
+    let out = [1]
+    for (let k = 0; k < dice; k++) {
+      const next = Array.from({ length: out.length + 5 }, () => 0)
+      for (const [i, p] of out.entries()) for (const [face, n] of die.entries()) next[i + face]! += (p * n) / all
+      out = next
+    }
+    return out
+  }
+  const mean = () => (fair ? 3.5 : 11 / 6)
+  const wide = () => (fair ? 1.708 : 1.863) / Math.sqrt(dice)
+  // As a density: together the bars have the area 1. With only 1 and 6, the sums are 5 apart, and so the bars 5 times as wide.
+  const step = () => (fair ? 1 : 5) / dice
+  const bars = () =>
+    sums()
+      .map((p, i) =>
+        p === 0
+          ? ''
+          : 'M' +
+            (1 + i / dice - step() / 2).toFixed(3) +
+            ' 0v' +
+            ((-4 * p) / step()).toFixed(3) +
+            'h' +
+            step().toFixed(4) +
+            'V0Z',
+      )
+      .join('')
+  const bell = () =>
+    Array.from({ length: 141 }, (_, i) => {
+      const x = i / 20
+      const away = (x - mean()) / wide()
+      return x.toFixed(2) + ',' + ((-4 * Math.exp((-away * away) / 2)) / (wide() * Math.sqrt(2 * Math.PI))).toFixed(3)
+    }).join(' ')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    dice = dice >= 24 ? 1 : dice + 1
+    timer = setTimeout(tick, dice >= 24 ? 1500 : 400)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      dice = 24
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -5 7 6"
+    role="img"
+    aria-label="Bars for the chance of each average, and a bell curve they fit better and better"
+  >
+    <path class="grid" [d]="grid(0, -5, 7, 6)" />
+    <path class="ring" d="M0 0H7" />
+    <path class="fill" [d]="bars()" />
+    <polyline class="path" [points]="bell()" />
+    @for (face of [1, 2, 3, 4, 5, 6]; track face) {
+      <text y="0.65" font-size="0.5" text-anchor="middle" fill="currentColor" [x]="face">{{ face }}</text>
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="fair" (click)="fair = true">Fair die</button>
+    <button type="button" [aria-pressed]="!fair" (click)="fair = false">Only 1 and 6</button>
+    <label
+      >Dice
+      <input type="range" min="1" max="24" step="1" [value]="dice" (input)="dice = Number($event.target.value)" />
+      <output>{{ dice }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    averages of {{ dice }}: around {{ mean().toFixed(2) }}, standard deviation {{ wide().toFixed(2) }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 0.25 high, so its area is 0.25. The second die shows 1 five times out of six, and otherwise
+    6. How many of those do you need until the bell fits?
+  </figcaption>
+</figure>

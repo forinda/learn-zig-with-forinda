@@ -380,6 +380,14 @@ export const ai: Project[] = [
       'I can add up an area from strips, and say what a density has to do with chance',
     ],
   },
+  {
+    slug: 'statistics',
+    code: 'ai',
+    title: 'Statistics',
+    summary: 'Numbers by chance, and what you can learn from them: why averages settle down, and how fast.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can draw numbers by chance, and say how far their average is from the truth'],
+  },
 ]
 
 /** The sections whose units have steps in code/projects. */

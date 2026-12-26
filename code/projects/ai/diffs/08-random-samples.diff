@@ -1,0 +1,336 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,8 +1,9 @@
+-//! ai: artificial intelligence from the ground up. Step 7: areas from thin strips, and chance.
+-//! `zig build run` prints numbers. `zig build run -- strips`, `area` and `bell` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 8: numbers by chance, and why averages settle down.
++//! `zig build run` prints numbers. `zig build run -- dice`, `settle` and `bells` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const integral = @import("integral.zig");
++const sample = @import("sample.zig");
+ const Plot = @import("plot.zig").Plot;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -12,126 +13,140 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, strips, area, bell };
++    const Mode = enum { all, dice, settle, bells };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("strips, area or bell\n");
+-    if (mode != .all) try out.writeAll("\x1b[2J");
++        return out.writeAll("dice, settle or bells\n");
++
++    // The numbers in the page come from a fixed seed. The animations get a new one each time.
++    var seed: u64 = 8;
++    if (mode != .all) {
++        init.io.random(std.mem.asBytes(&seed));
++        try out.writeAll("\x1b[2J");
++    }
++    var prng: std.Random.DefaultPrng = .init(seed);
++    const random = prng.random();
+     switch (mode) {
+-        .all => try all(out),
+-        .strips => try strips(init.io, out),
+-        .area => try area(init.io, out),
+-        .bell => try bell(init.io, out),
++        .all => try all(random, out),
++        .dice => try dice(init.io, random, out),
++        .settle => try settle(init.io, random, out),
++        .bells => try bells(init.io, random, out),
+     }
+ }
+ 
+-fn all(out: *std.Io.Writer) !void {
+-    try out.writeAll("x^2 from 0 to 3   left edge     middle\n");
+-    for ([_]usize{ 3, 6, 12, 24, 1000 }) |count| {
+-        try out.print("{d:>4} strips      {d:>9.5}  {d:>9.5}\n", .{
+-            count, integral.byLeftEdge(integral.square, 0, 3, count), integral.area(integral.square, 0, 3, count),
+-        });
+-    }
+-
+-    try out.writeAll("\n   x   area under cos so far     sin x\n");
+-    for ([_]f64{ 0.5, 1, std.math.pi / 2.0, 2, 3 }) |x| {
+-        const sum = integral.area(integral.cosine, 0, x, 1000);
+-        try out.print("{d:>4.2}   {d:>22.5}   {d:>7.5}\n", .{ x, sum, @sin(x) });
++fn all(random: std.Random, out: *std.Io.Writer) !void {
++    try out.writeAll("throws       1      2      3      4      5      6\n");
++    for ([_]usize{ 10, 100, 1000, 1_000_000 }) |throws| {
++        var faces: [6]f64 = @splat(0);
++        for (0..throws) |_| faces[@as(usize, @intFromFloat(sample.die(random))) - 1] += 1;
++        try out.print("{d:>7}", .{throws});
++        for (faces) |count| try out.print("{d:>6.1}%", .{100 * count / @as(f64, @floatFromInt(throws))});
++        try out.writeAll("\n");
+     }
+ 
+-    // The same numbers from chance itself: how many of a million fall in there?
+-    var prng: std.Random.DefaultPrng = .init(7);
+-    const random = prng.random();
+-    var inside: [3]u32 = @splat(0);
+-    for (0..1_000_000) |_| {
+-        const x = @abs(random.floatNorm(f64));
+-        for (&inside, 1..) |*count, width| {
+-            if (x < @as(f64, @floatFromInt(width))) count.* += 1;
+-        }
+-    }
+-    try out.writeAll("\nbetween         area    of a million\n");
+-    for (inside, 1..) |count, width| {
+-        const w: f64 = @floatFromInt(width);
+-        try out.print("-{d} and {d}   {d:>7.3}%   {d:>13}\n", .{ width, width, 100 * integral.chance(-w, w), count });
++    var list: [20_000]f64 = undefined;
++    sample.averages(&list, random, sample.die, 1);
++    const one = sample.describe(&list).deviation;
++    try out.print("\n20,000 averages,       standard    {d:.3} /\ndice in each one      deviation    sqrt(dice)\n", .{one});
++    for ([_]usize{ 1, 4, 16, 64, 256 }) |count| {
++        sample.averages(&list, random, sample.die, count);
++        try out.print("{d:>16} {d:>14.3} {d:>13.3}\n", .{
++            count, sample.describe(&list).deviation, one / @sqrt(@as(f64, @floatFromInt(count))),
++        });
+     }
+ }
+ 
+-/// The same area from 1, 2, 4, 8 and 16 strips, and then 48.
+-fn strips(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for ([_]usize{ 1, 2, 4, 8, 16, 48 }) |count| {
+-        var plot: Plot = .init(.{ .left = 0, .right = 3, .low = 0, .high = 9.6 });
+-        const wide = 3 / @as(f64, @floatFromInt(count));
+-        for (0..count) |i| {
+-            const left = @as(f64, @floatFromInt(i)) * wide;
+-            const height = integral.square(left + wide / 2);
+-            for (0..49) |column| {
+-                const x = @as(f64, @floatFromInt(column)) / 16;
+-                if (x >= left and x < left + wide) fill(&plot, x, height, if (i % 2 == 0) '#' else '=');
+-            }
++/// One throw after another, faster and faster: how large is each face's share?
++fn dice(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) {
++        var faces: [6]f64 = @splat(0);
++        var throws: f64 = 0;
++        while (throws < 20_000) {
++            const more = @max(1, @floor(throws / 15));
++            for (0..@intFromFloat(more)) |_| faces[@as(usize, @intFromFloat(sample.die(random))) - 1] += 1;
++            throws += more;
++            var plot: Plot = .init(.{ .left = 0.4, .right = 6.6, .low = 0, .high = 0.5 });
++            for (faces, 1..) |count, face| bar(&plot, @as(f64, @floatFromInt(face)) - 0.35, @as(f64, @floatFromInt(face)) + 0.35, count / throws);
++            plot.straight(0, 1.0 / 6.0, 0, '-');
++            var name: [64]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "{d} throws, and the line at a sixth", .{throws}) catch unreachable);
++            try pause(io, out, 70);
+         }
+-        for (0..385) |i| {
+-            const x = @as(f64, @floatFromInt(i)) / 128;
+-            plot.dot(x, integral.square(x), '*');
+-        }
+-        var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "{d} strips: {d:.4} (it's 9)", .{ count, integral.area(integral.square, 0, 3, count) }) catch unreachable);
+-        try pause(io, out, 1200);
+-    };
++        try pause(io, out, 1500);
++    }
+ }
+ 
+-/// The area under the cosine grows as you go to the right, and draws a sine.
+-fn area(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (0..97) |now| {
+-        var plot: Plot = .init(.{ .left = 0, .right = 6.4, .low = -1.2, .high = 1.2 });
+-        const end = @as(f64, @floatFromInt(now)) / 15;
+-        for (0..385) |i| {
+-            const x = @as(f64, @floatFromInt(i)) / 60;
+-            plot.dot(x, @cos(x), '.');
+-            if (x > end) continue;
+-            fill(&plot, x, @cos(x), '#');
++/// The average of all throws so far, for three rows of throws, and two dotted lines that 95% of such rows stay between.
++fn settle(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) {
++        var plot: Plot = .init(.{ .left = 0, .right = 480, .low = 2, .high = 5 });
++        for (1..481) |throws| {
++            const x: f64 = @floatFromInt(throws);
++            const away = 2 * 1.708 / @sqrt(x);
++            plot.dot(x, 3.5 + away, '.');
++            plot.dot(x, 3.5 - away, '.');
+         }
+-        for (0..now + 1) |i| {
+-            const x = @as(f64, @floatFromInt(i)) / 15;
+-            plot.dot(x, integral.area(integral.cosine, 0, x, 200), 'o');
++        var sums: [3]f64 = @splat(0);
++        for (1..481) |throws| {
++            const x: f64 = @floatFromInt(throws);
++            for (&sums, "abc") |*sum, mark| {
++                sum.* += sample.die(random);
++                plot.dot(x, sum.* / x, mark);
++            }
++            if (throws % 5 != 0) continue;
++            var name: [80]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "after {d} throws: {d:.3}, {d:.3} and {d:.3}", .{ throws, sums[0] / x, sums[1] / x, sums[2] / x }) catch unreachable);
++            try pause(io, out, 50);
+         }
+-        var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "to {d:.2}: height {d:>5.2}, area so far {d:>5.2}", .{
+-            end, @cos(end), integral.area(integral.cosine, 0, end, 200),
+-        }) catch unreachable);
+-        try pause(io, out, if (now == 96) 1500 else 60);
+-    };
++        try pause(io, out, 1500);
++    }
+ }
+ 
+-/// From the middle outwards: how much of all chance is in there?
+-fn bell(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (0..73) |now| {
+-        const end = @as(f64, @floatFromInt(now)) / 20;
+-        var plot: Plot = .init(.{ .left = -4, .right = 4, .low = 0, .high = 0.42 });
+-        for (0..513) |i| {
+-            const x = -4 + @as(f64, @floatFromInt(i)) / 64;
+-            if (@abs(x) <= end) fill(&plot, x, integral.bell(x), '#');
+-            plot.dot(x, integral.bell(x), '*');
++/// Averages of 1, 2, 4 and 8 dice, and the bell curve they come closer and closer to.
++fn bells(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++    while (true) for ([_]usize{ 1, 2, 4, 8 }) |count| {
++        const n: f64 = @floatFromInt(count);
++        const width = 1.708 / @sqrt(n);
++        var sums: [49]f64 = @splat(0); // 8 dice show 8 to 48
++        var made: f64 = 0;
++        while (made < 30_000) {
++            const more = @max(1, @floor(made / 8));
++            for (0..@intFromFloat(more)) |_| sums[@intFromFloat(@round(n * sample.average(random, sample.die, count)))] += 1;
++            made += more;
++            // As a density: a bar's share, divided by its width, so that all the bars together have the area 1.
++            var plot: Plot = .init(.{ .left = 0.5, .right = 6.5, .low = 0, .high = 0.8 });
++            for (sums, 0..) |times, sum| {
++                const x = @as(f64, @floatFromInt(sum)) / n;
++                bar(&plot, x - 0.4 / n, x + 0.4 / n, times / made * n);
++            }
++            for (0..385) |i| {
++                const x = 0.5 + @as(f64, @floatFromInt(i)) / 64;
++                plot.dot(x, integral.bell((x - 3.5) / width) / width, '*');
++            }
++            var name: [64]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "{d} averages, dice in each: {d}", .{ made, count }) catch unreachable);
++            try pause(io, out, 60);
+         }
+-        var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "between -{d:.2} and {d:.2}: {d:.2}%", .{ end, end, 100 * integral.chance(-end, end) }) catch unreachable);
+-        try pause(io, out, if (now % 20 == 0 and now > 0) 1200 else 70);
++        try pause(io, out, 1200);
+     };
+ }
+ 
+-/// A column from 0 up, or down, to a height.
+-fn fill(plot: *Plot, x: f64, height: f64, mark: u8) void {
+-    for (0..41) |i| plot.dot(x, height * @as(f64, @floatFromInt(i)) / 40, mark);
++/// A bar from 0 up to a height.
++fn bar(plot: *Plot, left: f64, right: f64, height: f64) void {
++    if (height == 0) return;
++    for (0..33) |i| {
++        const x = left + (right - left) * @as(f64, @floatFromInt(i)) / 32;
++        plot.between(.{ x, 0 }, .{ x, @min(height, plot.window.high) }, '#');
++    }
+ }
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+@@ -147,6 +162,7 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ 
+ test {
+     _ = integral;
++    _ = sample;
+     _ = @import("agama.zig");
+     _ = @import("derivative.zig");
+     _ = @import("eigen.zig");
+diff --git src/sample.zig src/sample.zig
+new file mode 100644
+--- /dev/null
++++ src/sample.zig
+@@ -0,0 +1,96 @@
++//! Numbers by chance, and what becomes of them when you take averages.
++
++const std = @import("std");
++
++/// Something that gives a number by chance.
++pub const Draw = *const fn (std.Random) f64;
++
++/// Any number from 0 up to 1, all equally likely.
++pub fn uniform(random: std.Random) f64 {
++    return random.float(f64);
++}
++
++/// 1 to 6: cut the way from 0 to 1 into six equal pieces.
++pub fn die(random: std.Random) f64 {
++    return @floor(6 * uniform(random)) + 1;
++}
++
++/// 1 for yes and 0 for no. A number from 0 to 1 is below 0.3 in 30% of all cases.
++pub fn yes(random: std.Random, chance: f64) f64 {
++    return if (uniform(random) < chance) 1 else 0;
++}
++
++/// A number from the bell curve. Two even ones become a direction all round and a distance: that's a place in a round cloud,
++/// and x is how far to the right it lies (Box and Muller, 1958).
++pub fn normal(random: std.Random) f64 {
++    const distance = @sqrt(-2 * @log(1 - uniform(random))); // 1 - u is never 0, and there's no ln of 0
++    return distance * @cos(2 * std.math.pi * uniform(random));
++}
++
++pub fn average(random: std.Random, draw: Draw, count: usize) f64 {
++    var sum: f64 = 0;
++    for (0..count) |_| sum += draw(random);
++    return sum / @as(f64, @floatFromInt(count));
++}
++
++/// Fills the list with averages, each of `count` new numbers.
++pub fn averages(out: []f64, random: std.Random, draw: Draw, count: usize) void {
++    for (out) |*one| one.* = average(random, draw, count);
++}
++
++pub const Summary = struct { mean: f64, deviation: f64 };
++
++/// The mean, and how far the numbers lie from it: the standard deviation, as in the neural network's Tables.
++pub fn describe(numbers: []const f64) Summary {
++    const count: f64 = @floatFromInt(numbers.len);
++    var mean: f64 = 0;
++    for (numbers) |x| mean += x / count;
++    var variance: f64 = 0;
++    for (numbers) |x| variance += (x - mean) * (x - mean) / (count - 1);
++    return .{ .mean = mean, .deviation = @sqrt(variance) };
++}
++
++test "the same seed gives the same numbers" {
++    var a: std.Random.DefaultPrng = .init(5);
++    var b: std.Random.DefaultPrng = .init(5);
++    for (0..100) |_| try std.testing.expectEqual(die(a.random()), die(b.random()));
++}
++
++test "a die shows each face equally often" {
++    var prng: std.Random.DefaultPrng = .init(1);
++    var faces: [6]u32 = @splat(0);
++    for (0..60_000) |_| faces[@as(usize, @intFromFloat(die(prng.random()))) - 1] += 1;
++    for (faces) |count| try std.testing.expectApproxEqAbs(@as(f64, 10_000), @as(f64, @floatFromInt(count)), 400);
++}
++
++test "the bell curve's numbers: 68% within 1 of the middle" {
++    var prng: std.Random.DefaultPrng = .init(2);
++    var numbers: [50_000]f64 = undefined;
++    var near: f64 = 0;
++    for (&numbers) |*x| {
++        x.* = normal(prng.random());
++        if (@abs(x.*) < 1) near += 1;
++    }
++    const all = describe(&numbers);
++    try std.testing.expectApproxEqAbs(0, all.mean, 0.02);
++    try std.testing.expectApproxEqAbs(1, all.deviation, 0.02);
++    try std.testing.expectApproxEqAbs(0.6827, near / numbers.len, 0.01);
++}
++
++test "four times as many numbers: the averages lie half as far apart" {
++    var prng: std.Random.DefaultPrng = .init(3);
++    var list: [20_000]f64 = undefined;
++    for ([_]Draw{ die, uniform, normal }) |draw| {
++        averages(&list, prng.random(), draw, 10);
++        const few = describe(&list);
++        averages(&list, prng.random(), draw, 40);
++        const many = describe(&list);
++        try std.testing.expectApproxEqAbs(@as(f64, 2), few.deviation / many.deviation, 0.05);
++    }
++}
