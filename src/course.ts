@@ -338,6 +338,7 @@ export const maths: Project[] = [
       'I can read a photo from its histogram, give it more contrast, and find the best cut between dark and bright',
       "I can make a photo larger without squares, and smaller without patterns that aren't in it",
       'I can blur and sharpen a photo with a small table of weights, and do a wide blur in two quick passes',
+      'I can find the outlines in a photo, one pixel wide, without noise and without gaps',
     ],
   },
 ]
