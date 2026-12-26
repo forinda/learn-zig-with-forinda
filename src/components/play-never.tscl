@@ -1,0 +1,83 @@
+{{-- Step 36: on a pair of kinds that never stood together, the network still knows the order and counting cannot. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { held, phrase, prefers, wordOf } from '~/order.ts'
+
+  let tries = state(0)
+  let net = state(0)
+  let table = state(0)
+  let seed = state(3)
+
+  function one() {
+    const pair = held[tries % held.length]!
+    const a = wordOf(pair[0], seed % 4)
+    const b = wordOf(pair[1], (seed >> 2) % 4)
+    const right = phrase([a, b], seed % 8)
+    const wrong = phrase([b, a], seed % 8)
+    if (prefers(right, wrong)) net = net + 1
+    // Counting has no record of this pair in either order, so all it can do is toss a coin.
+    if ((seed * 2654435761) % 2 === 0) table = table + 1
+    tries = tries + 1
+    seed = seed + 7
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    one()
+    if (tries >= 40) {
+      stop()
+      return
+    }
+    timer = setTimeout(tick, 120)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      while (tries < 40) one()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 375 152"
+    role="img"
+    aria-label="How often each judge picks the right order for kinds it never saw together"
+  >
+    <g class="grid">
+      {{ grid(0, 0, 375, 152, 25) }}
+    </g>
+    @for (who of ['the network', 'counting']; track who; let i = $index) {
+      <text class="label" x="12" [y]="34 + i * 62">{{ who }}</text>
+      <rect class="fill" x="12" [y]="42 + i * 62" [width]="(300 * (i === 0 ? net : table)) / 40" height="18" />
+      <rect class="ring" x="12" [y]="42 + i * 62" width="300" height="18" fill="none" />
+      <text class="label" x="320" [y]="56 + i * 62">{{ i === 0 ? net : table }}</text>
+    }
+    <line class="goal" x1="162" y1="30" x2="162" y2="140" />
+    <text class="label" x="150" y="148" opacity="0.6">half</text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ tries }} phrases: the network {{ net }} right, counting {{ table }}</p>
+  <figcaption>
+    Nothing the network read had a size and a colour adjective together, nor an age and a material one. Counting pairs
+    has no record of them and can only guess. The network is not guessing. Each square is 25 across.
+  </figcaption>
+</figure>
