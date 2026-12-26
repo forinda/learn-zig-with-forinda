@@ -109,13 +109,3 @@ a dog in the very same place as a sheep doesn't make `nan`. Which way should tha
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-A curve from arrows alone. Take three points: a start, an end, and one in between that pulls. For a part `t` from 0 to 1, find the place
-that's `t` of the way from the start to the middle one, and the place that's `t` of the way from the middle one to the end. Then go `t` of the way
-from the first of these to the second. Draw it for 40 values of `t`. That's a **Bézier curve**, the kind that fonts and drawing programs
-use. Which of the three points does it go through?
-
-Now send the guard along it. With even steps of `t` it's faster in some places than in others: print the length of each step to see it. Can you
-make it equally fast all the way, using the lengths you printed?
