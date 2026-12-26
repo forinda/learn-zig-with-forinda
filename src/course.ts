@@ -312,6 +312,16 @@ export const maths: Project[] = [
       'I can light a scene: how bright each surface is, from the way it faces, and flat triangles that look round',
     ],
   },
+  {
+    slug: 'pixel-art',
+    code: 'gfx',
+    title: 'Pixel art',
+    summary: 'A small editor for pixel art in your terminal, built step by step: sprites written as text, small square pixels, and a rider to start with.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can write small pictures as text, stamp them over a background, and show two pixels in each character of a terminal',
+    ],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */

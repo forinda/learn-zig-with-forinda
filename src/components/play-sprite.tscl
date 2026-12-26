@@ -1,0 +1,51 @@
+{{-- Paint small pixels, and see them as text (the Small pixels page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { colors, paths } from '~/sprite.ts'
+  const SIZE = 8
+  const marks = ['.', 'r', 'o', 'b', 'k']
+  const names: Record<string, string> = { '.': 'Clear', r: 'Red', o: 'Orange', b: 'Blue', k: 'Black' }
+  let rows = state(['..k.....', '..kk....', '..k.....', '.rrrrr..', 'rrrrrrr.', 'rrrrrrr.', '.rrrrr..', '..rrr...'])
+  let mark = state('b')
+
+  function paint(event: PointerEvent, starts: boolean) {
+    if (!starts && event.buttons === 0) return
+    const box = (event.currentTarget as SVGSVGElement).getBoundingClientRect()
+    const column = Math.floor(((event.clientX - box.left) / box.width) * SIZE)
+    const row = Math.floor(((event.clientY - box.top) / box.height) * SIZE)
+    if (column < 0 || row < 0 || column >= SIZE || row >= SIZE) return
+    rows = rows.map((line, y) => (y === row ? line.slice(0, column) + mark + line.slice(column + 1) : line))
+  }
+</script>
+
+<figure class="play">
+  <div class="play-sprite">
+    <svg
+      viewBox="0 0 8 8"
+      role="img"
+      aria-label="A picture of 8 by 8 pixels, that you can paint on"
+      (pointerdown)="paint($event, true)"
+      (pointermove)="paint($event, false)"
+    >
+      <g shape-rendering="crispEdges">
+        @for (path of paths(rows); track path.mark) {
+          <path [fill]="path.color" [d]="path.d" />
+        }
+      </g>
+      <path class="grid" [d]="grid(0, 0, 8, 8)" />
+    </svg>
+    <pre>{{ rows.join('\n') }}</pre>
+  </div>
+  <div class="play-controls">
+    @for (one of marks; track one) {
+      <button type="button" [aria-pressed]="one === mark ? 'true' : 'false'" (click)="mark = one">
+        {{ names[one] }}
+      </button>
+    }
+  </div>
+  <figcaption>
+    A square is a pixel. Pick a colour, and paint on the left. The text on the right is the same picture: one line for
+    each row, and one character for each pixel.
+  </figcaption>
+</figure>
