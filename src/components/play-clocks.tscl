@@ -1,0 +1,88 @@
+{{-- A question and a label as arrows that turn with their places (the Word order page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let place = state(7)
+  let distance = state(3)
+  const speeds = [1, 0.32, 0.1]
+  const centres = [11, 32, 53]
+  const degrees = (angle: number) => Math.round((angle * 180) / Math.PI)
+  const tip = (centre: number, angle: number, long: number) =>
+    `M${centre} 13L${centre + long * Math.cos(angle)} ${13 - long * Math.sin(angle)}`
+  const wedge = (centre: number, from: number, to: number) => {
+    const steps = Array.from({ length: 21 }, (_, i) => from + ((to - from) * i) / 20)
+    return `M${centre} 13` + steps.map((a) => `L${centre + 5 * Math.cos(a)} ${13 - 5 * Math.sin(a)}`).join('') + 'Z'
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    place = place >= 60 ? distance : place + 0.25
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      place = 40
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 64 32" role="img" aria-label="Three circles, each with two arrows and the angle between them">
+    <path class="grid" [d]="grid(0, 1, 64, 30, 4)" />
+    @for (speed of speeds; track speed; let i = $index) {
+      <circle class="ring" [cx]="centres[i]" cy="13" r="9.5" />
+      <path class="fill" [d]="wedge(centres[i]!, speed * (place - distance), speed * place)" />
+      <path class="goal" [d]="tip(centres[i]!, speed * place, 9.5)" />
+      <path class="path" [d]="tip(centres[i]!, speed * (place - distance), 9.5)" />
+      <text font-size="2.6" text-anchor="middle" [x]="centres[i]" y="29">{{ degrees(speed * distance) }}° apart</text>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Place
+      <input
+        type="range"
+        [min]="distance"
+        max="60"
+        step="0.25"
+        [value]="place"
+        (input)="place = Number($event.target.value)"
+      />
+      <output>{{ Math.floor(place) }}</output></label
+    >
+    <label
+      >Distance
+      <input
+        type="range"
+        min="0"
+        max="6"
+        step="1"
+        [value]="distance"
+        (input)="((distance = Number($event.target.value)), (place = Math.max(place, distance)))"
+      />
+      <output>{{ distance }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">question at place {{ Math.floor(place) }}, label at {{ Math.floor(place - distance) }}</p>
+  <figcaption>
+    Three pairs of numbers, each as an arrow: blue for the question, orange for the label. The left pair turns fast, the
+    right one slowly. Which slider changes the blue area between them, and which one only moves it around?
+  </figcaption>
+</figure>

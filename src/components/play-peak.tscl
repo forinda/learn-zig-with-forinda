@@ -1,0 +1,88 @@
+{{-- How well a question for one distance fits all others, with more and more pairs (the Word order page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let pairs = state(8)
+  let looks = state(3)
+  const speed = (pair: number) => 100 ** (-pair / 8)
+  const fits = derived(() =>
+    Array.from(
+      { length: 41 },
+      (_, d) =>
+        Array.from({ length: pairs }, (_, i) => Math.cos(speed(i) * (d - looks))).reduce((a, b) => a + b) / pairs,
+    ),
+  )
+  const rival = () => Math.max(...fits.filter((_, d) => Math.abs(d - looks) > 8))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (pairs < 8) pairs++
+    else {
+      pairs = 1
+      looks = (looks + 5) % 25
+    }
+    timer = setTimeout(tick, pairs === 8 ? 1600 : 600)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      pairs = 8
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 30"
+    role="img"
+    aria-label="A bar for each distance, the highest one at the distance that is looked for"
+  >
+    <path class="grid" [d]="grid(1, 1, 62, 24, 4)" />
+    @for (value of fits; track $index; let d = $index) {
+      <rect
+        [class]="d === looks ? 'rider' : 'dot'"
+        [x]="61.5 - 1.5 * d"
+        [y]="13 - Math.max(0, 11 * value)"
+        width="1.1"
+        [height]="0.1 + Math.abs(11 * value)"
+      />
+    }
+    <text font-size="2.4" x="1" y="28.6">40 places back</text>
+    <text font-size="2.4" text-anchor="end" x="63" y="28.6">here</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Looks for
+      <input type="range" min="0" max="24" step="1" [value]="looks" (input)="looks = Number($event.target.value)" />
+      <output>{{ looks }}</output></label
+    >
+    <label
+      >Pairs
+      <input type="range" min="1" max="8" step="1" [value]="pairs" (input)="pairs = Number($event.target.value)" />
+      <output>{{ pairs }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ looks }} back fits 100%, the best one more than 8 away {{ (100 * rival()).toFixed(0) }}%
+  </p>
+  <figcaption>
+    Each thin bar is a distance. Up is a good fit, down a bad one, and the squares help to compare. With a single pair,
+    several distances fit equally well. How many pairs does it take until none far away comes close?
+  </figcaption>
+</figure>
