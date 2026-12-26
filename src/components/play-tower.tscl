@@ -1,0 +1,99 @@
+{{-- How large the numbers get in a tower of new blocks, with and without levelling (the A transformer block page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { pass, sizes } from '~/blocks.ts'
+  import { chance } from '~/chance.ts'
+  import { make } from '~/graph.ts'
+  let seed = state(1)
+  let depth = state(24)
+  // Six random words go through 24 blocks with random weights, once levelled and once not.
+  const lengths = derived(() =>
+    [true, false].map((levelled) => {
+      const draw = chance(seed)
+      const normal = () => Math.sqrt(-2 * Math.log(1 - draw())) * Math.cos(2 * Math.PI * draw())
+      let rows = Array.from({ length: 6 }, () => Array.from({ length: 16 }, () => normal() / Math.sqrt(8)))
+      return Array.from({ length: 24 }, () => {
+        const grids = sizes(16, 2).map(([r, c], i) =>
+          make(r, c, () => (r > 1 ? normal() / Math.sqrt(r) : i === 10 ? 0 : 1)),
+        )
+        rows = pass(grids, 2, rows, levelled).rows
+        return Math.hypot(...rows.at(-1)!)
+      })
+    }),
+  )
+  const y = (value: number) => 29 - 4 * Math.max(-0.4, Math.min(6.9, Math.log10(value)))
+  const show = (value: number) => (value < 1000 ? value.toFixed(1) : Math.round(value).toLocaleString('en'))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (depth < 24) depth++
+    else {
+      depth = 1
+      seed = (seed % 12) + 1
+    }
+    timer = setTimeout(tick, depth === 24 ? 1800 : 130)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      depth = 24
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 34"
+    role="img"
+    aria-label="Two rows of dots from left to right. One stays low, the other rises steadily"
+  >
+    <path class="grid" [d]="grid(12, 1, 51, 30, 4)" />
+    @for (value of [1, 100, 10000, 1000000]; track value) {
+      <text font-size="2.2" text-anchor="end" x="11" [y]="y(value) + 0.8">{{ value.toLocaleString('en') }}</text>
+    }
+    @for (row of lengths; track $index; let side = $index) {
+      @for (value of row; track $index; let i = $index) {
+        @if (i < depth) {
+          <circle [class]="side ? 'rider' : 'dot'" [cx]="13.5 + 2.1 * i" [cy]="y(value)" r="0.8" />
+        }
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Blocks
+      <input type="range" min="1" max="24" step="1" [value]="depth" (input)="depth = Number($event.target.value)" />
+      <output>{{ depth }}</output></label
+    >
+    <label
+      >Network
+      <input type="range" min="1" max="12" step="1" [value]="seed" (input)="seed = Number($event.target.value)" />
+      <output>{{ seed }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    after {{ depth }} blocks: {{ show(lengths[0]![depth - 1]!) }} levelled, {{ show(lengths[1]![depth - 1]!) }} not
+    levelled
+  </p>
+  <figcaption>
+    The length of a word's vector after each block, before anything is learned: blue with levelling, orange without.
+    Each square up is ten times as much. From how many blocks on does levelling make a difference?
+  </figcaption>
+</figure>

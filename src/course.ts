@@ -463,12 +463,13 @@ export const ai: Project[] = [
     slug: 'attention',
     code: 'ai',
     title: 'Attention',
-    summary: 'How every word looks back at the words that matter to it, with several heads at once, and how it knows where each word stands.',
+    summary: 'How every word looks back at the words that matter to it, with several heads at once, how it knows where each word stands, and blocks that build on each other.',
     buildsOn: ['basics', 'structure', 'memory'],
     competencies: [
       'I can build an attention head, explain its questions, labels and values, and keep every word from looking ahead',
       'I can split attention into several heads without more weights, and find out what each one looks for by switching it off',
       'I can tell a network where each word stands, with learned vectors or by turning, and say which of them works in longer texts',
+      'I can build a transformer block, stack it, and show by measuring what each of its parts is good for',
     ],
   },
 ]

@@ -106,10 +106,8 @@ Then ask for something harder: the network should say which word stood **ten** p
 
 Tests first: turning by 0 places changes nothing. Turning never makes an arrow longer or shorter. And turning forward and back gives the same numbers again.
 
+If you'd like more: there's a third way, without any vectors or turning: ALiBi. Each head takes something away from its scores, and more for words that are further back. With $s$ as the strength of the head, a word that's $n$ places back loses $s \cdot n$. Build it, with four heads of different strengths, and let it take the same test. Then think of a task where this way must fail, and one where it beats turning.
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-There's a third way, without any vectors or turning: ALiBi. Each head takes something away from its scores, and more for words that are further back. With $s$ as the strength of the head, a word that's $n$ places back loses $s \cdot n$. Build it, with four heads of different strengths, and let it take the same test. Then think of a task where this way must fail, and one where it beats turning.
