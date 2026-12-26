@@ -1,0 +1,110 @@
+{{-- A sentence read word by word: the memory, and what it expects next (the Memory page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { empty, next, step, words } from '~/memory.ts'
+  // Four sentences that the network has never learned from.
+  const sentences = [
+    [2, 11, 16, 1, 8],
+    [3, 5, 8, 20, 15, 22, 1, 10],
+    [2, 9, 21, 19],
+    [1, 9, 16, 3, 5, 12],
+  ]
+  let which = state(0)
+  let count = state(2)
+  const sentence = () => sentences[which]!
+  const memory = derived(() =>
+    [0, ...sentence()].slice(0, count + 1).reduce((old, word) => step(old, word), [...empty]),
+  )
+  const guesses = derived(() =>
+    next(memory)
+      .map((chance, word) => ({ chance, word }))
+      .sort((a, b) => b.chance - a.chance)
+      .slice(0, 8),
+  )
+  const name = (word: number) => (word === 0 ? '(end)' : words[word]!)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (count < sentence().length) count++
+    else {
+      count = 0
+      which = (which + 1) % sentences.length
+    }
+    timer = setTimeout(tick, count === sentence().length ? 2200 : 1200)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      count = sentence().length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 64 40" role="img" aria-label="Words, eight bars for the memory, and bars for the next words">
+    @for (word of sentence(); track $index; let i = $index) {
+      <text font-size="2.6" [x]="2 + (i % 4) * 15.5" [y]="4 + 4 * Math.floor(i / 4)" [opacity]="i < count ? 1 : 0.25">
+        {{ words[word] }}
+      </text>
+    }
+    <path class="grid" [d]="grid(2, 12, 24, 24, 3)" />
+    <path class="path" d="M14 12v24" opacity="0.4" />
+    @for (value of memory; track $index; let k = $index) {
+      <rect
+        class="dot"
+        [x]="14 + Math.min(0, 12 * value)"
+        [y]="12.5 + 3 * k"
+        [width]="Math.abs(12 * value)"
+        height="2"
+      />
+    }
+    <path class="grid" [d]="grid(42, 12, 21, 24, 3)" />
+    @for (guess of guesses; track $index; let k = $index) {
+      <text font-size="2.4" x="30" [y]="14.4 + 3 * k">{{ name(guess.word) }}</text>
+      <rect class="rider" x="42" [y]="12.5 + 3 * k" [width]="0.1 + 20.9 * guess.chance" height="2" />
+    }
+    <text font-size="2" x="2" y="39">memory</text>
+    <text font-size="2" x="30" y="39">what could come next</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Sentence
+      <input type="range" min="0" max="3" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which + 1 }}</output></label
+    >
+    <label
+      >Words read
+      <input
+        type="range"
+        min="0"
+        [max]="sentence().length"
+        step="1"
+        [value]="count"
+        (input)="count = Number($event.target.value)"
+      />
+      <output>{{ Math.min(count, sentence().length) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">most likely: {{ name(guesses[0]!.word) }}, {{ (100 * guesses[0]!.chance).toFixed(0) }}%</p>
+  <figcaption>
+    The eight blue bars are all the network keeps: numbers from -1 on the left to 1 on the right, so a square is a
+    quarter. For the orange ones, a square is 14%. After which words does it know best what kind of word comes next?
+  </figcaption>
+</figure>

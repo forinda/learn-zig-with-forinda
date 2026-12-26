@@ -1,0 +1,116 @@
+{{-- The same step for every word, and the slope on its way back (the Memory page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { influence, words } from '~/memory.ts'
+  // Four sentences that the network has never learned from.
+  const sentences = [
+    [2, 11, 16, 1, 8],
+    [3, 5, 8, 20, 15, 22, 1, 10],
+    [2, 9, 21, 19],
+    [1, 9, 16, 3, 5, 12],
+  ]
+  let which = state(1)
+  let time = state(11)
+  const read = () => sentences[which]!.slice(0, -1)
+  const answer = () => sentences[which]!.at(-1)!
+  const sizes = derived(() => influence(read(), answer()))
+  const most = () => Math.max(...sizes)
+  // First it goes forwards, a word at a time. Then the slope goes back.
+  const reached = () => Math.min(time, read().length)
+  const back = () => Math.max(0, time - read().length)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (time < 2 * read().length) time++
+    else {
+      time = 0
+      which = (which + 1) % sentences.length
+    }
+    timer = setTimeout(tick, time === 2 * read().length ? 2000 : 420)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      time = 2 * read().length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 64 34" role="img" aria-label="A row of circles with arrows, a word below each, and bars above them">
+    <path class="grid" [d]="grid(2, 1, 60, 16, 4)" />
+    @for (word of read(); track $index; let i = $index) {
+      <g [opacity]="i < reached() ? 1 : 0.2">
+        <circle class="dot" [cx]="6 + 8.6 * i" cy="22" r="1.8" />
+        <text font-size="2.2" text-anchor="middle" [x]="6 + 8.6 * i" [y]="i % 2 ? 32.5 : 29.5">{{ words[word] }}</text>
+        <path class="grid" [d]="`M${6 + 8.6 * i} ${i % 2 ? 30.2 : 27.2}V24.2`" />
+        @if (i > 0) {
+          <path class="path" [d]="`M${0.2 + 8.6 * i} 22h3.4m-1 -0.8l1 0.8l-1 0.8`" />
+        }
+      </g>
+      @if (i >= read().length - back()) {
+        <rect
+          class="rider"
+          [x]="4.5 + 8.6 * i"
+          [y]="17 - (16 * sizes[i]!) / most()"
+          width="3"
+          [height]="(16 * sizes[i]!) / most()"
+        />
+      }
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Sentence
+      <input
+        type="range"
+        min="0"
+        max="3"
+        step="1"
+        [value]="which"
+        (input)="((which = Number($event.target.value)), (time = 2 * read().length))"
+      />
+      <output>{{ which + 1 }}</output></label
+    >
+    <label
+      >Time
+      <input
+        type="range"
+        min="0"
+        [max]="2 * read().length"
+        step="1"
+        [value]="time"
+        (input)="time = Number($event.target.value)"
+      />
+      <output>{{ time }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{
+      back()
+        ? `next came “${words[answer()]}”, slope at “${words[read()[read().length - back()]!]}”: ${sizes[read().length - back()]!.toFixed(3)}`
+        : `it has read ${reached()} of ${read().length} words`
+    }}
+  </p>
+  <figcaption>
+    Each circle is the memory after a word. They're all the same network, only later. A square is 4 units wide, and the
+    highest bar always has four of them. How much does the first word still count at the end?
+  </figcaption>
+</figure>

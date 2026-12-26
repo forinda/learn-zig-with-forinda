@@ -1,0 +1,81 @@
+{{-- Sentences that the network writes, earlier and later in its training (the Memory page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { allows, batches, words, write } from '~/memory.ts'
+  let level = state(5)
+  let count = state(4)
+  // 400 sentences are counted, seven are shown.
+  const all = derived(() => {
+    const draw = chance(29)
+    return Array.from({ length: 400 }, () => write(draw, level))
+  })
+  const right = derived(() => all.filter(allows).length)
+  const shown = () => all.slice(Math.max(0, count - 7), count)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    count++
+    if (count > 24) {
+      count = 1
+      level = (level + 1) % batches.length
+    }
+    timer = setTimeout(tick, 420)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      count = 24
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 30"
+    role="img"
+    aria-label="Seven lines of text, blue for a real sentence and orange for the others"
+  >
+    <path class="grid" [d]="grid(0, 1, 64, 28, 4)" />
+    @for (sentence of shown(); track $index; let i = $index) {
+      <circle [class]="allows(sentence) ? 'dot' : 'rider'" cx="2" [cy]="3 + 4 * i" r="0.8" />
+      <text font-size="2.1" x="4" [y]="3.8 + 4 * i">
+        {{ sentence.length ? sentence.map((word) => words[word]).join(' ') : '(nothing)' }}
+      </text>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Learned
+      <input type="range" min="0" max="5" step="1" [value]="level" (input)="level = Number($event.target.value)" />
+      <output>{{ batches[level] }}</output></label
+    >
+    <label
+      >Sentences
+      <input type="range" min="1" max="24" step="1" [value]="count" (input)="count = Number($event.target.value)" />
+      <output>{{ count }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">after {{ batches[level] }} batches: {{ right }} of 400 are sentences</p>
+  <figcaption>
+    Blue is a sentence that the grammar allows, orange isn't one. A line has the height of a square. What does the
+    network get right first: which words there are, how long a sentence is, or which word may follow which one?
+  </figcaption>
+</figure>
