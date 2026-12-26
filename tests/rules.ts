@@ -3,7 +3,7 @@
 // Build it, and Stretch at the end of a part).
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { maths, projects, sectionOf, units, type Part } from '../src/course.ts'
+import { beside, sectionOf, units, type Part } from '../src/course.ts'
 
 export const GAME = 'In the game'
 export const PROJECT = 'In the project'
@@ -41,9 +41,9 @@ const h2s = (text: string) => [...prose(text).matchAll(/^## (.+)$/gm)].map((m) =
 const section = (text: string, title: string) => text.split(new RegExp(`^## ${title}\\s*$`, 'm'))[1]?.split(/^## /m)[0] ?? ''
 
 /** Where a part's or a project's step folders are, relative to the repository: code/steps for the parts,
- * code/projects/<code>/steps for a project or a maths stage. */
+ * code/projects/<code>/steps for a project, or a stage of maths or AI. */
 export function stepsPath(unit: Part | undefined): string {
-  const project = [...projects, ...maths].find((p) => p.slug === unit?.slug)
+  const project = Object.values(beside).flat().find((p) => p.slug === unit?.slug)
   return project ? `code/projects/${project.code}/steps` : 'code/steps'
 }
 
@@ -124,11 +124,11 @@ export function lessonProblems(file: string, codeDir: string, pagesDir: string):
 /** Every guide (or project) page has a lesson at the same path under learn/, and every lesson a page. */
 export function pairProblems(pagesDir: string): string[] {
   const rel = (section: string) => mdUnder(join(pagesDir, section)).map((f) => f.slice(join(pagesDir, section).length))
-  const teaching = new Map((['guide', 'projects', 'maths'] as const).flatMap((s) => rel(s).map((f) => [f, s] as const)))
+  const teaching = new Map((['guide', 'projects', 'maths', 'ai'] as const).flatMap((s) => rel(s).map((f) => [f, s] as const)))
   const learn = new Set(rel('learn'))
   return [
     ...[...teaching].filter(([f]) => !learn.has(f)).map(([f, s]) => `pair: ${s}${f} has no lesson learn${f}`),
-    ...[...learn].filter((f) => !teaching.has(f)).map((f) => `pair: learn${f} has no guide, project or maths page`),
+    ...[...learn].filter((f) => !teaching.has(f)).map((f) => `pair: learn${f} has no guide, project, maths or AI page`),
   ]
 }
 

@@ -1,0 +1,83 @@
+{{-- Two rulers whose marks are at the logarithms of their numbers: sliding one along the other multiplies (the Functions and graphs
+     page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const SCALE = 3.5
+  const numbers = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30]
+  const marks = numbers.map((n) => ({ n, x: Math.log(n) * SCALE }))
+  let a = state(2)
+  let b = state(3)
+  let forward = true
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (a >= 5) forward = false
+    if (a <= 1) forward = true
+    a = Math.round((a + (forward ? 0.05 : -0.05)) * 100) / 100
+    timer = setTimeout(tick, a % 1 === 0 ? 900 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      a = 5
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -2.6 13.2 5.2"
+    role="img"
+    aria-label="Two rulers, one above the other. The lower one has been moved to the right"
+  >
+    <path class="grid" [d]="grid(-0.6, -2.6, 13.2, 5.2)" />
+    <path class="ring" d="M-0.6 -0.05H12.6" />
+    @for (m of marks; track m.n) {
+      <path class="goal" [d]="'M' + m.x + ' -0.05v-0.6'" />
+      <text font-size="0.6" text-anchor="middle" fill="currentColor" [x]="m.x" y="-0.9">{{ m.n }}</text>
+      <path class="goal" [d]="'M' + (m.x + Math.log(a) * SCALE) + ' 0.05v0.6'" />
+      <text font-size="0.6" text-anchor="middle" fill="currentColor" [x]="m.x + Math.log(a) * SCALE" y="1.3">
+        {{ m.n }}
+      </text>
+    }
+    <path class="path" [d]="'M0 1.9H' + Math.log(a) * SCALE + 'v-0.2v0.4v-0.2H' + Math.log(a * b) * SCALE + 'V-0.05'" />
+    <circle class="rider" r="0.14" [cx]="Math.log(a * b) * SCALE" cy="-0.05" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >a
+      <input type="range" min="1" max="5" step="0.05" [value]="a" (input)="a = Number($event.target.value)" />
+      <output>{{ a.toFixed(2) }}</output></label
+    >
+    <label
+      >b
+      <input type="range" min="1" max="6" step="1" [value]="b" (input)="b = Number($event.target.value)" />
+      <output>{{ b }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ a.toFixed(2) }} × {{ b }} = {{ (a * b).toFixed(2) }}, and ln: {{ Math.log(a).toFixed(3) }} +
+    {{ Math.log(b).toFixed(3) }} = {{ Math.log(a * b).toFixed(3) }}
+  </p>
+  <figcaption>
+    Each number stands at its logarithm: 1 at the left end, and as far from 1 to 2 as from 2 to 4. A square is 0.286
+    wide on the scale of ln. The lower ruler starts under a. Above its b, read a × b on the upper one.
+  </figcaption>
+</figure>

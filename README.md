@@ -88,6 +88,9 @@ After the finish come six projects, built the same way:
 Beside the course stands **[Maths for graphics](https://forinda.github.io/learn-zig-with-forinda/maths/angles/01-distance)**: distance,
 angles, sine and cosine, directions, waves, turning, vectors, collisions, matrices, motion, colour, 3D pictures, pixel art, image processing and the terminal, with figures to play with and a Zig program that draws what you learn.
 
+**[AI from scratch](https://forinda.github.io/learn-zig-with-forinda/ai/maths-for-ai/01-functions-and-graphs)** has begun beside it: from a function on
+paper to a language model of your own, in Zig, with no library.
+
 ## Run a step
 
 You need Zig **0.17.0** ([download](https://ziglang.org/download/)).
