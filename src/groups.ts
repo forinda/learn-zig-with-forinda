@@ -48,6 +48,7 @@ const projects = [
 const maths = [
   { title: 'Angles', icon: 'image' },
   { title: 'Vectors', icon: 'pointer' },
+  { title: 'Transforms', icon: 'layers' },
 ] as const
 
 export const groups = {
