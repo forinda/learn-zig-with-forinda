@@ -1,0 +1,116 @@
+{{-- The trained tiny GPT writes a sentence, word by word (the A tiny GPT page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { next, write } from '~/gpt.ts'
+  import { allows, words } from '~/memory.ts'
+  let seed = state(1)
+  let word = state(3)
+  const sentence = derived(() => write(chance(seed)))
+  const at = derived(() => Math.min(word, sentence.length))
+  // The seven likeliest words, the likeliest first.
+  const best = derived(() =>
+    next([0, ...sentence.slice(0, at)])
+      .map((share, id) => ({ share, id }))
+      .sort((a, b) => b.share - a.share)
+      .slice(0, 7),
+  )
+  const name = (id: number) => (id === 0 ? '(end)' : words[id]!)
+  const taken = () => sentence[at] ?? 0
+  // Four squares wide, and a row for each word.
+  const lines =
+    [0, 1, 2, 3, 4].map((i) => `M${15 + 12 * i} 8v28`).join('') +
+    [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `M15 ${8 + 4 * i}h48`).join('')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (word < sentence.length) word++
+    else {
+      word = 0
+      seed = (seed % 30) + 1
+    }
+    timer = setTimeout(tick, word === sentence.length ? 1800 : 700)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      word = sentence.length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 37"
+    role="img"
+    aria-label="The sentence so far, and a bar for each of the seven likeliest next words"
+  >
+    <text font-size="2.5" x="1" y="4.5">
+      {{
+        sentence
+          .slice(0, at)
+          .map((id) => words[id])
+          .join(' ')
+      }}
+      …
+    </text>
+    <path class="grid" [d]="lines" />
+    @for (one of best; track $index; let i = $index) {
+      <text font-size="2.6" x="1" [y]="10.9 + 4 * i">{{ name(one.id) }}</text>
+      <rect
+        [class]="one.id === taken() ? 'rider' : 'dot'"
+        x="15"
+        [y]="8.7 + 4 * i"
+        [width]="0.1 + 47.9 * one.share"
+        height="2.6"
+      />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Sentence
+      <input type="range" min="1" max="30" step="1" [value]="seed" (input)="seed = Number($event.target.value)" />
+      <output>{{ seed }}</output></label
+    >
+    <label
+      >Words
+      <input
+        type="range"
+        min="0"
+        [max]="sentence.length"
+        step="1"
+        [value]="at"
+        (input)="word = Number($event.target.value)"
+      />
+      <output>{{ at }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{
+      at < sentence.length
+        ? `next it takes “${name(taken())}”, ${(100 * (best.find((one) => one.id === taken())?.share ?? next([0, ...sentence.slice(0, at)])[taken()]!)).toFixed(0)}% likely`
+        : `done, and the grammar ${allows(sentence) ? 'allows it' : "doesn't allow it"}`
+    }}
+  </p>
+  <figcaption>
+    The likeliest next words, and in orange the one that was drawn. If there's no orange bar, it was a less likely one.
+    A square is 25% wide. After which words is the network almost sure, and after which ones does it have to guess?
+  </figcaption>
+</figure>

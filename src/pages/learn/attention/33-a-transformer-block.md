@@ -102,10 +102,8 @@ Then look for the trick yourself. Train two blocks with **one** head each on pat
 
 Tests first: a block that finds nothing passes its words on unchanged. After levelling, each word has the mean 0 and the deviation 1. And in the sums, 3, 7, 2 is followed by 4.
 
+If you'd like more: put the levelling behind each half instead of in front of it, after what was found has been added. That's how the first transformer did it, in 2017. Compare both ways with 2, 6 and 12 blocks on the pattern task, with the same number of batches. Then find out what happens to the slopes at the first block. Why did nearly everybody move the levelling to the front?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Put the levelling behind each half instead of in front of it, after what was found has been added. That's how the first transformer did it, in 2017. Compare both ways with 2, 6 and 12 blocks on the pattern task, with the same number of batches. Then find out what happens to the slopes at the first block. Why did nearly everybody move the levelling to the front?
