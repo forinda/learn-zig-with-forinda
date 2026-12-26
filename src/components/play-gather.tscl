@@ -1,0 +1,77 @@
+{{-- The area under a curve so far, drawn as a curve itself (the Integrals page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const functions = [
+    { name: 'cos x', at: (x: number) => Math.cos(x), area: (x: number) => Math.sin(x) },
+    { name: 'x / 3', at: (x: number) => x / 3, area: (x: number) => (x * x) / 6 },
+    { name: '1', at: () => 1, area: (x: number) => x },
+  ]
+  let which = state(0)
+  let x = state(2)
+  const trace = (at: (x: number) => number, end: number) =>
+    Array.from({ length: 101 }, (_, i) => ((i * end) / 100).toFixed(3) + ',' + (-at((i * end) / 100)).toFixed(3)).join(
+      ' ',
+    )
+  const here = () => functions[which]!
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    x = x >= 6.25 ? 0 : Math.round(100 * (x + 0.05)) / 100
+    timer = setTimeout(tick, x >= 6.25 ? 1200 : 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      x = 6.25
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.5 -6.5 7.5 8"
+    role="img"
+    aria-label="A blue curve with the area under it filled up to a place, and an orange curve as high as that area"
+  >
+    <path class="grid" [d]="grid(-0.5, -6.5, 7.5, 8)" />
+    <path class="ring" d="M-0.5 0H7M0 -6.5V1.5" />
+    <polygon class="fill" [points]="'0,0 ' + trace(here().at, x) + ' ' + x + ',0'" />
+    <polyline class="goal" [points]="trace(here().at, 6.5)" />
+    <polyline class="path" [points]="trace(here().area, x)" />
+    <circle class="rider" r="0.12" [cx]="x" [cy]="-here().area(x)" />
+  </svg>
+  <div class="play-controls">
+    @for (f of functions; track f.name; let i = $index) {
+      <button type="button" [aria-pressed]="which === i" (click)="which = i">{{ f.name }}</button>
+    }
+    <label
+      >x
+      <input type="range" min="0" max="6.25" step="0.05" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    blue is {{ here().at(x).toFixed(2) }} high, the area so far is {{ here().area(x).toFixed(2) }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high, so its area is 1. Orange is as high as the area under blue so far. How steep is
+    orange where blue is 1 high? And what does orange do while blue is below 0?
+  </figcaption>
+</figure>

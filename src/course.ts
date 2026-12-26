@@ -368,7 +368,7 @@ export const ai: Project[] = [
     slug: 'maths-for-ai',
     code: 'ai',
     title: 'Maths for AI',
-    summary: 'Read a formula, turn it into code, and check it: functions and their graphs, what e and the logarithm are for, how steep a curve is at a point, what a matrix does to a space, and the way downhill with many numbers at once.',
+    summary: 'Read a formula, turn it into code, and check it: functions and their graphs, what e and the logarithm are for, how steep a curve is at a point, what a matrix does to a space, the way downhill with many numbers at once, and the area under a curve.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       "I can read a function's graph, turn a formula into code, and undo a power with a logarithm",
@@ -377,6 +377,7 @@ export const ai: Project[] = [
       'I can work out a gradient, say which way it points, and walk downhill along it',
       'I can tell from how a curve bends how large a step downhill may be',
       'I can find the directions in which data differs most, and look at many dimensions in a flat picture',
+      'I can add up an area from strips, and say what a density has to do with chance',
     ],
   },
 ]
