@@ -20,7 +20,7 @@ So give it several heads. Each has its own question, its own labels and its own 
 
 That sounds expensive, but it isn't. A word here is 16 numbers. Instead of one head that works with 16, you take four that work with 4 each. Side by side, their results are 16 numbers again:
 
-<play-split />
+<play-parting />
 
 At the end, one more grid of weights mixes the results. Otherwise each head would only ever reach its own quarter of the numbers. By hand, for four heads:
 
