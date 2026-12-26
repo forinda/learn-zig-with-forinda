@@ -99,8 +99,3 @@ speed for a circle at any distance, check that each planet keeps its distance fo
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Make a jump that feels good. Real platform games cheat, and you can too: pull harder on the way down than on the way up, make the jump lower if the key is let go early, and let the player still jump up to 0.1 seconds after walking off an edge. Add them one
-at a time, and write a test for each that says in numbers what has changed.

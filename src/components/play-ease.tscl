@@ -1,0 +1,81 @@
+{{-- Easing curves: time across, the way up, and a ball that goes along with it (the Easing page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const curves = [
+    { name: 'Even', at: (t: number) => t },
+    { name: 'Gentle start', at: (t: number) => t ** 3 },
+    { name: 'Gentle end', at: (t: number) => 1 - (1 - t) ** 3 },
+    { name: 'Smooth', at: (t: number) => t * t * (3 - 2 * t) },
+    { name: 'Overshoot', at: (t: number) => 1 - (1 - t) ** 2 * (2.7 * (1 - t) - 1.7) },
+  ]
+  let picked = state(3)
+  let time = state(0.25)
+  let running = state(false)
+  const eased = (t: number) => curves[picked]?.at(t) ?? t
+  // The picture is 10 squares wide and 5 high, so a square is 0.1 of the time and 0.2 of the way.
+  const line = () =>
+    Array.from({ length: 61 }, (_, i) => ((i / 60) * 10).toFixed(2) + ',' + (-eased(i / 60) * 5).toFixed(3)).join(' ')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // At the end it rests for a moment, and then it starts again.
+    const done = time >= 1
+    time = done ? 0 : Math.min(1, time + 0.02)
+    timer = setTimeout(tick, time >= 1 ? 700 : 30)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      time = 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 30)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -6 12.2 6.6"
+    role="img"
+    aria-label="A curve with time across and the way up, and a ball beside it that goes up as the curve says"
+  >
+    <path class="grid" [d]="grid(-0.6, -6, 12.2, 6.6)" />
+    <path class="ring" d="M0 0.4V-5.8M-0.4 0H11.4M0 -5H11.4" />
+    <polyline class="path" [points]="line()" />
+    <path class="ring" [d]="'M' + time * 10 + ' 0V' + -eased(time) * 5 + 'H11'" />
+    <circle class="rider" r="0.13" [cx]="time * 10" [cy]="-eased(time) * 5" />
+    <circle class="rider" r="0.25" cx="11" [cy]="-eased(time) * 5" />
+  </svg>
+  <div class="play-controls">
+    @for (curve of curves; track $index; let i = $index) {
+      <button type="button" [aria-pressed]="i === picked ? 'true' : 'false'" (click)="picked = i">
+        {{ curve.name }}
+      </button>
+    }
+  </div>
+  <div class="play-controls">
+    <label
+      >Time
+      <input type="range" min="0" max="1" step="0.01" [value]="time" (input)="time = Number($event.target.value)" />
+      <output>{{ time.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ curves[picked]?.name }}: {{ eased(time).toFixed(2) }} of the way</p>
+  <figcaption>
+    Where the curve is steep, the ball is fast. Where it's flat, the ball hardly moves. Press Run and try each one: they
+    all take the same time.
+  </figcaption>
+</figure>
