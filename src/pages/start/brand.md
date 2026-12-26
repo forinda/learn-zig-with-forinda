@@ -105,6 +105,6 @@ Part 1"), not what the course is ("an innovative learning experience"). No "simp
 - `src/styles/docs.css`: the colour roles, type and every page's look, on top of `@clarusjs/theme-docs` (nothing
   forked).
 - `src/styles/home.css`, `src/layouts/home.tscl` and `src/components/course-map.tscl`: the home page and its route.
-- `src/parts/wayfinding.tscl`: where a Guide page is in the course. `src/parts/footer.tscl`: the footer.
+- `src/components/course-wayfinding.tscl`: where a Guide page is in the course. `src/parts/course-footer.tscl`: the footer.
 - `public/code-output.js`: marks output blocks that hold a compiler error.
 - `public/`: the mark, the icons and `og.png`.

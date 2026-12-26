@@ -3,7 +3,7 @@
   (config.footer, passed in as the slot), link columns, and who made the course, under which licenses.
 --}}
 
-<footer class="site-footer course-footer">
+<footer class="td-site-footer course-footer">
   <div class="grid">
     <div class="about">
       <a class="mark" href="/"><img src="/logo.svg" width="28" height="28" alt="" />Zero to Hero in Zig</a>

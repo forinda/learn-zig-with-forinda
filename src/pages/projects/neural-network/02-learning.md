@@ -165,7 +165,7 @@ so people try a few rates. When a loss climbs or turns into `nan`, the rate is t
 
 Here is the same valley from above. Pick a rate and watch the path:
 
-<descent />
+<play-descent />
 
 ::: tip Try it
 Run it with a rate of 0.001. After 200 steps it's still far from the answer. Too small is safe, and slow.

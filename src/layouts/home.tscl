@@ -6,18 +6,29 @@
   Copy comes from the pages each section links to: change them together.
 --}}
 @import docsTheme from '@clarusjs/theme-docs/layout.tscl'
-@import courseMap from '~/components/course-map.tscl'
-@import { theme } from '~/nav.ts'
-@import type { Heading } from '@clarusjs/theme-docs/nav.ts'
 @import '~/styles/docs.css'
 @import '~/styles/home.css'
-@input title: string
-@input path: string = '/'
-@input url: string = ''
-@input description: string = ''
-@input headings: Heading[] = []
 
-<docsTheme [config]="theme" [title]="title" [path]="path" [url]="url" [description]="description" [headings]="headings">
+<script lang="ts">
+  import { theme } from '~/nav.ts'
+  import type { Heading } from '@clarusjs/theme-docs/nav.ts'
+  const props = defProps<{
+    title: string
+    path?: string
+    url?: string
+    description?: string
+    headings?: Heading[]
+  }>(() => ({ path: '/', url: '', description: '', headings: [] }))
+</script>
+
+<docs-theme
+  [config]="theme"
+  [title]="props.title"
+  [path]="props.path"
+  [url]="props.url"
+  [description]="props.description"
+  [headings]="props.headings"
+>
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-grid">
       <div class="hero-copy">
@@ -137,7 +148,7 @@
           what you learn always has somewhere to go.
         </p>
       </div>
-      <courseMap />
+      <course-map />
     </div>
   </section>
 
@@ -163,4 +174,4 @@
       </div>
     </div>
   </section>
-</docsTheme>
+</docs-theme>

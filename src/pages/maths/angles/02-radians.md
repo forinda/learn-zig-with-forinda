@@ -33,7 +33,7 @@ its way round is 2 × 3.1416 × 0.34 = 2.136 m.
 Here's the other way to measure a turn. Take a string as long as the radius, and lay it along the rim. The angle it
 covers is one **radian**.
 
-<playRadians />
+<play-radians />
 
 How many radians are there in a whole turn? As many as the radius fits round the rim, and you just worked that out: 2π,
 about 6.283. Half a turn is π, and a quarter is π/2.

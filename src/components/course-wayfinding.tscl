@@ -1,0 +1,38 @@
+{{--
+  Where a Guide, project or maths page is in the course (the docs layout's content-top): the part's kilometre stone, how far
+  into the part this page is, and its lesson in the Course, which has the same name (tests/rules.ts keeps them
+  paired). Nothing on other pages.
+--}}
+
+<script lang="ts">
+  import { groupOf } from '@clarusjs/theme-docs/nav.ts'
+  import { theme } from '~/nav.ts'
+
+  const props = defProps<{
+    path: string
+  }>()
+
+  // What each section calls its groups, and the letter before the number on their stone.
+  const names: Record<string, { word: string; km: string }> = {
+    guide: { word: 'Part', km: '' },
+    projects: { word: 'Project', km: 'P' },
+    maths: { word: 'Stage', km: 'M' },
+  }
+  const name = names[props.path.split('/')[1] ?? '']
+  const at = name && groupOf(theme, props.path)
+  const lesson = props.path.replace(/^\/\w+\//, '/learn/')
+</script>
+
+@if (name && at) {
+  <nav class="wayfinding" aria-label="Where you are in the course">
+    <span class="where">
+      <span class="km" aria-hidden="true">{{ name.km }}{{ at.group }}</span>
+      <span
+        ><strong>{{ name.word }} {{ at.group }}, {{ at.title }}</strong
+        >, page {{ at.page }} of {{ at.pages }}</span
+      >
+      <progress [max]="at.pages" [value]="at.page" aria-hidden="true"></progress>
+    </span>
+    <a class="check" [href]="lesson">Check yourself in the Course</a>
+  </nav>
+}

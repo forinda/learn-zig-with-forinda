@@ -40,8 +40,14 @@
   --bad: oklch(0.52 0.19 25); /* #be222a */
   --bad-soft: oklch(0.52 0.19 25 / 0.07);
   --warn: oklch(0.52 0.12 65); /* #975800 */
-  /* XP is set again in both dark blocks: theme-docs sets its own --xp there, which outranks :root
-     (https://github.com/forinda/clarusjs/issues/915). */
+  --callout-info: var(--accent);
+  --callout-info-soft: color-mix(in oklab, var(--accent) 6%, var(--bg));
+  --callout-tip: var(--ok);
+  --callout-tip-soft: color-mix(in oklab, var(--ok) 6%, var(--bg));
+  --callout-warning: var(--brand);
+  --callout-warning-soft: color-mix(in oklab, var(--brand) 8%, var(--bg));
+  --callout-danger: var(--bad);
+  --callout-danger-soft: color-mix(in oklab, var(--bad) 6%, var(--bg));
   --xp: var(--brand-ink);
   --xp-soft: oklch(0.955 0.03 50); /* #ffebdf */
   /* The terminal: Tour's screen and every program's output, dark in both modes, like a real one. */
@@ -68,7 +74,6 @@
     --bad: oklch(0.74 0.15 25);
     --bad-soft: oklch(0.74 0.15 25 / 0.12);
     --warn: oklch(0.84 0.13 80);
-    --xp: var(--brand-ink);
     --xp-soft: oklch(0.29 0.06 45);
     --term-bg: oklch(0.15 0.03 266);
   }
@@ -91,7 +96,6 @@
   --bad: oklch(0.74 0.15 25);
   --bad-soft: oklch(0.74 0.15 25 / 0.12);
   --warn: oklch(0.84 0.13 80);
-  --xp: var(--brand-ink);
   --xp-soft: oklch(0.29 0.06 45);
   --term-bg: oklch(0.15 0.03 266);
 }
@@ -109,31 +113,33 @@ h4 {
   font-weight: 650;
   letter-spacing: -0.02em;
 }
-.site-header .brand {
+.td-site-header .td-brand {
   font-weight: 700;
   letter-spacing: -0.02em;
 }
-.content {
+.td-content {
   font-size: 17px;
   line-height: 1.7;
 }
-.content h1,
-.lesson h1 {
+.td-content h1,
+.td-lesson h1 {
   font-size: clamp(32px, 4.6vw, 42px);
   line-height: 1.08;
   letter-spacing: -0.035em;
 }
-.content h2 {
+.td-content h2 {
   font-size: 26px;
   line-height: 1.2;
   letter-spacing: -0.025em;
+}
+.td-content .heading-wrap:has(> h2) {
   margin-top: 52px;
 }
-.content h3 {
+.td-content h3 {
   font-size: 20px;
   letter-spacing: -0.015em;
 }
-.lead {
+.td-lead {
   font-size: 19px;
 }
 ::selection {
@@ -147,43 +153,43 @@ h4 {
   text-decoration: none;
   opacity: 0;
 }
-:is(h1, h2, h3, h4):hover .header-anchor,
+.heading-wrap:hover .header-anchor,
 .header-anchor:focus-visible {
   opacity: 1;
 }
-.content a:not(.header-anchor) {
+.td-content a:not(.header-anchor) {
   text-decoration-thickness: 1px;
   text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
 }
-.content a:not(.header-anchor):hover {
+.td-content a:not(.header-anchor):hover {
   text-decoration-color: currentColor;
 }
 /* The crumb says where you are; it isn't a label to shout. */
-.crumb {
+.td-crumb {
   color: var(--muted);
   font-weight: 500;
   letter-spacing: 0;
 }
 
 /* "In the game" (and "In the project"): where a Guide page's concept reaches Tour. The road's centre line marks it. */
-.content h2:is(#in-the-game, #in-the-project) {
+.td-content .heading-wrap:has(> :is(#in-the-game, #in-the-project)) {
   padding-top: 28px;
   background: repeating-linear-gradient(90deg, var(--brand) 0 18px, transparent 18px 30px) top left / 100% 3px no-repeat;
 }
 
 /* Header: the current section underlined in cobalt; the bar translucent over the page. */
-.site-header {
+.td-site-header {
   background: color-mix(in oklab, var(--bg) 90%, transparent);
   backdrop-filter: saturate(1.4) blur(10px);
 }
-.site-header .top-nav a {
+.td-site-header .td-top-nav a {
   position: relative;
   font-weight: 500;
 }
-.site-header .top-nav a[aria-current] {
+.td-site-header .td-top-nav a[aria-current] {
   color: var(--fg);
 }
-.site-header .top-nav a[aria-current]::after {
+.td-site-header .td-top-nav a[aria-current]::after {
   content: '';
   position: absolute;
   inset: auto 0 -21px;
@@ -191,17 +197,17 @@ h4 {
   border-radius: 3px 3px 0 0;
   background: var(--accent);
 }
-.theme-toggle,
-.search-button {
+.td-theme-toggle,
+.td-search-button {
   border-radius: var(--radius);
 }
 
 /* Sidebar: quiet groups; the page you're on gets the cobalt edge. */
-.sidebar .group-icon {
+.td-sidebar .td-group-icon {
   background: transparent;
   color: var(--muted);
 }
-.sidebar a[aria-current='page'] {
+.td-sidebar a[aria-current='page'] {
   border-left-color: var(--accent);
   font-weight: 600;
 }
@@ -225,21 +231,32 @@ pre code {
 .line-numbers-column {
   line-height: 1.6;
 }
-.code-block .lang {
-  top: 10px;
+/* The theme draws a bar with the language and Copy above the code: round its top and the code's bottom. */
+.code-block::before {
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
-.copy {
+.code-group > .code-block::before {
+  border-top-left-radius: 0;
+}
+.code-block pre {
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+.td-copy {
   border-radius: 6px;
 }
 
 /* Terminal output (```text: Tour's screen, a program's output, the compiler's messages): a dark screen in both
-   modes, without line numbers (output is read, not referred to by line). Its label and copy button sit in a bar above
-   the first line rather than over it, as long lines of output would run under them
-   (https://github.com/forinda/clarusjs/issues/914). */
+   modes, the bar above it included, without line numbers (output is read, not referred to by line). */
+.code-block.language-text::before {
+  border-color: transparent;
+  background: var(--term-bg);
+}
+.code-block.language-text {
+  --line-numbers-width: 1px; /* the theme keeps the numbers' room as the left border */
+}
 .code-block.language-text pre {
-  padding-top: 44px;
-  padding-right: 18px;
-  padding-left: 18px;
+  padding: 4px 18px 14px 12px;
+  border-top-width: 0;
   border-color: transparent;
   background: var(--term-bg);
 }
@@ -252,16 +269,20 @@ pre code {
 .code-block.language-text .lang {
   color: var(--term-muted);
 }
-.code-block.language-text .copy {
+.code-block.language-text .td-copy {
   background: transparent;
   border-color: oklch(1 0 0 / 0.22);
   color: var(--term-muted);
 }
 /* A compiler error: a red edge and a name. In a lesson's Fix it step every output block is the error; elsewhere
    public/code-output.js marks the blocks whose text is one (CSS can't read text). */
+.code-block.language-text:is(.compiler-error, .step[aria-labelledby='fix-it'] *)::before {
+  border-left: 4px solid oklch(0.66 0.2 25);
+  border-radius: 6px var(--radius-lg) 0 0;
+}
 .code-block.language-text:is(.compiler-error, .step[aria-labelledby='fix-it'] *) pre {
   border-left: 4px solid oklch(0.66 0.2 25);
-  border-radius: 6px var(--radius-lg) var(--radius-lg) 6px;
+  border-radius: 0 0 var(--radius-lg) 6px;
 }
 .code-block.language-text:is(.compiler-error, .step[aria-labelledby='fix-it'] *) .lang {
   font-size: 0;
@@ -273,53 +294,40 @@ pre code {
 }
 
 /* Step diffs ("What changed", a <details> at the end of a Guide page), and any other open-me box in a page. */
-.docs .content > details:not(.toc-inline) {
+.td-docs .td-content > details:not(.td-toc-inline) {
   margin: 24px 0;
   border: 1px solid var(--rule);
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
-.docs .content > details:not(.toc-inline) > summary {
+.td-docs .td-content > details:not(.td-toc-inline) > summary {
   padding: 12px 16px;
   cursor: pointer;
   font-weight: 600;
 }
-.docs .content > details:not(.toc-inline)[open] > summary {
+.td-docs .td-content > details:not(.td-toc-inline)[open] > summary {
   border-bottom: 1px solid var(--rule);
 }
-.docs .content > details:not(.toc-inline) > :not(summary) {
+.td-docs .td-content > details:not(.td-toc-inline) > :not(summary) {
   margin: 16px;
 }
 
-/* Callouts. theme-docs colours each kind with fixed hex values (https://github.com/forinda/clarusjs/issues/1167), so
-   these rules win on specificity and read the status tokens instead. */
-aside.callout.callout {
-  border: 1px solid var(--rule);
-  border-left: 4px solid var(--accent);
+/* Callouts: a full hairline frame round the theme's edge; each kind's colours are the --callout-* tokens above. */
+aside.td-callout.td-callout {
+  border-block: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  border-left-width: 4px;
   border-radius: 6px var(--radius) var(--radius) 6px;
-  background: color-mix(in oklab, var(--accent) 6%, var(--bg));
 }
-aside.callout.callout.tip {
-  border-left-color: var(--ok);
-  background: color-mix(in oklab, var(--ok) 6%, var(--bg));
-}
-aside.callout.callout.warning {
-  border-left-color: var(--brand);
-  background: color-mix(in oklab, var(--brand) 8%, var(--bg));
-}
-aside.callout.callout.danger {
-  border-left-color: var(--bad);
-  background: color-mix(in oklab, var(--bad) 6%, var(--bg));
-}
-aside.callout .callout-title {
+aside.td-callout .callout-title {
   font-weight: 650;
 }
 
 /* Tables: a heavier rule under the header row, numbers tabular. */
-.content table {
+.td-content table {
   font-variant-numeric: tabular-nums;
 }
-.content th {
+.td-content th {
   border-bottom: 2px solid var(--rule);
   font-size: 14px;
   font-weight: 600;
@@ -339,54 +347,59 @@ aside.callout .callout-title {
 .quiz-options label:hover {
   border-color: color-mix(in oklab, var(--accent) 55%, var(--rule));
 }
-.quiz-check,
-.lesson-actions .primary {
+.td-quiz-check,
+.td-lesson-actions .td-primary {
   color: var(--on-accent);
 }
 
 /* Previous / next: the frame turns cobalt on hover. */
-.pager a {
+.td-pager a {
   border-radius: var(--radius-lg);
   color: var(--fg);
 }
-.pager a:hover {
+.td-pager a:hover {
   border-color: var(--accent);
 }
 
-/* Lessons. The header's segments are the road's centre line: one dash per step, orange once ridden. Prefixed with
-   .lesson-header to win over theme-docs' lesson.css, which the bundle puts after this file
-   (https://github.com/forinda/clarusjs/issues/824). */
-.lesson-name .eyebrow {
+/* Lessons. The header's segments are the road's centre line: one dash per step, orange once ridden. */
+.td-lesson-name .td-eyebrow {
   letter-spacing: 0;
 }
-.lesson-header .segments li.done a::before {
+.td-lesson-header .td-segments li.done a::before {
   background: var(--brand);
 }
-.lesson-header .segments li.current a::before {
+.td-lesson-header .td-segments li.current a::before {
   background: linear-gradient(90deg, var(--brand) 50%, var(--rule) 50%);
 }
-.lesson-actions button {
+.td-lesson-actions button {
   border-radius: 10px;
 }
-.lesson-bar.ok .primary,
-.lesson-bar.bad .primary {
+/* The answer's tint is translucent: on the page's colour, so the lesson under the bar doesn't show through. */
+.td-lesson-bar.ok {
+  background: linear-gradient(var(--ok-soft) 0 0) var(--bg);
+}
+.td-lesson-bar.bad {
+  background: linear-gradient(var(--bad-soft) 0 0) var(--bg);
+}
+.td-lesson-bar.ok .td-primary,
+.td-lesson-bar.bad .td-primary {
   color: var(--bg);
 }
 /* The path's heading is a name, not a shout. */
-.learn-path .uppercase {
+.td-learn-path .uppercase {
   text-transform: none;
   letter-spacing: 0;
   font-size: 13px;
   font-weight: 600;
 }
-.path-progress::-webkit-progress-value {
+.td-path-progress::-webkit-progress-value {
   background: var(--brand);
 }
-.path-progress::-moz-progress-bar {
+.td-path-progress::-moz-progress-bar {
   background: var(--brand);
 }
 
-/* Guide and project pages: where you are in the course (src/parts/wayfinding.tscl, in the docs layout's
+/* Guide and project pages: where you are in the course (src/components/course-wayfinding.tscl, in the docs layout's
    content-top). */
 .wayfinding {
   display: flex;
@@ -426,7 +439,7 @@ aside.callout .callout-title {
 .wayfinding progress::-moz-progress-bar {
   background: var(--brand);
 }
-.content .wayfinding .check {
+.td-content .wayfinding .check {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
@@ -443,7 +456,7 @@ aside.callout .callout-title {
   background: var(--accent-soft);
 }
 @media (max-width: 520px) {
-  .content .wayfinding .check {
+  .td-content .wayfinding .check {
     margin-left: 0;
   }
 }
@@ -492,8 +505,8 @@ figure.diagram svg {
   margin: 16px auto;
 }
 
-/* Footer (src/parts/footer.tscl): the mark and the course's line, link columns, then the licenses. */
-.site-footer.course-footer {
+/* Footer (src/parts/course-footer.tscl): the mark and the course's line, link columns, then the licenses. */
+.td-site-footer.course-footer {
   text-align: left;
   padding-top: 48px;
   background: var(--surface);
@@ -554,7 +567,7 @@ figure.diagram svg {
   }
 }
 
-/* Figures to play with (src/components/descent.tscl, play-*.tscl): a drawing in SVG, its controls and its numbers.
+/* Figures to play with (src/components/play-*.tscl): a drawing in SVG, its controls and its numbers.
    .ring is background, .goal what you compare with, .path what you move, .rider the point itself. */
 .play {
   margin: 1.5rem 0;
