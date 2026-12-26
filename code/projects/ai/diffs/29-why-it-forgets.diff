@@ -1,0 +1,500 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,13 +1,10 @@
+-//! ai: artificial intelligence from the ground up. Step 28: a network with a memory, that reads word by word.
+-//! `zig build run` prints numbers. `zig build run -- read`, `back`, `learn` and `write` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 29: why a network with a memory forgets.
++//! `zig build run` prints numbers. `zig build run -- fade`, `back`, `cliff` and `recall` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+-const corpus = @import("corpus.zig");
++const recalls = @import("recall.zig");
+ const memories = @import("memory.zig");
+-const training = @import("training.zig");
+-const Reader = memories.Reader;
+-const Recurrent = memories.Recurrent;
+-const Study = memories.Study;
++const Recall = recalls.Recall;
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [4096]u8 = undefined;
+@@ -17,19 +14,19 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, read, back, learn, write };
++    const Mode = enum { all, fade, back, cliff, recall };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("read, back, learn or write\n");
++        return out.writeAll("fade, back, cliff or recall\n");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+     var prng: std.Random.DefaultPrng = .init(seed);
+     const random = prng.random();
+     switch (mode) {
+-        .all => _ = try trained(init.io, arena, out, true),
+-        .read => try read(init.io, random, out, try trained(init.io, arena, out, false)),
+-        .back => try back(init.io, random, out, try trained(init.io, arena, out, false)),
+-        .learn => try learn(init.io, random, out),
+-        .write => try write(init.io, random, out, try trained(init.io, arena, out, false)),
++        .all => try all(out),
++        .fade => try fade(init.io, out),
++        .back => try back(init.io, random, out),
++        .cliff => try cliff(init.io, out),
++        .recall => try recall(init.io, random, out),
+     }
+ }
+ 
+@@ -38,167 +35,155 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+     try io.sleep(.fromMilliseconds(milliseconds), .awake);
+ }
+ 
+-/// The network from the file, or a new one that learns now and is kept. With `show`, it always learns, and says how it goes.
+-fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, show: bool) !Recurrent {
+-    var prng: std.Random.DefaultPrng = .init(28);
+-    const random = prng.random();
+-    const batches = 1000;
+-    var study: Study = try .init(arena, random, 8, batches);
+-    if (!show) {
+-        if (training.load(io, arena, "words.net", study.net.params)) return study.net else |err| if (err != error.FileNotFound) return err;
+-        try out.writeAll("it learns first, just this once\n");
+-        try out.flush();
+-    }
++const Score = struct { learned: usize, first: f64 };
++
++/// Ten new networks: how many learn it, and how long is the slope at the first word before they begin, typically?
++fn ten(options: recalls.Options) !Score {
++    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    var reader: Reader = try .init(arena, study.net);
+-    var weights: usize = 0;
+-    for (study.net.params) |param| weights += param.values.len;
+-    if (show) try out.print("{d} weights, a memory of {d} numbers\nbatches   what it learned   others   right sentences\n", .{ weights, reader.memory.len });
+-    while (study.done < batches) {
+-        _ = try study.batch(&scratch, random);
+-        if (show and study.done % 200 == 0) {
+-            const known = memories.judge(&reader, random, false, 2000);
+-            const others = memories.judge(&reader, random, true, 2000);
+-            try out.print("{d:>7} {d:>17.3} {d:>8.3} {d:>9} of 1000\n", .{ study.done, known, others, memories.allowed(&reader, random) });
+-            try out.flush();
+-        }
++    var score: Score = .{ .learned = 0, .first = 0 };
++    for (0..10) |seed| {
++        var prng: std.Random.DefaultPrng = .init(29 + seed);
++        const random = prng.random();
++        var one: Recall = try .init(arena.allocator(), random, options);
++        const text = one.texts[0];
++        recalls.fill(random, text);
++        const slopes = try memories.influence(arena.allocator(), one.net, text, text[0]);
++        score.first += @log10(slopes[0] / slopes[slopes.len - 1]) / 10;
++        _ = try one.learn(&scratch, random, 1000);
++        score.learned += @intFromBool(try one.right(arena.allocator(), random) >= 950);
+     }
+-    try training.save(io, arena, "words.net", study.net.params);
+-    if (show) {
+-        try out.print("the best possible: {d:.3}\n\n", .{corpus.floor()});
+-        for (0..5) |_| {
+-            var buffer: [corpus.longest + 1]u8 = undefined;
+-            try sentence(out, memories.write(&reader, random, &buffer));
+-            try out.writeAll("\n");
+-        }
+-    }
+-    return study.net;
++    score.first = std.math.pow(f64, 10, score.first);
++    return score;
+ }
+ 
+-fn sentence(out: *std.Io.Writer, words: []const u8) !void {
+-    for (words, 0..) |word, i| try out.print("{s}{s}", .{ if (i == 0) "" else " ", corpus.vocabulary[word] });
+-    try out.writeAll(".");
+-}
++fn all(out: *std.Io.Writer) !void {
++    try out.writeAll("a slope, multiplied again and again\n  weight   20 times    100 times\n");
++    for ([_]f64{ 0.5, 0.9, 1, 1.1, 1.5 }) |w| try out.print("{d:>8} {e:>10.1} {e:>12.1}\n", .{ w, recalls.single(w, 20), recalls.single(w, 100) });
+ 
+-/// A bar that starts in the middle, for -1 to 1.
+-fn bar(out: *std.Io.Writer, value: f64) !void {
+-    const to: usize = @round(10 + 10 * std.math.clamp(value, -1, 1));
+-    for (0..21) |i| try out.writeAll(if (i == 10) "│" else if ((i > 10 and i <= to) or (i < 10 and i >= to)) "█" else " ");
++    try out.writeAll("\nsteps back   slope that arrives   networks that learn it\n");
++    for ([_]usize{ 5, 10, 20, 50, 100 }) |distance| {
++        const score = try ten(.{ .distance = distance });
++        try out.print("{d:>10} {e:>20.1} {d:>15} of 10\n", .{ distance, score.first, score.learned });
++        try out.flush();
++    }
++
++    try out.writeAll("\nplain steps, large weights, 10 steps back\n");
++    for ([_]f64{ std.math.inf(f64), 1 }) |limit| {
++        const score = try ten(.{ .distance = 10, .kind = .plain, .rate = 0.3, .gain = 1.5, .limit = limit });
++        try out.print("{s:<17} {d} of 10 learn it\n", .{ if (limit == 1) "with clipping" else "without clipping", score.learned });
++        try out.flush();
++    }
+ }
+ 
+-/// Word by word: the memory, and what it expects next.
+-fn read(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Recurrent) !void {
+-    var buffers: [2][64]f64 = undefined;
+-    var reader: Reader = .{ .net = net, .memory = buffers[0][0..8], .next = buffers[1][0..8] };
+-    while (true) {
+-        const words = corpus.draw(random, true);
+-        @memset(reader.memory, 0);
+-        for (0..words.len + 1) |i| {
+-            var chances: [corpus.vocabulary.len]f64 = undefined;
+-            reader.read(words.at(@as(isize, @intCast(i)) - 1), &chances);
+-            try out.writeAll("\x1b[2J\x1b[Hit has read: ");
+-            for (words.words[0..i]) |word| try out.print("{s} ", .{corpus.vocabulary[word]});
+-            try out.writeAll("\n\nits memory                 what could come next\n");
+-            for (reader.memory) |value| {
+-                const best = std.mem.findMax(f64, &chances);
+-                try bar(out, value);
+-                try out.print("      {s:<8} {d:>3.0}% ", .{ if (best == corpus.edge) "(end)" else corpus.vocabulary[best], 100 * chances[best] });
+-                for (0..@trunc(20 * chances[best])) |_| try out.writeAll("▒");
+-                try out.writeAll("\n");
+-                chances[best] = 0;
+-            }
+-            try pause(io, out, 1300);
++/// The slope goes back through 20 steps, with a different weight each time around.
++fn fade(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for ([_]f64{ 0.5, 0.8, 0.95, 1, 1.05, 1.15 }) |weight| {
++        try out.print("\x1b[2J\x1b[Heach step back: times {d}\n\n", .{weight});
++        for (0..21) |step| {
++            const slope = recalls.single(weight, step);
++            try out.print("{d:>3} ", .{step});
++            for (0..@min(60, @as(usize, @round(10 * slope)))) |_| try out.writeAll("█");
++            try out.print(" {d:.4}\n", .{slope});
++            try pause(io, out, 90);
+         }
+-        try pause(io, out, 1000);
+-    }
++        try pause(io, out, 1500);
++    };
+ }
+ 
+-/// It reads a sentence. Then the slope goes back, word by word, and gets a bar at each one.
+-fn back(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Recurrent) !void {
++/// New networks with small, normal and large weights. Two squares more on a bar are ten times as much.
++fn back(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    while (true) {
+-        const words = corpus.draw(random, true);
+-        const slopes = try memories.influence(arena.allocator(), net, words.words[0 .. words.len - 1], words.words[words.len - 1]);
+-        const most = slopes[std.mem.findMax(f64, slopes)];
+-        for (0..2 * slopes.len + 1) |turn| {
+-            try out.writeAll("\x1b[2J\x1b[H");
+-            for (slopes, 0..) |slope, i| {
+-                const forwards = turn < slopes.len;
+-                try out.print("{s:<9}", .{if (i <= turn) corpus.vocabulary[words.words[i]] else ""});
+-                if (!forwards and i + turn + 1 >= 2 * slopes.len) {
+-                    for (0..@max(1, @as(usize, @round(30 * slope / most)))) |_| try out.writeAll("█");
+-                    try out.print(" {d:.4}", .{slope});
+-                } else if (forwards and i == turn) try out.writeAll("↓");
++    while (true) for ([_]f64{ 0.5, 1, 1.5, 3 }) |gain| {
++        const one: Recall = try .init(arena.allocator(), random, .{ .distance = 24, .gain = gain });
++        recalls.fill(random, one.texts[0]);
++        const slopes = try memories.influence(arena.allocator(), one.net, one.texts[0], one.texts[0][0]);
++        try out.print("\x1b[2J\x1b[Ha new network, its own weights times {d}\nsteps back  0.000001           1     1000000\n", .{gain});
++        for (0..slopes.len) |step| {
++            const size = slopes[slopes.len - 1 - step] / slopes[slopes.len - 1];
++            try out.print("{d:>10}  ", .{step});
++            const long: usize = @round(std.math.clamp(20 + 2 * @log10(size), 0, 40));
++            for (0..long) |_| try out.writeAll("█");
++            try out.print(" {e:.1}\n", .{size});
++            try pause(io, out, 90);
++        }
++        try pause(io, out, 1500);
++        _ = arena.reset(.retain_capacity);
++    };
++}
++
++/// The same walk downhill twice: with a limit for the slope, and without.
++fn cliff(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for ([_]f64{ 5, std.math.inf(f64) }) |limit| {
++        var w: f64 = 1.25;
++        for (0..26) |step| {
++            try out.print("\x1b[2J\x1b[H{s}\n\n", .{if (limit == 5) "the slope is at most 5" else "without a limit"});
++            // The valley from the side: each column is a weight from 0.7 to 1.3.
++            for (0..12) |row| {
++                for (0..61) |col| {
++                    const at = 0.7 + 0.01 * @as(f64, @floatFromInt(col));
++                    const high = 11 - @min(11, recalls.cliff(at).loss);
++                    const own = @abs(at - w) < 0.005;
++                    const top: usize = @round(high);
++                    try out.writeAll(if (own and row + 1 == @max(1, top)) "\x1b[31m●\x1b[0m" else if (row >= top) "░" else " ");
++                }
+                 try out.writeAll("\n");
+             }
+-            if (turn >= slopes.len) try out.print("\nnext came \"{s}\", and the slope goes back\n", .{corpus.vocabulary[words.words[words.len - 1]]});
+-            try pause(io, out, 450);
++            try out.print("\nstep {d}: weight {d:.3}, slope {d:.1}\n", .{ step, w, recalls.cliff(w).slope });
++            if (w < 0.7) {
++                try out.writeAll("it jumped out of the picture\n");
++                break;
++            }
++            try pause(io, out, 180);
++            w = recalls.walk(w, limit);
+         }
+         try pause(io, out, 2000);
+-        _ = arena.reset(.retain_capacity);
+-    }
++    };
+ }
+ 
+-/// A new network learns, and writes a sentence every few batches. Those that the grammar doesn't allow are red.
+-fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// Three networks learn at the same time: one has to look back 5 steps, one 20, and one 100.
++fn recall(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
++    const distances = [_]usize{ 5, 20, 100 };
+     while (true) {
+-        var study: Study = try .init(arena.allocator(), random, 8, 1000);
+-        var reader: Reader = try .init(arena.allocator(), study.net);
+-        try out.writeAll("\x1b[2J\x1b[Hbatches   loss\n");
+-        for (0..50) |turn| {
+-            // Often at the beginning, when the most happens.
+-            for (0..if (turn < 20) 5 else 30) |_| _ = try study.batch(&scratch, random);
+-            var buffer: [corpus.longest + 1]u8 = undefined;
+-            const words = memories.write(&reader, random, &buffer);
+-            try out.print("{d:>7} {d:>6.2}   {s}", .{ study.done, memories.judge(&reader, random, true, 200), if (corpus.allows(words)) "\x1b[32m" else "\x1b[31m" });
+-            try sentence(out, words);
+-            try out.writeAll("\x1b[0m\n");
+-            try pause(io, out, 200);
++        var three: [3]Recall = undefined;
++        for (&three, distances) |*one, distance| one.* = try .init(arena.allocator(), random, .{ .distance = distance });
++        for (0..60) |turn| {
++            try out.print("\x1b[2J\x1b[Hafter {d} batches\n\nsteps back   right answers\n", .{10 * turn});
++            for (&three, distances) |*one, distance| {
++                const right = try one.right(scratch.allocator(), random);
++                try out.print("{d:>10}   ", .{distance});
++                for (0..40) |i| try out.writeAll(if (25 * i < right) "█" else "·");
++                try out.print(" {d}%\n", .{right / 10});
++                for (0..10) |_| _ = try one.batch(&scratch, random);
++            }
++            try out.writeAll("             ^ guessing gets 25%\n");
++            try pause(io, out, 60);
+         }
+-        try pause(io, out, 3000);
++        try pause(io, out, 2500);
+         _ = arena.reset(.retain_capacity);
+     }
+ }
+-
+-/// It writes and writes, one word at a time.
+-fn write(io: std.Io, random: std.Random, out: *std.Io.Writer, net: Recurrent) !void {
+-    var buffers: [2][64]f64 = undefined;
+-    var reader: Reader = .{ .net = net, .memory = buffers[0][0..8], .next = buffers[1][0..8] };
+-    var right: usize = 0;
+-    var all: usize = 0;
+-    while (true) {
+-        var buffer: [corpus.longest + 1]u8 = undefined;
+-        const words = memories.write(&reader, random, &buffer);
+-        for (words, 0..) |word, i| {
+-            try out.print("{s}{s}", .{ if (i == 0) "" else " ", corpus.vocabulary[word] });
+-            try pause(io, out, 90);
+-        }
+-        all += 1;
+-        right += @intFromBool(corpus.allows(words));
+-        try out.print(".{s}   \x1b[2m{d} of {d}\x1b[0m\n", .{ if (corpus.allows(words)) "" else "  \x1b[31mno sentence\x1b[0m", right, all });
+-        try pause(io, out, 250);
+-    }
+-}
+ 
+ test {
+-    _ = corpus;
+     _ = memories;
++    _ = recalls;
+     _ = @import("agama.zig");
+     _ = @import("bayes.zig");
+     _ = @import("confidence.zig");
+diff --git src/recall.zig src/recall.zig
+new file mode 100644
+--- /dev/null
++++ src/recall.zig
+@@ -0,0 +1,193 @@
++//! How far back can a network remember? It sees a word, then others that say nothing, and at the end it's asked for the first one.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const graphs = @import("graph.zig");
++const memories = @import("memory.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++const Optimizer = @import("optimizer.zig").Optimizer;
++
++/// The slope after `steps` steps back through a memory of a single number: multiplied by the same weight each time.
++pub fn single(weight: f64, steps: usize) f64 {
++    var slope: f64 = 1;
++    for (0..steps) |_| slope *= weight;
++    return slope;
++}
++
++/// If all slopes together are longer than `limit`, it makes them shorter, all by the same factor. Returns how long they were.
++pub fn clip(params: []const Grid, limit: f64) f64 {
++    var sum: f64 = 0;
++    for (params) |param| for (param.slopes) |slope| {
++        sum += slope * slope;
++    };
++    const length = @sqrt(sum);
++    if (length > limit) for (params) |param| for (param.slopes) |*slope| {
++        slope.* *= limit / length;
++    };
++    return length;
++}
++
++/// One of these is the first word, and has to be remembered.
++pub const answers = 4;
++/// Then come words that say nothing, 4 to 7, and at the end the question.
++pub const question = 2 * answers;
++
++pub fn fill(random: std.Random, text: []u8) void {
++    text[0] = random.uintLessThan(u8, answers);
++    for (text[1 .. text.len - 1]) |*word| word.* = answers + random.uintLessThan(u8, answers);
++    text[text.len - 1] = question;
++}
++
++pub const Options = struct {
++    distance: usize,
++    kind: @FieldType(Optimizer, "kind") = .adam,
++    rate: f64 = 0.01,
++    /// The memory's own weights are this many times as large at the start.
++    gain: f64 = 1,
++    limit: f64 = 1,
++};
++
++pub const Recall = struct {
++    net: memories.Recurrent,
++    optimizer: Optimizer,
++    texts: [16][]u8,
++    limit: f64,
++    /// How many batches in a row had a loss below 0.1.
++    streak: usize = 0,
++
++    pub fn init(arena: Allocator, random: std.Random, options: Options) !Recall {
++        const net: memories.Recurrent = try .init(arena, random, question + 1, 16);
++        for (net.params[1].values) |*w| w.* *= options.gain;
++        var texts: [16][]u8 = undefined;
++        for (&texts) |*text| text.* = try arena.alloc(u8, options.distance + 1);
++        return .{ .net = net, .optimizer = try .init(arena, options.kind, options.rate, net.params), .texts = texts, .limit = options.limit };
++    }
++
++    /// Reads 16 texts, and learns only from the guess at the end.
++    pub fn batch(recall: *Recall, scratch: *std.heap.ArenaAllocator, random: std.Random) !f64 {
++        defer _ = scratch.reset(.retain_capacity);
++        for (recall.texts) |text| fill(random, text);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const own = try recall.net.leaves(&graph);
++        var memory = try recall.net.empty(&graph, recall.texts.len);
++        for (0..recall.texts[0].len) |t| {
++            var words: [16]u8 = undefined;
++            for (&words, recall.texts) |*word, text| word.* = text[t];
++            memory = try recall.net.read(&graph, own, memory, &words);
++        }
++        var firsts: [16]usize = undefined;
++        for (&firsts, recall.texts) |*first, text| first.* = text[0];
++        const cost = try graph.cost(try recall.net.scores(&graph, own, memory), &firsts);
++        graph.backward(cost);
++        _ = clip(recall.net.params, recall.limit);
++        recall.optimizer.step(recall.net.params);
++        const loss = graph.at(cost).values[0];
++        recall.streak = if (loss < 0.1) recall.streak + 1 else 0;
++        return loss;
++    }
++
++    /// Learns until it knows the answer 20 batches in a row, or gives up. Returns how many batches it took.
++    pub fn learn(recall: *Recall, scratch: *std.heap.ArenaAllocator, random: std.Random, most: usize) !?usize {
++        for (0..most) |done| {
++            _ = try recall.batch(scratch, random);
++            if (recall.streak == 20) return done + 1;
++        }
++        return null;
++    }
++
++    /// How many of a thousand new texts it gets right. Guessing gets 250.
++    pub fn right(recall: *Recall, arena: Allocator, random: std.Random) !usize {
++        var reader: memories.Reader = try .init(arena, recall.net);
++        const text = recall.texts[0];
++        var count: usize = 0;
++        for (0..1000) |_| {
++            fill(random, text);
++            @memset(reader.memory, 0);
++            var chances: [question + 1]f64 = undefined;
++            for (text) |word| reader.read(word, &chances);
++            count += @intFromBool(std.mem.findMax(f64, &chances) == text[0]);
++        }
++        return count;
++    }
++};
++
++/// A memory of a single number that starts at 1 and is multiplied by `w` twelve times. It should be 1 at the end.
++pub fn cliff(w: f64) struct { loss: f64, slope: f64 } {
++    const off = single(w, 12) - 1;
++    return .{ .loss = off * off, .slope = 2 * off * 12 * single(w, 11) };
++}
++
++/// One step downhill. The slope is never longer than `limit`.
++pub fn walk(w: f64, limit: f64) f64 {
++    return w - 0.005 * std.math.clamp(cliff(w).slope, -limit, limit);
++}
++
++test "a slope fades below 1 and explodes above it" {
++    try std.testing.expectApproxEqAbs(0.1216, single(0.9, 20), 1e-4);
++    try std.testing.expectApproxEqAbs(6.7275, single(1.1, 20), 1e-4);
++    try std.testing.expect(single(0.9, 100) < 3e-5);
++    try std.testing.expect(single(1.1, 100) > 13_000);
++}
++
++test "clipping shortens all slopes together and keeps their direction" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const params = [_]Grid{ try .init(arena.allocator(), 1, 1), try .init(arena.allocator(), 1, 1) };
++    params[0].slopes[0] = 3;
++    params[1].slopes[0] = -4;
++    try std.testing.expectEqual(5, clip(&params, 10)); // short enough, so nothing happens
++    try std.testing.expectEqual(3, params[0].slopes[0]);
++    try std.testing.expectEqual(5, clip(&params, 1));
++    try std.testing.expectApproxEqAbs(0.6, params[0].slopes[0], 1e-12);
++    try std.testing.expectApproxEqAbs(-0.8, params[1].slopes[0], 1e-12);
++}
++
++test "the first word is one of the answers, and the last one asks" {
++    var prng: std.Random.DefaultPrng = .init(29);
++    var text: [8]u8 = undefined;
++    for (0..100) |_| {
++        fill(prng.random(), &text);
++        try std.testing.expect(text[0] < answers);
++        for (text[1..7]) |word| try std.testing.expect(word >= answers and word < question);
++        try std.testing.expectEqual(question, text[7]);
++    }
++}
++
++test "it learns to recall a word from three steps ago" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(29);
++    var recall: Recall = try .init(arena.allocator(), prng.random(), .{ .distance = 3 });
++    try std.testing.expect(try recall.learn(&scratch, prng.random(), 300) != null);
++    try std.testing.expect(try recall.right(arena.allocator(), prng.random()) > 950);
++}
++
++test "the slope at the cliff agrees with the measured one" {
++    for ([_]f64{ 0.7, 1, 1.2 }) |w| {
++        const measured = (cliff(w + 1e-6).loss - cliff(w - 1e-6).loss) / 2e-6;
++        try std.testing.expectApproxEqAbs(measured, cliff(w).slope, 1e-3);
++    }
++}
++
++test "without a limit it jumps off the cliff, with one it arrives" {
++    try std.testing.expect(walk(1.25, std.math.inf(f64)) < -10);
++    var w: f64 = 1.25;
++    for (0..60) |_| w = walk(w, 5);
++    try std.testing.expectApproxEqAbs(1, w, 1e-3);
++}

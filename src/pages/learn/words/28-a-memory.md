@@ -103,10 +103,8 @@ Then test its memory. Take 200 pairs of long sentences that are the same, except
 
 Tests first: with $U = 0$, the first word makes no difference to the last guess. The reader and the graph agree. And a text of a single word and its follower gives the same slopes as a normal network with one layer. Then make the table. How many numbers does it need for this grammar?
 
+If you'd like more: let it read your story from the last step, with the tokens from your tokenizer as its words. The grammar is gone now, so there's no best loss to compare with. Keep the last tenth of the story for testing. What does it write? And how soon does the loss for that last tenth begin to rise?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Let it read your story from the last step, with the tokens from your tokenizer as its words. The grammar is gone now, so there's no best loss to compare with. Keep the last tenth of the story for testing. What does it write? And how soon does the loss for that last tenth begin to rise?
