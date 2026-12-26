@@ -1,0 +1,73 @@
+{{-- More and more trees vote, and the border calms down (the Trees and forests page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { moons } from '~/moons.ts'
+  import { forest, map, right } from '~/tree.ts'
+  const MOST = 60
+  const rows = moons(6, 120)
+  const others = moons(7, 600)
+  const all = forest(rows, MOST, chance(16))
+  let count = state(1)
+  let only = state(false)
+  const trees = () => (only ? [all[count - 1]!] : all.slice(0, count))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    count = count >= MOST ? 1 : count + 1
+    timer = setTimeout(tick, count >= MOST ? 2000 : count < 8 ? 700 : 150)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      count = MOST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-2.4 -1.6 4.8 3.2"
+    role="img"
+    aria-label="Orange and blue points, and a map whose border gets calmer with more trees"
+  >
+    <path class="fill" style="stroke: none" [d]="map(trees())" />
+    <path class="grid" [d]="grid(-2.4, -1.6, 4.8, 3.2, 0.4)" />
+    @for (row of rows; track $index) {
+      <circle [class]="row.yes ? 'rider' : 'dot'" r="0.045" [cx]="row.x" [cy]="-row.y" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="only" (click)="only = !only">Only the last tree</button>
+    <label
+      >Trees
+      <input type="range" min="1" max="60" step="1" [value]="count" (input)="count = Number($event.target.value)" />
+      <output>{{ count }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ only ? 'tree number ' + count : 'trees that vote: ' + count }}: {{ (100 * right(trees(), others)).toFixed(1) }}%
+    right on 600 others
+  </p>
+  <figcaption>
+    A square is 0.4 wide and high. Every tree has learned from its own draw of the 120 points. Press "Only the last
+    tree" and look at them one by one. How different are they?
+  </figcaption>
+</figure>

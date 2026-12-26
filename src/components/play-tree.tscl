@@ -1,0 +1,87 @@
+{{-- A tree that may ask more and more questions, and its map (the Trees and forests page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { moons } from '~/moons.ts'
+  import { grow, leaves, map, right, type Tree } from '~/tree.ts'
+  const rows = moons(6, 120)
+  const others = moons(7, 600)
+  let depth = state(2)
+  const tree = () => grow(rows, depth)
+  // Each question cuts only its own box, so the lines get shorter.
+  const cuts = (at: Tree, left: number, right: number, low: number, high: number): string => {
+    if (!at.question) return ''
+    const { input, edge, below, above } = at.question
+    return input === 'x'
+      ? 'M' +
+          edge.toFixed(3) +
+          ' ' +
+          -low +
+          'V' +
+          -high +
+          cuts(below, left, edge, low, high) +
+          cuts(above, edge, right, low, high)
+      : 'M' +
+          left +
+          ' ' +
+          (-edge).toFixed(3) +
+          'H' +
+          right +
+          cuts(below, left, right, low, edge) +
+          cuts(above, left, right, edge, high)
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    depth = depth >= 10 ? 0 : depth + 1
+    timer = setTimeout(tick, depth >= 10 ? 2000 : 900)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      depth = 10
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-2.4 -1.6 4.8 3.2" role="img" aria-label="Orange and blue points, and a map cut into boxes">
+    <path class="fill" style="stroke: none" [d]="map([tree()])" />
+    <path class="grid" [d]="grid(-2.4, -1.6, 4.8, 3.2, 0.4)" />
+    <path class="goal" [d]="cuts(tree(), -2.4, 2.4, -1.6, 1.6)" />
+    @for (row of rows; track $index) {
+      <circle [class]="row.yes ? 'rider' : 'dot'" r="0.045" [cx]="row.x" [cy]="-row.y" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Questions
+      <input type="range" min="0" max="10" step="1" [value]="depth" (input)="depth = Number($event.target.value)" />
+      <output>{{ depth }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ leaves(tree()) }} leaves: {{ (100 * right([tree()], rows)).toFixed(1) }}% right on what it learned,
+    {{ (100 * right([tree()], others)).toFixed(1) }}% on 600 others
+  </p>
+  <figcaption>
+    A square is 0.4 wide and high. Each blue line is one question, and the pale area is where the tree says orange.
+    Where does it begin to cut out boxes for single points?
+  </figcaption>
+</figure>
