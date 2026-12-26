@@ -1,0 +1,102 @@
+{{-- An arrow that goes round, and where a matrix moves it: is there a direction that only stretches? (the Eigenvectors page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  // Each matrix with the directions it only stretches, in degrees.
+  const matrices = [
+    { name: '2, 1 / 1, 2', m: [2, 1, 1, 2], lines: [45, 135] },
+    { name: '1, 1 / 0, 1', m: [1, 1, 0, 1], lines: [0] },
+    { name: 'Quarter turn', m: [0, -1, 1, 0], lines: [] },
+  ]
+  let which = state(0)
+  let degrees = state(20)
+  let hold = 0
+  const rad = (n: number) => (n * Math.PI) / 180
+  const v = () => [Math.cos(rad(degrees)), Math.sin(rad(degrees))]
+  const moved = () => {
+    const [a, b, c, d] = matrices[which]!.m
+    const [x, y] = v()
+    return [a! * x! + b! * y!, c! * x! + d! * y!]
+  }
+  const turned = () => {
+    const [x, y] = v()
+    const [p, q] = moved()
+    return Math.round((Math.atan2(x! * q! - y! * p!, x! * p! + y! * q!) * 1800) / Math.PI) / 10
+  }
+  const only = () => matrices[which]!.lines.some((line) => (degrees - line) % 180 === 0)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // A moment's rest where the matrix only stretches.
+    if (only() && hold < 25) hold++
+    else {
+      hold = 0
+      degrees = (degrees + 1) % 360
+    }
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      degrees = 45
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-4 -3 8 6"
+    role="img"
+    aria-label="An orange arrow that goes round, a blue one where the matrix moves it, and thin lines along the directions that are only stretched"
+  >
+    <path class="grid" [d]="grid(-4, -3, 8, 6)" />
+    @for (line of matrices[which].lines; track line) {
+      <path class="ring" d="M-6 0H6" [transform]="'rotate(' + -line + ')'" />
+    }
+    <path class="goal" [d]="'M0 0L' + moved()[0] + ' ' + -moved()[1]" />
+    <circle class="dot" r="0.1" [cx]="moved()[0]" [cy]="-moved()[1]" />
+    <path class="path" [d]="'M0 0L' + v()[0] + ' ' + -v()[1]" />
+    <circle class="rider" r="0.1" [cx]="v()[0]" [cy]="-v()[1]" />
+  </svg>
+  <div class="play-controls">
+    @for (one of matrices; track one.name; let i = $index) {
+      <button type="button" [aria-pressed]="which === i" (click)="which = i">{{ one.name }}</button>
+    }
+    <label
+      >Direction
+      <input
+        type="range"
+        min="0"
+        max="360"
+        step="1"
+        [value]="degrees"
+        (input)="degrees = Number($event.target.value)"
+      />
+      <output>{{ degrees + '°' }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    turned by {{ turned().toFixed(1) }}°, now {{ Math.hypot(moved()[0]!, moved()[1]!).toFixed(2) }} long
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. Orange is the arrow, blue is where the matrix moves it. Turn it until both lie on one
+    line. How many such lines does each matrix have?
+  </figcaption>
+</figure>

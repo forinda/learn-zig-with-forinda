@@ -100,10 +100,8 @@ The square root of $s$ is the number whose square is $s$. So you're looking for 
 
 Tests first: `root(2)` agrees with `@sqrt(2)` after 6 steps, starting from 2. Also for 0.01, for 1, and for a million, but how many steps does it take there? What should happen at 0, and with a negative number?
 
+If you'd like more: work out sine with a series. Its slope at 0 is 1, its bend 0, the next one −1, the next 0, and then it all repeats. So which parts are left? Write it, and compare it with `@sin` from 0 to 100. It gets worse and worse. Why, and what can you do about it with what you know about waves?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Work out sine with a series. Its slope at 0 is 1, its bend 0, the next one −1, the next 0, and then it all repeats. So which parts are left? Write it, and compare it with `@sin` from 0 to 100. It gets worse and worse. Why, and what can you do about it with what you know about waves?

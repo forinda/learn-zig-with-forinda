@@ -1,0 +1,80 @@
+{{-- The same matrix again and again: every arrow ends up along the strongest direction (the Eigenvectors page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let degrees = state(100)
+  let times = state(8)
+  // 2, 1 / 1, 2 stretches the part along 45 degrees by 3 each time, and the part across it by 1.
+  const at = (i: number) => {
+    const along = Math.cos(((degrees - 45) * Math.PI) / 180)
+    const across = Math.sin(((degrees - 45) * Math.PI) / 180) / 3 ** i
+    return 45 + (Math.atan2(across, along) * 180) / Math.PI
+  }
+  const place = (i: number) => [3 * Math.cos((at(i) * Math.PI) / 180), -3 * Math.sin((at(i) * Math.PI) / 180)]
+  const all = () => Array.from({ length: times + 1 }, (_, i) => place(i))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    times = times >= 8 ? 0 : times + 1
+    if (times === 0) degrees = (degrees + 77) % 360
+    timer = setTimeout(tick, times >= 8 ? 1500 : 500)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      times = 8
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-4 -4 8 8" role="img" aria-label="An arrow that swings towards a slanted line, a little less each time">
+    <path class="grid" [d]="grid(-4, -4, 8, 8)" />
+    <path class="ring" d="M-4 4L4 -4M-4 -4L4 4" />
+    @for (p of all(); track $index) {
+      <path class="goal" [d]="'M0 0L' + p[0] + ' ' + p[1]" />
+    }
+    <path class="path" [d]="'M0 0L' + place(times)[0] + ' ' + place(times)[1]" />
+    <circle class="rider" r="0.13" [cx]="place(times)[0]" [cy]="place(times)[1]" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Start
+      <input
+        type="range"
+        min="0"
+        max="360"
+        step="1"
+        [value]="degrees"
+        (input)="degrees = Number($event.target.value)"
+      />
+      <output>{{ degrees + '°' }}</output></label
+    >
+    <label
+      >Times
+      <input type="range" min="0" max="8" step="1" [value]="times" (input)="times = Number($event.target.value)" />
+      <output>{{ times }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">after {{ times }} times it points to {{ ((at(times) + 360) % 360).toFixed(2) }}°</p>
+  <figcaption>
+    A square is 1 wide and 1 high. The arrows are drawn equally long, or you'd soon see nothing of them. From which
+    start does it never get to the line from bottom left to top right?
+  </figcaption>
+</figure>

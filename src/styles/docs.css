@@ -653,6 +653,9 @@ figure.diagram svg {
 .play .rider {
   fill: var(--brand);
 }
+.play .dot {
+  fill: var(--accent);
+}
 .play-controls {
   display: flex;
   flex-wrap: wrap;

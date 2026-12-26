@@ -1,0 +1,475 @@
+diff --git src/eigen.zig src/eigen.zig
+new file mode 100644
+--- /dev/null
++++ src/eigen.zig
+@@ -0,0 +1,122 @@
++//! Directions that a matrix only stretches, and the ones in which data differs most.
++
++const std = @import("std");
++const Matrix = @import("matrix.zig").Matrix;
++
++/// A direction that a matrix only stretches, and how much: an eigenvector and its eigenvalue.
++pub fn Pair(comptime size: usize) type {
++    return struct { stretch: f64, direction: [size]f64, rounds: usize };
++}
++
++/// The direction that gets stretched most, for a matrix that's its own mirror image (`m[i][j] == m[j][i]`): use it again and
++/// again, and make the arrow 1 long each time.
++pub fn strongest(comptime size: usize, m: Matrix(size, size)) Pair(size) {
++    var v: [size]f64 = undefined;
++    for (&v, 1..) |*number, i| number.* = 1 / @as(f64, @floatFromInt(i)); // not in line with any special direction, one hopes
++    v = unit(v);
++    for (1..10_000) |round| {
++        const moved = m.move(v);
++        const next = unit(moved);
++        // Twice in a row the same, or exactly turned round: it has arrived.
++        const same = 1 - @abs(dot(next, v)) < 1e-15;
++        const stretch = dot(moved, v);
++        v = next;
++        if (same) return .{ .stretch = stretch, .direction = v, .rounds = round };
++    }
++    return .{ .stretch = dot(m.move(v), v), .direction = v, .rounds = 10_000 };
++}
++
++/// The matrix without what it does in this direction. Then the second strongest is the strongest.
++pub fn without(comptime size: usize, m: Matrix(size, size), pair: Pair(size)) Matrix(size, size) {
++    var out = m;
++    for (&out.numbers, pair.direction) |*row, a| {
++        for (row, pair.direction) |*number, b| number.* -= pair.stretch * a * b;
++    }
++    return out;
++}
++
++pub fn dot(a: anytype, b: @TypeOf(a)) f64 {
++    var sum: f64 = 0;
++    for (a, b) |x, y| sum += x * y;
++    return sum;
++}
++
++fn unit(v: anytype) @TypeOf(v) {
++    const length = @sqrt(dot(v, v));
++    if (length == 0) return v;
++    var out = v;
++    for (&out) |*number| number.* /= length;
++    return out;
++}
++
++/// The average of each column.
++pub fn middle(comptime size: usize, rows: []const [size]f64) [size]f64 {
++    var out: [size]f64 = @splat(0);
++    for (rows) |row| for (&out, row) |*sum, number| {
++        sum.* += number / @as(f64, @floatFromInt(rows.len));
++    };
++    return out;
++}
++
++/// How the columns differ together: for each two of them, the average of both distances from the middle, multiplied.
++pub fn covariance(comptime size: usize, rows: []const [size]f64) Matrix(size, size) {
++    const centre = middle(size, rows);
++    var out: Matrix(size, size) = .{ .numbers = @splat(@splat(0)) };
++    for (rows) |row| for (&out.numbers, row, centre) |*sums, a, ca| {
++        for (sums, row, centre) |*sum, b, cb| sum.* += (a - ca) * (b - cb) / @as(f64, @floatFromInt(rows.len));
++    };
++    return out;
++}
++
++const example: Matrix(2, 2) = .{ .numbers = .{ .{ 2, 1 }, .{ 1, 2 } } };
++
++test "the matrix only stretches its own directions" {
++    const first = strongest(2, example);
++    const second = strongest(2, without(2, example, first));
++    try std.testing.expectApproxEqAbs(3, first.stretch, 1e-9);
++    try std.testing.expectApproxEqAbs(1, second.stretch, 1e-9);
++    for ([_]Pair(2){ first, second }) |pair| {
++        for (example.move(pair.direction), pair.direction) |moved, number| try std.testing.expectApproxEqAbs(pair.stretch * number, moved, 1e-6);
++    }
++    // They stand at right angles to each other.
++    try std.testing.expectApproxEqAbs(0, dot(first.direction, second.direction), 1e-6);
++}
++
++test "all stretches together are the sum of the diagonal" {
++    const m: Matrix(4, 4) = .{ .numbers = .{ .{ 4, 1, 0, 2 }, .{ 1, 3, 1, 0 }, .{ 0, 1, 5, 1 }, .{ 2, 0, 1, 6 } } };
++    var rest = m;
++    var sum: f64 = 0;
++    for (0..4) |_| {
++        const pair = strongest(4, rest);
++        sum += pair.stretch;
++        rest = without(4, rest, pair);
++    }
++    try std.testing.expectApproxEqAbs(4 + 3 + 5 + 6, sum, 1e-6);
++}
++
++test "points along a slanted line, far from 0, 0" {
++    // Along 2, 1 they differ a lot, and across it only a little.
++    var rows: [40][2]f64 = undefined;
++    for (&rows, 0..) |*row, i| {
++        const along = @as(f64, @floatFromInt(i)) - 19.5;
++        const across: f64 = if (i % 2 == 0) 0.1 else -0.1;
++        row.* = .{ 100 + 2 * along - across, -300 + along + 2 * across };
++    }
++    const first = strongest(2, covariance(2, &rows));
++    try std.testing.expectApproxEqAbs(0.5, first.direction[1] / first.direction[0], 1e-3);
++}
++
++test "no direction shows more of the spread than the strongest" {
++    const first = strongest(2, example);
++    for (0..180) |degrees| {
++        const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(degrees)));
++        const v = [_]f64{ @cos(angle), @sin(angle) };
++        try std.testing.expect(dot(v, example.move(v)) <= first.stretch + 1e-9);
++    }
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,10 +1,16 @@
+-//! ai: artificial intelligence from the ground up. Step 5: how a curve bends, and how large a step may be.
+-//! `zig build run` prints numbers. `zig build run -- touch`, `series` and `rate` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 6: directions that only stretch, and a picture of words.
++//! `zig build run` prints numbers and the words. `zig build run -- around`, `power`, `cloud` and `words` move until you press
++//! Ctrl+C.
+ 
+ const std = @import("std");
+-const taylor = @import("taylor.zig");
+-const Value = taylor.Value;
++const eigen = @import("eigen.zig");
++const Matrix = @import("matrix.zig").Matrix;
+ const Plot = @import("plot.zig").Plot;
++const words = @import("words.zig").words;
++
++/// A character is twice as high as it's wide, so this window doesn't squeeze what's in it.
++const window: @import("plot.zig").Window = .{ .left = -6, .right = 6 };
++const example: Matrix(2, 2) = .{ .numbers = .{ .{ 2, 1 }, .{ 1, 2 } } };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [16384]u8 = undefined;
+@@ -13,123 +19,167 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, touch, series, rate };
++    const Mode = enum { all, around, power, cloud, words };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("touch, series or rate\n");
++        return out.writeAll("around, power, cloud or words\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     switch (mode) {
+         .all => try all(out),
+-        .touch => try touch(init.io, out),
+-        .series => try series(init.io, out),
+-        .rate => try rates(init.io, out),
++        .around => try around(init.io, out),
++        .power => try power(init.io, out),
++        .cloud => try cloud(init.io, out),
++        .words => try morph(init.io, out),
+     }
+ }
+ 
+ fn all(out: *std.Io.Writer) !void {
+-    const here = Value.exp(.variable(0));
+-    try out.writeAll("e^x near 0      real       line   parabola\n");
+-    for ([_]f64{ 1, 0.5, 0.1, 0.01 }) |h| {
+-        try out.print("{d:>10} {d:>9.6}  {d:>9.6}  {d:>9.6}\n", .{ h, @exp(h), taylor.line(here, h), taylor.parabola(here, h) });
+-    }
+-
+-    try out.writeAll("\nparts   e^1 from its series\n");
+-    for ([_]usize{ 1, 2, 3, 4, 5, 8, 12, 18 }) |parts| try out.print("{d:>5}   {d:.12}\n", .{ parts, taylor.exp(1, parts) });
+-
+-    try out.writeAll("\nx after 10 steps from 1    bend 1        bend 4\n");
+-    for ([_]f64{ 0.1, 0.25, 0.45, 0.55, 1, 2.1 }) |rate| {
+-        try out.print("rate {d:>4}          ", .{rate});
+-        for ([_]f64{ 1, 4 }) |bend| {
+-            var x: f64 = 1;
+-            for (0..10) |_| x -= rate * bend * x;
+-            try out.print(" {d:>13.5}", .{x});
+-        }
+-        try out.writeAll("\n");
++    try out.writeAll("again and again, from 1, 0\n");
++    var v = [_]f64{ 1, 0 };
++    for (0..7) |i| {
++        const angle = std.math.radiansToDegrees(std.math.atan2(v[1], v[0]));
++        try out.print("{d}   {d:>5}, {d:>4}   {d:>6.2} degrees\n", .{ i, v[0], v[1], angle });
++        v = example.move(v);
+     }
+-
+-    try out.writeAll("\ndownhill on e^x - 2x from 2     rate 0.1        Newton\n");
+-    var slow: f64 = 2;
+-    var fast: f64 = 2;
+-    for (1..7) |i| {
+-        slow -= 0.1 * taylor.dip(.variable(slow)).slope;
+-        fast = taylor.newton(taylor.dip, fast);
+-        try out.print("step {d}                  {d:>14.10} {d:>14.10}\n", .{ i, slow, fast });
++
++    const picture: Picture = .init();
++    try out.writeAll("\nthe 8 directions of the words, and how much of the spread each one has\n");
++    var rest = picture.spread;
++    var total: f64 = 0;
++    for (0..8) |i| total += picture.spread.numbers[i][i];
++    for (0..8) |i| {
++        const pair = eigen.strongest(8, rest);
++        rest = eigen.without(8, rest, pair);
++        try out.print("{d}  {d:>6.3}  {d:>5.1}%  after {d} rounds\n", .{ i + 1, pair.stretch, 100 * pair.stretch / total, pair.rounds });
+     }
+-    try out.print("ln 2                    {d:>14.10}\n", .{@log(@as(f64, 2))});
++    try out.writeAll("\n");
++    try picture.plot(1).write(out);
+ }
+ 
+-/// A point goes along e^x - 2x, with the line and the parabola that fit there.
+-fn touch(io: std.Io, out: *std.Io.Writer) !void {
+-    var time: f64 = 0;
+-    while (true) : (time += 0.04) {
+-        const x = 0.4 + 1.6 * @sin(time);
+-        const here = taylor.dip(.variable(x));
+-        var plot: Plot = .init(.{ .left = -3, .right = 3, .low = -1, .high = 7 });
+-        for (0..481) |i| {
+-            const h = -3 + @as(f64, @floatFromInt(i)) / 80 - x;
+-            plot.dot(x + h, taylor.line(here, h), '.');
+-            plot.dot(x + h, taylor.parabola(here, h), 'p');
+-        }
+-        for (0..481) |i| {
+-            const other = -3 + @as(f64, @floatFromInt(i)) / 80;
+-            plot.dot(other, taylor.at(taylor.dip, other), '*');
++/// The words' 8 numbers, looked at from the side where they differ most.
++const Picture = struct {
++    centre: [8]f64,
++    spread: Matrix(8, 8),
++    first: [8]f64,
++    second: [8]f64,
++
++    fn init() Picture {
++        var rows: [words.len][8]f64 = undefined;
++        for (&rows, words) |*row, word| row.* = word[1];
++        const spread = eigen.covariance(8, &rows);
++        const first = eigen.strongest(8, spread);
++        const second = eigen.strongest(8, eigen.without(8, spread, first));
++        return .{ .centre = eigen.middle(8, &rows), .spread = spread, .first = first.direction, .second = second.direction };
++    }
++
++    /// 0: simply the first two of the 8 numbers. 1: the two strongest directions. And everything between.
++    fn plot(picture: Picture, part: f64) Plot {
++        var out: Plot = .init(.{ .left = -1.6, .right = 1.6, .low = -1.2, .high = 1.2 });
++        for (words) |word| {
++            var away = word[1];
++            for (&away, picture.centre) |*number, middle| number.* -= middle;
++            const x = eigen.dot(away, picture.first);
++            const y = eigen.dot(away, picture.second);
++            out.text(away[0] + (x - away[0]) * part, away[1] + (y - away[1]) * part, word[0]);
+         }
+-        plot.dot(x, here.y, 'O');
+-        var name: [64]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "x {d:>5.2}   slope {d:>5.2}   bend {d:>5.2}", .{ x, here.slope, here.bend }) catch unreachable);
+-        try pause(io, out, 50);
++        return out;
+     }
++};
++
++/// An arrow goes round, v, and the matrix moves it to M. Where do both point the same way?
++fn around(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for (0..180) |i| {
++        const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(2 * i)));
++        const v = [_]f64{ @cos(angle), @sin(angle) };
++        const moved = example.move(v);
++        var plot: Plot = .init(window);
++        plot.between(.{ 0, 0 }, moved, '.');
++        plot.between(.{ 0, 0 }, v, '*');
++        plot.dot(moved[0], moved[1], 'M');
++        plot.dot(v[0], v[1], 'v');
++        const turned = std.math.radiansToDegrees(std.math.atan2(v[0] * moved[1] - v[1] * moved[0], eigen.dot(v, moved)));
++        var name: [64]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "at {d:>3} degrees, turned by {d:>5.1}{s}", .{
++            2 * i, turned, if (@abs(turned) < 1.5) "   only stretched!" else "",
++        }) catch unreachable);
++        try pause(io, out, if (@abs(turned) < 0.7) 700 else 50);
++    };
+ }
+-
+-/// e^x, and its series with one more part each time.
+-fn series(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for (1..13) |parts| {
+-        var plot: Plot = .init(.{ .left = -5, .right = 3, .low = -3, .high = 9 });
+-        for (0..513) |i| {
+-            const x = -5 + @as(f64, @floatFromInt(i)) / 64;
+-            plot.dot(x, @exp(x), '.');
+-            plot.dot(x, taylor.exp(x, parts), '*');
++
++/// Whatever arrow you begin with, after a few times it lies along the strongest direction.
++fn power(io: std.Io, out: *std.Io.Writer) !void {
++    while (true) for ([_]f64{ 0, 100, 134, 200, 300 }) |degrees| {
++        const angle = std.math.degreesToRadians(degrees);
++        var v = [_]f64{ 3.5 * @cos(angle), 3.5 * @sin(angle) };
++        for (0..9) |i| {
++            var plot: Plot = .init(window);
++            plot.straight(0, 0, 1, '.');
++            plot.between(.{ 0, 0 }, v, '*');
++            plot.dot(v[0], v[1], 'v');
++            var name: [64]u8 = undefined;
++            try show(out, plot, std.fmt.bufPrint(&name, "from {d} degrees, {d} times over", .{ degrees, i }) catch unreachable);
++            // The same length again each time, or it would soon be out of the picture.
++            const moved = example.move(v);
++            const length = @sqrt(eigen.dot(moved, moved));
++            v = .{ 3.5 * moved[0] / length, 3.5 * moved[1] / length };
++            try pause(io, out, 500);
+         }
+-        var name: [32]u8 = undefined;
+-        try show(out, plot, std.fmt.bufPrint(&name, "{d} parts", .{parts}) catch unreachable);
+-        try pause(io, out, 900);
+     };
+ }
+-
+-/// Downhill in the bowl x²/2, whose bend is 1, with four rates.
+-fn rates(io: std.Io, out: *std.Io.Writer) !void {
+-    while (true) for ([_]f64{ 0.3, 1, 1.8, 2.05 }) |rate| {
+-        var plot: Plot = .init(.{ .left = -6, .right = 6, .low = -1, .high = 15 });
+-        for (0..769) |i| {
+-            const x = -6 + @as(f64, @floatFromInt(i)) / 64;
+-            plot.dot(x, x * x / 2, '.');
+-        }
+-        var x: f64 = 4;
+-        for (0..16) |i| {
+-            plot.dot(x, x * x / 2, 'O');
+-            var name: [64]u8 = undefined;
+-            try show(out, plot, std.fmt.bufPrint(&name, "rate {d}, step {d}: x {d:.3}", .{ rate, i, x }) catch unreachable);
+-            const next = x - rate * x;
+-            plot.between(.{ x, x * x / 2 }, .{ next, next * next / 2 }, '*');
+-            x = next;
+-            try pause(io, out, 300);
++
++/// A line turns in a cloud of points. How far apart are their shadows on it?
++fn cloud(io: std.Io, out: *std.Io.Writer) !void {
++    var prng: std.Random.DefaultPrng = .init(6);
++    const random = prng.random();
++    var points: [60][2]f64 = undefined;
++    for (&points) |*point| {
++        const along = 2 * random.floatNorm(f64);
++        const across = 0.6 * random.floatNorm(f64);
++        point.* = .{ 0.87 * along - 0.5 * across, 0.5 * along + 0.87 * across };
++    }
++    const spread = eigen.covariance(2, &points);
++    const best = eigen.strongest(2, spread);
++    while (true) for (0..90) |i| {
++        const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(2 * i)));
++        const v = [_]f64{ @cos(angle), @sin(angle) };
++        var plot: Plot = .init(window);
++        for (points) |point| plot.dot(point[0], point[1], '.');
++        for (points) |point| {
++            const shadow = eigen.dot(point, v);
++            plot.dot(shadow * v[0], shadow * v[1], '#');
+         }
+-        try pause(io, out, 1000);
++        var name: [64]u8 = undefined;
++        try show(out, plot, std.fmt.bufPrint(&name, "at {d:>3} degrees the spread is {d:.2}, at most {d:.2}", .{
++            2 * i, eigen.dot(v, spread.move(v)), best.stretch,
++        }) catch unreachable);
++        try pause(io, out, 60);
+     };
+ }
++
++/// From two of the eight numbers to the two strongest directions, and back.
++fn morph(io: std.Io, out: *std.Io.Writer) !void {
++    const picture: Picture = .init();
++    var time: f64 = 0;
++    while (true) : (time += 0.03) {
++        // A moment's rest at both ends.
++        const part = std.math.clamp(0.5 - 0.8 * @cos(time), 0, 1);
++        try show(out, picture.plot(part), if (part == 0) "the first two numbers" else if (part == 1) "the two strongest directions" else "");
++        try pause(io, out, 50);
++    }
++}
+ 
+ /// The plot over the last one: each line clears what's left of the old one.
+ fn show(out: *std.Io.Writer, plot: Plot, name: []const u8) !void {
+@@ -143,11 +193,12 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+ }
+ 
+ test {
+-    _ = taylor;
++    _ = eigen;
+     _ = @import("agama.zig");
+     _ = @import("derivative.zig");
+     _ = @import("functions.zig");
+     _ = @import("gradient.zig");
+     _ = @import("matrix.zig");
+     _ = @import("plot.zig");
++    _ = @import("taylor.zig");
+ }
+diff --git src/plot.zig src/plot.zig
+--- src/plot.zig
++++ src/plot.zig
+@@ -61,6 +61,25 @@ pub const Plot = struct {
+         }
+     }
+ 
++    /// A word that begins at a place. If something is there already, it moves up or down a line or two.
++    pub fn text(plot: *Plot, x: f64, y: f64, word: []const u8) void {
++        const w = plot.window;
++        if (!(x >= w.left and x <= w.right and y >= w.low and y <= w.high)) return;
++        const column: usize = @intFromFloat(@round((x - w.left) / (w.right - w.left) * (columns - 1)));
++        const start = @min(column, columns - word.len);
++        const l: isize = @intFromFloat(@round((w.high - y) / (w.high - w.low) * (lines - 1)));
++        for ([_]isize{ 0, 1, -1, 2, -2, 3, -3 }) |away| {
++            if (l + away < 0 or l + away >= lines) continue;
++            const place = plot.cells[@intCast(l + away)][start..][0..word.len];
++            for (place) |cell| {
++                if (std.ascii.isLower(cell)) break;
++            } else {
++                @memcpy(place, word);
++                return;
++            }
++        }
++    }
++
+     pub fn write(plot: Plot, out: *std.Io.Writer) !void {
+         for (plot.cells) |cells| try out.print("{s}\n", .{std.mem.trimEnd(u8, &cells, " ")});
+     }
+@@ -92,6 +111,14 @@ test "a line between two places, also straight up" {
+     for (plot.cells) |cells| try std.testing.expectEqual('*', cells[30]);
+ }
+ 
++test "a word moves out of another one's way" {
++    var plot: Plot = .init(.{});
++    plot.text(1, 1, "first");
++    plot.text(1, 1, "second");
++    try std.testing.expectEqualStrings("first", plot.cells[6][30..35]);
++    try std.testing.expectEqualStrings("second", plot.cells[7][30..36]);
++}
++
+ fn log(x: f64) f64 {
+     return @log(x);
+ }
+diff --git src/words.zig src/words.zig
+new file mode 100644
+--- /dev/null
++++ src/words.zig
+@@ -0,0 +1,33 @@
++//! The 24 words of the neural network project, with the 8 numbers its tagger has learned for each one. They're copied from a run of
++//! `code/projects/neuro/steps/09-tagger`, which prints none of them itself.
++
++pub const Word = struct { []const u8, [8]f64 };
++
++pub const words = [_]Word{
++    .{ ".", .{ -0.092, 0.396, -0.723, 0.53, -0.511, -0.058, 0.704, -0.061 } },
++    .{ "the", .{ -0.04, 0.125, 0.531, 0.365, -0.807, 0.679, -0.81, -0.523 } },
++    .{ "every", .{ 0.031, 0.135, 0.574, 0.378, -0.777, 0.771, -0.769, -0.56 } },
++    .{ "that", .{ -0.058, 0.239, 0.491, 0.432, -0.68, 0.785, -0.838, -0.459 } },
++    .{ "fast", .{ 0.103, -0.091, 0.417, 0.075, 0.003, -0.14, 0, 0.128 } },
++    .{ "tired", .{ 0.134, -0.147, 0.351, 0.247, 0.084, -0.18, -0.043, 0.065 } },
++    .{ "steep", .{ -0.034, -0.316, 0.381, 0.195, -0.002, -0.317, -0.068, 0.08 } },
++    .{ "young", .{ 0.056, -0.179, 0.36, 0.113, 0.006, -0.181, -0.005, 0.016 } },
++    .{ "rider", .{ 0.051, -0.009, 0.1, -0.408, 0.282, -0.148, -0.351, -0.083 } },
++    .{ "team", .{ 0.129, -0.208, 0.124, -0.467, 0.267, -0.216, -0.174, -0.216 } },
++    .{ "road", .{ -0.043, -0.011, 0.097, -0.38, 0.351, -0.073, -0.307, -0.124 } },
++    .{ "bunch", .{ 0.014, -0.156, 0.194, -0.464, 0.297, -0.128, -0.179, -0.008 } },
++    .{ "climb", .{ 0.087, -0.315, 0.249, -0.623, 0.431, -0.053, -0.217, 0.22 } },
++    .{ "sprint", .{ 0.024, -0.256, 0.107, -0.638, 0.407, -0.147, -0.307, 0.112 } },
++    .{ "race", .{ 0.121, -0.295, 0.189, -0.391, 0.543, -0.096, -0.205, 0.187 } },
++    .{ "ride", .{ 0.147, -0.371, 0.253, -0.495, 0.547, -0.004, -0.185, 0.249 } },
++    .{ "sees", .{ -0.122, -0.078, -0.456, -0.07, -0.337, 0.102, 0.882, 0.441 } },
++    .{ "likes", .{ -0.014, -0.052, -0.71, -0.072, -0.287, 0.186, 0.703, 0.505 } },
++    .{ "wins", .{ -0.169, 0.046, -0.657, -0.183, -0.409, 0.06, 0.686, 0.448 } },
++    .{ "recover", .{ 0.083, -0.27, 0.224, -0.26, 0.03, -0.054, 0.401, 0.685 } },
++    .{ "can", .{ -0.719, 0.203, -0.957, -0.061, 0.034, 0.052, 0.955, -0.182 } },
++    .{ "will", .{ -0.765, 0.236, -1.022, 0, 0.201, 0.136, 0.925, -0.19 } },
++    .{ "near", .{ 0.35, 0.588, -0.023, 0.977, -0.298, -0.463, -0.075, -0.499 } },
++    .{ "with", .{ 0.292, 0.404, -0.066, 0.952, -0.311, -0.365, -0.088, -0.614 } },
++};
