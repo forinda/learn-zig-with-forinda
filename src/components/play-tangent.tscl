@@ -1,0 +1,99 @@
+{{-- A point on a graph with the straight line that has its slope, and the graph of all the slopes (the Derivatives page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const functions = [
+    { name: 'x²', at: (x: number) => x * x, slope: (x: number) => 2 * x },
+    { name: 'x³/4 − 2x', at: (x: number) => x ** 3 / 4 - 2 * x, slope: (x: number) => 0.75 * x * x - 2 },
+    { name: 'eˣ', at: (x: number) => Math.exp(x), slope: (x: number) => Math.exp(x) },
+    { name: 'ln x', at: (x: number) => (x > 0 ? Math.log(x) : NaN), slope: (x: number) => (x > 0 ? 1 / x : NaN) },
+  ]
+  const lines = functions.map((f) => {
+    const points: string[] = []
+    for (let i = -300; i <= 300; i++) {
+      const y = f.at(i / 50)
+      if (Math.abs(y) < 20) points.push((i / 50).toFixed(2) + ',' + (-y).toFixed(3))
+    }
+    return points.join(' ')
+  })
+  let which = state(0)
+  let x = state(1)
+  const y = () => functions[which].at(x)
+  const slope = () => functions[which].slope(x)
+  const some = () => !Number.isNaN(y())
+  /** The slopes at every eighth up to x, as dots. */
+  const dots = () => {
+    const out: { x: number; y: number }[] = []
+    for (let i = -32; i / 8 <= x; i++) {
+      const s = functions[which].slope(i / 8)
+      if (Math.abs(s) < 8) out.push({ x: i / 8, y: -s })
+    }
+    return out
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    x = x >= 4 ? -4 : Math.round((x + 0.05) * 100) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      x = 4
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-6 -5 12 9"
+    role="img"
+    aria-label="A graph, a straight line that touches it at a point, and dots that show the slope at each place so far"
+  >
+    <path class="grid" [d]="grid(-6, -5, 12, 9)" />
+    <path class="ring" d="M-6 0H6M0 -5V4" />
+    <polyline class="goal" [points]="lines[which]" />
+    @for (dot of dots(); track dot.x) {
+      <circle class="rider" r="0.07" [cx]="dot.x" [cy]="dot.y" />
+    }
+    @if (some()) {
+      <path
+        class="path"
+        [d]="'M' + (x - 1.5) + ' ' + -(y() - 1.5 * slope()) + 'L' + (x + 1.5) + ' ' + -(y() + 1.5 * slope())"
+      />
+      <circle class="rider" r="0.16" [cx]="x" [cy]="-y()" />
+    }
+  </svg>
+  <div class="play-controls">
+    @for (f of functions; track f.name; let i = $index) {
+      <button type="button" [aria-pressed]="which === i" (click)="which = i">{{ f.name }}</button>
+    }
+    <label
+      >x
+      <input type="range" min="-4" max="4" step="0.05" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">@if (some()) {y is {{ y().toFixed(2) }}, and the slope is {{ slope().toFixed(2) }}} @else {no answer here, so no slope either}</p>
+  <figcaption>
+    A square is 1 wide and 1 high. The line has the slope of the graph at the point. Each small dot is a slope, drawn as
+    a height. Where the graph is level, the dots go through 0. And what about eˣ?
+  </figcaption>
+</figure>

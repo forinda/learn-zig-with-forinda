@@ -1,0 +1,71 @@
+{{-- Two points on the graph of x², and the line through them, whose slope settles as they come together (the Derivatives page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const curve = Array.from({ length: 121 }, (_, i) => {
+    const x = -3 + i / 20
+    return x.toFixed(2) + ',' + (-x * x).toFixed(3)
+  }).join(' ')
+  let h = state(2)
+  const slope = () => ((1 + h) ** 2 - 1) / h
+  const line = (x: number) => 1 + slope() * (x - 1)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    h = h <= 0.01 ? 2 : Math.max(h * 0.95, 0.01)
+    timer = setTimeout(tick, h <= 0.01 ? 1500 : 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      h = 0.01
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-3 -9.5 10 10.5"
+    role="img"
+    aria-label="The graph of x squared, and a straight line through two of its points"
+  >
+    <path class="grid" [d]="grid(-3, -9.5, 10, 10.5)" />
+    <path class="ring" d="M-3 0H7M0 -9.5V1" />
+    <polyline class="goal" [points]="curve" />
+    <path class="ring" [d]="'M1 -1H' + (1 + h) + 'V' + -((1 + h) ** 2)" />
+    <path class="path" [d]="'M-3 ' + -line(-3) + 'L7 ' + -line(7)" />
+    <circle class="rider" r="0.16" cx="1" cy="-1" />
+    <circle class="rider" r="0.16" [cx]="1 + h" [cy]="-((1 + h) ** 2)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >h
+      <input type="range" min="0.01" max="2" step="0.01" [value]="h" (input)="h = Number($event.target.value)" />
+      <output>{{ h.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    up {{ ((1 + h) ** 2 - 1).toFixed(3) }} ÷ across {{ h.toFixed(3) }} = slope {{ slope().toFixed(3) }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. One point stays where x is 1, the other is h further on. The thin lines are how far
+    it is across and up. Where does the slope settle?
+  </figcaption>
+</figure>
