@@ -1,0 +1,108 @@
+{{-- Three ways down the same valley: plain steps, momentum and Adam (the Batches and Adam page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { contour } from '~/land.ts'
+  const LAST = 60
+  let narrow = state(100)
+  let rate = state(50)
+  let steps = state(LAST)
+  // Along the valley the slope is small, and across it `narrow` times as large.
+  const slopes = (x: number, y: number) => [(2 * x) / narrow, 2 * y] as const
+  const rings = () =>
+    [0.05, 0.3, 1, 2.5, 5, 9].map((height) => contour((x, y) => (x * x) / narrow + y * y, height, 4.5, 3)).join('')
+  type Change = (slope: number, i: number, turn: number) => number
+  const walk = (change: Change) => {
+    const place = [-4, 2.4]
+    const out = [[...place]]
+    for (let turn = 1; turn <= steps; turn++) {
+      slopes(place[0]!, place[1]!).forEach((slope, i) => (place[i]! -= change(slope, i, turn)))
+      out.push(place.map((n) => Math.max(-99, Math.min(99, n))))
+    }
+    return out
+  }
+  // The rate is a share of the largest one that doesn't fly away: 1 for this valley.
+  const plain = () => walk((slope) => (rate / 100) * slope)
+  const momentum = () => {
+    const speed = [0, 0]
+    return walk((slope, i) => (rate / 100) * (speed[i] = 0.9 * speed[i]! + slope) * 0.6)
+  }
+  const adam = () => {
+    const [mean, square] = [
+      [0, 0],
+      [0, 0],
+    ]
+    return walk((slope, i, turn) => {
+      mean[i] = 0.9 * mean[i]! + 0.1 * slope
+      square[i] = 0.999 * square[i]! + 0.001 * slope * slope
+      return ((rate / 200) * (mean[i]! / (1 - 0.9 ** turn))) / (Math.sqrt(square[i]! / (1 - 0.999 ** turn)) + 1e-8)
+    })
+  }
+  const line = (path: number[][]) => path.map(([x, y]) => x!.toFixed(2) + ',' + (-y!).toFixed(2)).join(' ')
+  const away = (path: number[][]) => Math.hypot(...path.at(-1)!).toFixed(2)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    steps = steps >= LAST ? 0 : steps + 1
+    timer = setTimeout(tick, steps >= LAST ? 2000 : 90)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      steps = LAST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-4.5 -3 9 6" role="img" aria-label="A long, narrow valley, and three paths to its lowest place">
+    <path class="grid" [d]="grid(-4.5, -3, 9, 6, 0.5)" />
+    <path class="ring" [d]="rings()" />
+    <polyline class="goal" stroke-dasharray="0.1 0.1" [points]="line(plain())" />
+    <polyline class="goal" [points]="line(momentum())" />
+    <polyline class="path" [points]="line(adam())" />
+    <circle class="dot" r="0.1" [cx]="plain().at(-1)![0]" [cy]="-plain().at(-1)![1]!" />
+    <circle class="dot" r="0.1" [cx]="momentum().at(-1)![0]" [cy]="-momentum().at(-1)![1]!" />
+    <circle class="rider" r="0.1" [cx]="adam().at(-1)![0]" [cy]="-adam().at(-1)![1]!" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Narrow
+      <input type="range" min="1" max="200" step="1" [value]="narrow" (input)="narrow = Number($event.target.value)" />
+      <output>{{ narrow }}</output></label
+    >
+    <label
+      >Rate
+      <input type="range" min="5" max="105" step="1" [value]="rate" (input)="rate = Number($event.target.value)" />
+      <output>{{ rate + '%' }}</output></label
+    >
+    <label
+      >Steps
+      <input type="range" min="0" max="60" step="1" [value]="steps" (input)="steps = Number($event.target.value)" />
+      <output>{{ steps }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    still away: plain {{ away(plain()) }}, momentum {{ away(momentum()) }}, Adam {{ away(adam()) }}
+  </p>
+  <figcaption>
+    A square is 0.5 wide and high. Dashed is the plain way, blue has momentum, and orange is Adam, each with a rate that
+    suits it. The slope across the valley is "narrow" times the one along it. Set it to 1, a round bowl: who wins now?
+  </figcaption>
+</figure>
