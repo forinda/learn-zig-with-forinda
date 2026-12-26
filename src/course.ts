@@ -412,12 +412,13 @@ export const ai: Project[] = [
     slug: 'deeper-networks',
     code: 'ai',
     title: 'Deeper networks',
-    summary: 'What it takes to train a network of any depth: a graph that finds all slopes by itself, steps that suit each weight, and layers that stay in range.',
+    summary: 'What it takes to train a network of any depth: a graph that finds all slopes by itself, steps that suit each weight, layers that stay in range, and a road past each of them.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can build a graph that finds the slopes of any calculation, and check them against measured ones',
       'I can train a network in small batches, and say what momentum and Adam do with the slopes',
       'I can use dropout and layer normalisation, and measure whether they help',
+      'I can train a network with dozens of layers, and show where its slopes vanish without residual connections',
     ],
   },
 ]
