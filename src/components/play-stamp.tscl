@@ -1,0 +1,66 @@
+{{-- A rider goes past, with and without a clear colour (the Small pixels page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { paths, rider } from '~/sprite.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const WIDTH = 48
+  let at = state(12)
+  let boxed = state(false)
+  let running = state(false)
+  const stripes = Array.from({ length: 10 }, (_, i) => `M${i * 12 - 30} 24l6 -6h6l-6 6z`).join('')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = at >= WIDTH ? -18 : at + 1
+    timer = setTimeout(tick, 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: a step at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = at >= WIDTH ? -18 : at + 6
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 60)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 48 24" role="img" aria-label="A rider on a bike, made of pixels, goes past over grass with stripes">
+    <g shape-rendering="crispEdges">
+      <rect width="48" height="18" fill="#96c3f0" />
+      <rect y="18" width="48" height="6" fill="#6ea55a" />
+      <path fill="#82b969" [d]="stripes" />
+      @if (boxed) {
+        <rect [x]="at" y="6" width="18" height="16" fill="#fff" />
+      }
+      @for (path of paths(rider, at, 6); track path.mark) {
+        <path [fill]="path.color" [d]="path.d" />
+      }
+    </g>
+    <path class="grid" style="stroke: #fff; opacity: 0.3" [d]="grid(0, 0, 48, 24)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Column
+      <input type="range" min="-18" max="48" [value]="at" (input)="at = Number($event.target.value)" />
+      <output>{{ at }}</output></label
+    >
+    <button type="button" [aria-pressed]="boxed ? 'true' : 'false'" (click)="boxed = !boxed">Dot is white</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    A square is a pixel. The rider is 18 pixels wide, and the background shows through every dot in the text. What if a
+    dot was a white pixel instead?
+  </figcaption>
+</figure>
