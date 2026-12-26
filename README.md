@@ -9,10 +9,10 @@
 A free course that takes you from `zig init` to a release of **Tour**, a cycling race in your terminal,<br />
 one step at a time. No programming experience needed.
 
-[**Start the course**](https://forinda.github.io/learn-zig-with-forinda/) &nbsp;·&nbsp;
-[How it works](https://forinda.github.io/learn-zig-with-forinda/start/how-it-works) &nbsp;·&nbsp;
-[Set up Zig](https://forinda.github.io/learn-zig-with-forinda/start/set-up) &nbsp;·&nbsp;
-[Your progress](https://forinda.github.io/learn-zig-with-forinda/learn/progress)
+[**Start the course**](https://tutme.forinda.org/) &nbsp;·&nbsp;
+[How it works](https://tutme.forinda.org/start/how-it-works) &nbsp;·&nbsp;
+[Set up Zig](https://tutme.forinda.org/start/set-up) &nbsp;·&nbsp;
+[Your progress](https://tutme.forinda.org/learn/progress)
 
 [![CI](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml/badge.svg)](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml)
 [![Pages](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/pages.yml/badge.svg)](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/pages.yml)
@@ -20,7 +20,7 @@ one step at a time. No programming experience needed.
 ![67 steps](https://img.shields.io/badge/steps-67-f8682f?style=flat-square)
 ![Built with clarusjs](https://img.shields.io/badge/built_with-clarusjs-172137?style=flat-square)
 
-<a href="https://forinda.github.io/learn-zig-with-forinda/"><img src=".github/assets/demo.gif" alt="The course site: the home page prints Tour's race screen as Agama rides in, scrolls to the Guide and the Course side by side and the route of 13 parts, then opens the Loops page, follows Check yourself to its lesson and answers a quiz" width="100%" /></a>
+<a href="https://tutme.forinda.org/"><img src=".github/assets/demo.gif" alt="The course site: the home page prints Tour's race screen as Agama rides in, scrolls to the Guide and the Course side by side and the route of 13 parts, then opens the Loops page, follows Check yourself to its lesson and answers a quiz" width="100%" /></a>
 
 </div>
 
@@ -78,17 +78,17 @@ After the finish come six projects, built the same way:
 
 | Project | What you build |
 |---|---|
-| [A key-value database](https://forinda.github.io/learn-zig-with-forinda/projects/kv-database/01-a-log) | A log, an index, crash recovery and compaction |
-| [A Redis-compatible server](https://forinda.github.io/learn-zig-with-forinda/projects/redis-server/01-resp) | A server real `redis-cli` and `redis-benchmark` talk to |
-| [An interpreter](https://forinda.github.io/learn-zig-with-forinda/projects/interpreter/01-a-lexer) | `ride`, a Python-looking language for computer riders' tactics |
-| [Version control](https://forinda.github.io/learn-zig-with-forinda/projects/version-control/01-objects) | `zit`, which keeps history in a `.git` folder exactly as git does |
-| [An emulator and a kernel](https://forinda.github.io/learn-zig-with-forinda/projects/emulator-and-kernel/01-a-cpu) | A RISC-V computer and the kernel that runs on it, both in Zig |
-| [A neural network](https://forinda.github.io/learn-zig-with-forinda/projects/neural-network/01-a-neuron) | The mathematics from scratch, arrays and tables like NumPy's and pandas', and a network that tags words and writes sentences |
+| [A key-value database](https://tutme.forinda.org/projects/kv-database/01-a-log) | A log, an index, crash recovery and compaction |
+| [A Redis-compatible server](https://tutme.forinda.org/projects/redis-server/01-resp) | A server real `redis-cli` and `redis-benchmark` talk to |
+| [An interpreter](https://tutme.forinda.org/projects/interpreter/01-a-lexer) | `ride`, a Python-looking language for computer riders' tactics |
+| [Version control](https://tutme.forinda.org/projects/version-control/01-objects) | `zit`, which keeps history in a `.git` folder exactly as git does |
+| [An emulator and a kernel](https://tutme.forinda.org/projects/emulator-and-kernel/01-a-cpu) | A RISC-V computer and the kernel that runs on it, both in Zig |
+| [A neural network](https://tutme.forinda.org/projects/neural-network/01-a-neuron) | The mathematics from scratch, arrays and tables like NumPy's and pandas', and a network that tags words and writes sentences |
 
-Beside the course stands **[Maths for graphics](https://forinda.github.io/learn-zig-with-forinda/maths/angles/01-distance)**: distance,
+Beside the course stands **[Maths for graphics](https://tutme.forinda.org/maths/angles/01-distance)**: distance,
 angles, sine and cosine, directions, waves, turning, vectors, collisions, matrices, motion, colour, 3D pictures, pixel art, image processing and the terminal, with figures to play with and a Zig program that draws what you learn.
 
-**[AI from scratch](https://forinda.github.io/learn-zig-with-forinda/ai/maths-for-ai/01-functions-and-graphs)** has begun beside it: from a function on
+**[AI from scratch](https://tutme.forinda.org/ai/maths-for-ai/01-functions-and-graphs)** has begun beside it: from a function on
 paper to a language model of your own, in Zig, with no library.
 
 ## Run a step
@@ -123,7 +123,7 @@ pnpm dev           # http://localhost:5173
 | `pnpm build` | The static site, into `dist/client` (`BASE=/learn-zig-with-forinda/` for GitHub Pages) |
 
 The look (Agama's cobalt and orange, Geist, the road and its kilometre stones) is written down on the
-[Brand](https://forinda.github.io/learn-zig-with-forinda/start/brand) page.
+[Brand](https://tutme.forinda.org/start/brand) page.
 
 ## Contributing
 
