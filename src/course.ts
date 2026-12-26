@@ -298,6 +298,14 @@ export const maths: Project[] = [
       'I can lay see-through colours over each other, and make fog, shadows and nightfall',
     ],
   },
+  {
+    slug: 'drawing',
+    code: 'gfx',
+    title: 'Drawing',
+    summary: 'Pictures made by your own code, pixel by pixel: straight lines with whole numbers, and files that other programs can open.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can draw straight lines on pixels with whole numbers, and save a picture that other programs can open'],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */
