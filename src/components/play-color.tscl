@@ -1,0 +1,63 @@
+{{-- A slice of the cube of colours, and the colour that three sliders make (the What a colour is page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  let red = state(255)
+  let green = state(128)
+  let blue = state(0)
+  const hex = () => '#' + [red, green, blue].map((light) => light.toString(16).padStart(2, '0')).join('')
+  // Eight squares are 0 to 255.
+  const place = (light: number) => (light / 255) * 8
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.6 -8.6 14.2 9.2"
+    role="img"
+    aria-label="A square of colours: red grows to the right and green grows upwards. A ring marks the chosen colour, and beside it is a patch of that colour"
+  >
+    <defs>
+      <linearGradient id="red-ramp">
+        <stop offset="0" stop-color="#000" />
+        <stop offset="1" stop-color="#f00" />
+      </linearGradient>
+      <linearGradient id="green-ramp" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#000" />
+        <stop offset="1" stop-color="#0f0" />
+      </linearGradient>
+    </defs>
+    <path class="grid" [d]="grid(-0.6, -8.6, 14.2, 9.2)" />
+    <g style="isolation: isolate">
+      <rect y="-8" width="8" height="8" [fill]="'rgb(0 0 ' + blue + ')'" />
+      <rect y="-8" width="8" height="8" fill="url(#red-ramp)" style="mix-blend-mode: screen" />
+      <rect y="-8" width="8" height="8" fill="url(#green-ramp)" style="mix-blend-mode: screen" />
+    </g>
+    <path class="grid" style="stroke: #fff; opacity: 0.3" [d]="grid(0, -8, 8, 8)" />
+    <circle r="0.32" fill="none" stroke="#000" stroke-width="0.22" [cx]="place(red)" [cy]="-place(green)" />
+    <circle r="0.32" fill="none" stroke="#fff" stroke-width="0.1" [cx]="place(red)" [cy]="-place(green)" />
+    <rect x="9" y="-8" width="4" height="8" [fill]="hex()" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Red
+      <input type="range" min="0" max="255" [value]="red" (input)="red = Number($event.target.value)" />
+      <output>{{ red }}</output></label
+    >
+    <label
+      >Green
+      <input type="range" min="0" max="255" [value]="green" (input)="green = Number($event.target.value)" />
+      <output>{{ green }}</output></label
+    >
+    <label
+      >Blue
+      <input type="range" min="0" max="255" [value]="blue" (input)="blue = Number($event.target.value)" />
+      <output>{{ blue }}</output></label
+    >
+  </div>
+  <p class="play-numbers">{{ hex() }}</p>
+  <figcaption>
+    A square is 32 steps of light. Red goes to the right and green goes up, and the blue slider changes the whole
+    picture. Make yellow, then white, and then a dark grey.
+  </figcaption>
+</figure>

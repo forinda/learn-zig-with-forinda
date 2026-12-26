@@ -50,6 +50,7 @@ const maths = [
   { title: 'Vectors', icon: 'pointer' },
   { title: 'Transforms', icon: 'layers' },
   { title: 'Motion', icon: 'rocket' },
+  { title: 'Colour', icon: 'sparkles' },
 ] as const
 
 export const groups = {
