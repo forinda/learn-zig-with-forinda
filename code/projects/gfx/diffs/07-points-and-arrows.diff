@@ -3,9 +3,9 @@ diff --git src/main.zig src/main.zig
 +++ src/main.zig
 @@ -1,13 +1,21 @@
 -//! gfx: the mathematics of drawing and motion. Step 6: adding angles, and a ship that turns.
--//! `zig build run` prints the ship twice; `zig build run -- move` spins it for 6 seconds.
+-//! `zig build run` prints the ship twice; `zig build run -- move` spins it until you press Ctrl+C.
 +//! gfx: the mathematics of drawing and motion. Step 7: places and arrows, and a boat in a current.
-+//! `zig build run` prints the numbers and the way the boat took; `zig build run -- move` lets it cross in 5 seconds.
++//! `zig build run` prints the numbers and the way the boat took; `zig build run -- move` lets it cross until you press Ctrl+C.
  
  const std = @import("std");
 -const angle = @import("angle.zig");
@@ -25,7 +25,7 @@ diff --git src/main.zig src/main.zig
  pub fn main(init: std.process.Init) !void {
      var buffer: [1024]u8 = undefined;
      var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
-@@ -17,61 +25,52 @@ pub fn main(init: std.process.Init) !void {
+@@ -17,61 +25,55 @@ pub fn main(init: std.process.Init) !void {
      const args = try init.minimal.args.toSlice(init.arena.allocator());
      if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
  
@@ -49,10 +49,10 @@ diff --git src/main.zig src/main.zig
 +        try out.print("{d:>4} of it: at {d}, {d}\n", .{ part, p.x, p.y });
      }
 -}
--
+ 
 -/// A ship that points right, as four corners.
 -const ship = [_]Point{ .{ .x = 5, .y = 0 }, .{ .x = -3, .y = 3 }, .{ .x = -1, .y = 0 }, .{ .x = -3, .y = -3 } };
- 
+-
 -/// The ship turned by `a`: turn the corners, and then draw the edges between them.
 -fn picture(a: f32) Canvas {
      var canvas: Canvas = .{};
@@ -74,22 +74,26 @@ diff --git src/main.zig src/main.zig
 +    try canvas.write(out);
  }
  
--/// Spins the ship 3 times in 6 seconds, 30 pictures a second, each one over the last.
+-/// Spins the ship once in 2 seconds, 30 pictures a second, until you press Ctrl+C.
++/// Lets the boat cross again and again, until you press Ctrl+C.
  fn move(io: std.Io, out: *std.Io.Writer) !void {
--    for (0..181) |frame| {
-+    const frame_seconds = 1.0 / 30.0;
-+    var boat = start;
-+    for (0..151) |frame| {
-+        var canvas: Canvas = .{};
-+        canvas.plot(boat, 'B');
-         if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+-    while (true) for (0..60) |frame| {
 -        // Always from the ship as it was drawn, by the whole angle so far: nothing can add up.
 -        try picture(angle.radians(@floatFromInt(frame * 6))).write(out);
++    const frame_seconds = 1.0 / 30.0;
++    var boat = start;
++    while (true) {
++        var canvas: Canvas = .{};
++        canvas.plot(boat, 'B');
 +        try canvas.write(out);
          try out.flush();
          try io.sleep(.fromMilliseconds(33), .awake);
+         try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+-    };
++
 +        boat = vector.moved(boat, motion.times(frame_seconds));
-     }
++        if (boat.y > 5.5) boat = start; // off the picture
++    }
  }
  
  test {

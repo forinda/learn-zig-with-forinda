@@ -129,7 +129,7 @@ after   36000 small turns: 4.0022, -0.0001
 after 3600000 small turns: 4.2140, -0.0140
 ```
 
-It's rough with so few characters, but it's the same ship. Let it spin:
+It's rough with so few characters, but it's the same ship. Let it spin, and stop it with Ctrl+C:
 
 ```sh
 zig build run -- move

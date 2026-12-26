@@ -1,5 +1,5 @@
 //! gfx: the mathematics of drawing and motion. Step 7: places and arrows, and a boat in a current.
-//! `zig build run` prints the numbers and the way the boat took; `zig build run -- move` lets it cross in 5 seconds.
+//! `zig build run` prints the numbers and the way the boat took; `zig build run -- move` lets it cross until you press Ctrl+C.
 
 const std = @import("std");
 const Canvas = @import("canvas.zig").Canvas;
@@ -49,17 +49,20 @@ pub fn main(init: std.process.Init) !void {
 }
 
 // #region move
+/// Lets the boat cross again and again, until you press Ctrl+C.
 fn move(io: std.Io, out: *std.Io.Writer) !void {
     const frame_seconds = 1.0 / 30.0;
     var boat = start;
-    for (0..151) |frame| {
+    while (true) {
         var canvas: Canvas = .{};
         canvas.plot(boat, 'B');
-        if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
         try canvas.write(out);
         try out.flush();
         try io.sleep(.fromMilliseconds(33), .awake);
+        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+
         boat = vector.moved(boat, motion.times(frame_seconds));
+        if (boat.y > 5.5) boat = start; // off the picture
     }
 }
 // #endregion move

@@ -128,12 +128,13 @@ the way there: 6, 3
 The boat always points straight up, and still its way is slanted. It reaches the other side after the same 5 seconds as without a
 river, only further along: the river doesn't slow it down.
 
-With `move`, the boat crosses one frame at a time. The last line of the loop is the one from above:
+With `move`, the boat crosses one frame at a time. The line that moves it is the one from above, and when the boat has left
+the picture, it starts again:
 
 <<< @/code/projects/gfx/steps/07-points-and-arrows/src/main.zig#move
 
 ```sh
-zig build run -- move
+zig build run -- move   # Ctrl+C stops it
 ```
 
 <<< @/code/projects/gfx/steps/07-points-and-arrows/src/vector.zig#test

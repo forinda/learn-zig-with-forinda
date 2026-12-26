@@ -117,7 +117,7 @@ seconds    bob  ahead  light
 ```
 
 `picture` takes the time and gives the whole sea at that moment. So a film is only that function again and again, with a
-later time. After each picture, two [escape codes](/guide/terminal-game/35-escape-codes) move the cursor back up and clear
+later time. This sea is the same again after 2 seconds, so 60 pictures are enough, and the film goes round and round. After each picture, two [escape codes](/guide/terminal-game/35-escape-codes) move the cursor back up and clear
 what's below, and the next picture goes in the same place:
 
 <<< @/code/projects/gfx/steps/05-waves/src/main.zig#move
@@ -126,7 +126,7 @@ what's below, and the next picture goes in the same place:
 zig build run -- move
 ```
 
-Follow the `O` with your eyes. The sea runs to the right, and the float stays where it is, going up and down.
+Press Ctrl+C to stop it. Follow the `O` with your eyes. The sea runs to the right, and the float stays where it is, going up and down.
 
 This is all an animation is: work out the picture for a time, show it, wait a little, repeat. A game that also reads keys and
 moves things by rules needs a more careful clock, which is [The game loop](/guide/terminal-game/37-the-game-loop).

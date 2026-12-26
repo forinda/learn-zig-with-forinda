@@ -2,7 +2,7 @@
      page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { browser } from 'clarusjs/runtime'
+  import { browser, onDispose } from 'clarusjs/runtime'
   const LEFT = 1.6 // where the wave starts
   const SCALE = 0.8 // how wide a radian is there
   const wave = (to: number) => {
@@ -30,16 +30,14 @@
     turning = false
   }
   function tick() {
-    degrees = Math.min(degrees + 3, 360)
-    if (degrees === 360) turning = false
-    else timer = setTimeout(tick, 40)
+    degrees = (degrees + 3) % 360 // round and round, until you stop it
+    timer = setTimeout(tick, 40)
   }
   function turn() {
     if (turning) {
       stop()
       return
     }
-    if (degrees === 360) degrees = 0
     // Less motion asked for: go straight to the end.
     if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
       degrees = 360
@@ -52,6 +50,7 @@
     stop()
     degrees = Number(event.target.value)
   }
+  onDispose(stop)
 </script>
 
 <figure class="play">
