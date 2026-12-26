@@ -289,12 +289,13 @@ export const maths: Project[] = [
     slug: 'colour',
     code: 'gfx',
     title: 'Colour',
-    summary: 'What a colour is to a computer: three lights, three numbers, a point in a cube, how much light the numbers really give, and palettes that go together.',
+    summary: 'What a colour is to a computer: three lights, three numbers, a point in a cube, how much light the numbers really give, palettes that go together, and glass, fog and nightfall.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can read, write and mix colours as three numbers, and show them in a terminal',
       'I can mix colours by their light, and tell when to work with light and when with numbers',
       'I can describe colours by lightness, strength and hue, and build shades and palettes from them',
+      'I can lay see-through colours over each other, and make fog, shadows and nightfall',
     ],
   },
 ]
