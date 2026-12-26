@@ -1,0 +1,505 @@
+diff --git src/graph.zig src/graph.zig
+--- src/graph.zig
++++ src/graph.zig
+@@ -5,6 +5,7 @@ const Allocator = std.mem.Allocator;
+ 
+ /// Numbers in rows and columns, with a slope for each. A single number has one row and one column.
++/// Inputs that nobody changes can do without slopes: then `slopes` is empty.
+ pub const Grid = struct {
+     rows: usize,
+     cols: usize,
+@@ -16,6 +17,13 @@ pub const Grid = struct {
+         @memset(both, 0);
+         return .{ .rows = rows, .cols = cols, .values = both[0 .. rows * cols], .slopes = both[rows * cols ..] };
+     }
++
++    /// Without slopes, for the inputs of a `dot`.
++    pub fn fixed(arena: Allocator, rows: usize, cols: usize) !Grid {
++        const values = try arena.alloc(f64, rows * cols);
++        @memset(values, 0);
++        return .{ .rows = rows, .cols = cols, .values = values, .slopes = &.{} };
++    }
+ };
+ 
+@@ -94,6 +102,7 @@ pub const Graph = struct {
+         const out = graph.at(id).values;
+         for (0..x.rows) |r| for (0..x.cols) |k| {
+             const v = x.values[r * x.cols + k];
++            if (v == 0) continue; // four of five pixels are empty
+             for (out[r * y.cols ..][0..y.cols], y.values[k * y.cols ..][0..y.cols]) |*sum, w| sum.* += v * w;
+         };
+         return id;
+@@ -177,19 +186,22 @@ pub const Graph = struct {
+                         y.slopes[other] += s * x.values[k];
+                     }
+                 },
+                 .dot => |of| {
+                     const x = graph.at(of[0]);
+                     const y = graph.at(of[1]);
+                     for (0..x.rows) |r| for (0..x.cols) |k| {
+                         const v = x.values[r * x.cols + k];
+-                        var sum: f64 = 0;
+-                        for (out.slopes[r * y.cols ..][0..y.cols], y.values[k * y.cols ..][0..y.cols], y.slopes[k * y.cols ..][0..y.cols]) |s, w, *slope| {
+-                            slope.* += s * v;
+-                            sum += s * w;
+-                        }
+-                        x.slopes[r * x.cols + k] += sum;
++                        const s = out.slopes[r * y.cols ..][0..y.cols];
++                        if (v != 0) for (y.slopes[k * y.cols ..][0..y.cols], s) |*slope, one| {
++                            slope.* += one * v;
++                        };
++                        if (x.slopes.len > 0) for (y.values[k * y.cols ..][0..y.cols], s) |w, one| {
++                            x.slopes[r * x.cols + k] += one * w;
++                        };
+                     };
+                 },
+                 .tanh => |of| for (graph.at(of).slopes, out.slopes, out.values) |*a, s, v| {
+                     a.* += s * (1 - v * v);
+                 },
+@@ -296,6 +308,22 @@ test "every row ends up at the mean 0 and the deviation 1" {
+     try std.testing.expectApproxEqAbs(@as(f64, 1), spread, 1e-9);
+ }
+ 
++test "inputs without slopes change nothing for the weights" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var found: [2][]f64 = undefined;
++    for (&found, [_]bool{ false, true }) |*slopes, fixed| {
++        const inputs: Grid = if (fixed) try .fixed(arena.allocator(), 2, 3) else try .init(arena.allocator(), 2, 3);
++        @memcpy(inputs.values, &[_]f64{ 0, 0.5, 1, 0, 0, -2 });
++        const weights: Grid = try .init(arena.allocator(), 3, 2);
++        @memcpy(weights.values, &[_]f64{ 1, 2, 3, 4, 5, 6 });
++        var graph: Graph = .{ .arena = arena.allocator() };
++        graph.backward(try graph.cost(try graph.dot(try graph.leaf(inputs), try graph.leaf(weights)), &.{ 0, 1 }));
++        slopes.* = weights.slopes;
++    }
++    try std.testing.expectEqualSlices(f64, found[0], found[1]);
++}
++
+ /// Something of everything: two layers with both bends, and a loss made of two parts.
+ fn mixture(graph: *Graph, x: Grid, w: Grid, b: Grid, v: Grid) !Id {
+     const inputs = try graph.leaf(x);
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,8 +1,11 @@
+-//! ai: artificial intelligence from the ground up. Step 22: pictures of digits, as numbers.
+-//! `zig build run` prints numbers. `zig build run -- scan`, `unroll` and `typical` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 23: a plain network that reads digits.
++//! `zig build run` prints numbers. `zig build run -- train`, `guess` and `looks` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const digits = @import("digits.zig");
++const training = @import("training.zig");
++const Network = @import("network.zig").Network;
++const Optimizer = @import("optimizer.zig").Optimizer;
+ const Pictures = digits.Pictures;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -12,9 +15,9 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, scan, unroll, typical };
++    const Mode = enum { all, train, guess, looks };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("scan, unroll or typical\n");
++        return out.writeAll("train, guess or looks\n");
+     if (mode != .all) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+@@ -22,9 +25,9 @@ pub fn main(init: std.process.Init) !void {
+     const random = prng.random();
+     const done = switch (mode) {
+         .all => all(init.io, out),
+-        .scan => scan(init.io, random, out),
+-        .unroll => unroll(init.io, random, out),
+-        .typical => typical(init.io, out),
++        .train => train(init.io, random, out),
++        .guess => guess(init.io, random, out),
++        .looks => looks(init.io, random, out),
+     };
+     done catch |err| switch (err) {
+         error.FileNotFound => try out.writeAll(digits.help),
+@@ -35,131 +38,138 @@ pub fn main(init: std.process.Init) !void {
+ fn all(io: std.Io, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(23);
++    const random = prng.random();
+     const learn = try digits.load(io, arena.allocator(), .learn);
+-    const judge = try digits.load(io, arena.allocator(), .judge);
+-    for ([_]Pictures{ learn, judge }) |part| {
+-        try out.print("{d} pictures, {d} x {d} pixels, {d} numbers in all\n", .{ part.answers.len, part.high, part.wide, part.pixels.len });
+-    }
+-
+-    try out.writeAll("\nthe first four:");
+-    for (learn.answers[0..4]) |answer| try out.print(" {d}", .{answer});
+-    try out.writeAll("\n");
+-    try digits.draw(out, learn.wide, &.{ learn.one(0), learn.one(1), learn.one(2), learn.one(3) });
+-    try out.writeAll("\nrow 7 of the first one:");
+-    for (learn.one(0)[7 * learn.wide ..][0..learn.wide]) |pixel| try out.print(" {d}", .{pixel});
++    const others = try digits.load(io, arena.allocator(), .judge);
++    const order = try training.inOrder(arena.allocator(), learn.answers.len);
+ 
+-    var counts: [10]usize = @splat(0);
+-    for (learn.answers) |answer| counts[answer] += 1;
+-    try out.writeAll("\n\nhow often each digit is there:\n");
+-    for (counts, 0..) |count, digit| try out.print("  {d}: {d}\n", .{ digit, count });
+-    var empty: usize = 0;
+-    for (learn.pixels) |pixel| empty += @intFromBool(pixel == 0);
+-    try out.print("empty pixels: {d:.1}%\n", .{100 * @as(f64, @floatFromInt(empty)) / @as(f64, @floatFromInt(learn.pixels.len))});
+-
+-    const averages = try digits.typical(arena.allocator(), learn);
+-    var right: [10]f64 = @splat(0);
+-    var there: [10]f64 = @splat(0);
+-    for (judge.answers, 0..) |answer, i| {
+-        there[answer] += 1;
+-        if (digits.nearest(averages, judge.one(i)) == answer) right[answer] += 1;
++    // Without a hidden layer, with a small one, and with a larger one.
++    for ([_][]const usize{ &.{ 784, 10 }, &.{ 784, 32, 10 }, &.{ 784, 128, 10 } }) |sizes| {
++        const net: Network = try .init(arena.allocator(), random, sizes);
++        var weights: usize = 0;
++        for (net.params) |param| weights += param.values.len;
++        try out.print("{any}: {d} weights\n round     loss   what it learned   others\n", .{ sizes, weights });
++        var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.002, net.params);
++        for (1..6) |number| {
++            const loss = try training.round(&scratch, net, &optimizer, learn, order, 64, random);
++            const known = try training.judge(&scratch, net, learn, 10_000);
++            const fresh = try training.judge(&scratch, net, others, 10_000);
++            try out.print("{d:>6} {d:>8.4} {d:>16.2}% {d:>7.2}%\n", .{ number, loss, 100 * known, 100 * fresh });
++            try out.flush();
++        }
++        const name = try std.fmt.allocPrint(arena.allocator(), "plain-{d}.net", .{weights});
++        try training.save(io, arena.allocator(), name, net.params);
++        try out.print("kept in {s}\n\n", .{name});
+     }
+-    var sum: f64 = 0;
+-    try out.writeAll("\nthe closest average is the right one:\n");
+-    for (right, there, 0..) |r, t, digit| {
+-        sum += r;
+-        try out.print("  {d}: {d:.1}%\n", .{ digit, 100 * r / t });
++}
++
++/// Digits side by side, and below each one what the network says.
++fn say(scratch: *std.heap.ArenaAllocator, out: *std.Io.Writer, net: Network, pictures: Pictures, which: []const usize) !void {
++    var some: [4][]const u8 = undefined;
++    for (which, some[0..which.len]) |i, *one| one.* = pictures.one(i);
++    try digits.draw(out, 28, some[0..which.len]);
++    for (which) |i| {
++        const chances = try training.chances(scratch, net, pictures.one(i));
++        const best = std.mem.findMax(f64, &chances);
++        try out.print("{s} {d}, sure by {d:>3.0}%            ", .{ if (best == pictures.answers[i]) "    yes:" else "NO, not:", best, 100 * chances[best] });
+     }
+-    try out.print("  all: {d:.2}%\n", .{100 * sum / @as(f64, @floatFromInt(judge.answers.len))});
++    try out.writeAll("\x1b[K\n");
+ }
+ 
+-/// A magnifier moves over a picture and shows the numbers that are really there.
+-fn scan(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A network learns, and after every few batches it says what it sees in the same three pictures.
++fn train(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    const pictures = try digits.load(io, arena.allocator(), .judge);
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const learn = try digits.load(io, arena.allocator(), .learn);
++    const others = try digits.load(io, arena.allocator(), .judge);
++    const order = try training.inOrder(arena.allocator(), learn.answers.len);
+     while (true) {
+-        const i = random.uintLessThan(usize, pictures.answers.len);
+-        const picture = pictures.one(i);
+-        var top: usize = 4;
+-        while (top <= 20) : (top += 4) for (0..21) |left| {
+-            try out.print("\x1b[Hpicture {d} shows a {d}. Rows {d} to {d}, columns {d} to {d}:\x1b[K\n", .{ i, pictures.answers[i], top, top + 3, left, left + 7 });
+-            for (top..top + 4) |row| {
+-                for (picture[row * 28 + left ..][0..8]) |pixel| try out.print("{d:>5}", .{pixel});
+-                try out.writeAll("\x1b[K\n");
+-            }
+-            // Under the magnifier, ink and paper swap their colours.
+-            for (0..14) |line| {
+-                for (0..28) |column| {
+-                    const inside = 2 * line >= top and 2 * line < top + 4 and column >= left and column < left + 8;
+-                    const both = (@as(usize, picture[2 * line * 28 + column]) + picture[(2 * line + 1) * 28 + column]) / 2;
+-                    try out.print("\x1b[{d}m{c}", .{ @as(u8, if (inside) 7 else 0), " .:-=+*#%@"[both * 10 / 256] });
+-                }
+-                try out.writeAll("\x1b[0m\x1b[K\n");
+-            }
+-            try pause(io, out, 120);
+-        };
++        const net: Network = try .init(arena.allocator(), random, &.{ 784, 32, 10 });
++        var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.002, net.params);
++        random.shuffle(usize, order);
++        const which = [_]usize{ random.uintLessThan(usize, 10_000), random.uintLessThan(usize, 10_000), random.uintLessThan(usize, 10_000) };
++        for (0..150) |turn| {
++            const right = try training.judge(&scratch, net, others, 500);
++            try out.print("\x1b[Hafter {d} pictures: {d:.1}% of 500 others are right\x1b[K\n", .{ 320 * turn, 100 * right });
++            const wide: usize = @intFromFloat(80 * right);
++            for (0..80) |c| try out.writeByte(if (c < wide) '=' else if (c == 66) '|' else ' '); // the averages of the last step got to 82%
++            try out.writeAll("\x1b[K\n");
++            try say(&scratch, out, net, others, &which);
++            try pause(io, out, 60);
++            _ = try training.round(&scratch, net, &optimizer, learn, order[320 * turn ..][0..320], 32, random);
++        }
++        try pause(io, out, 2000);
+     }
+ }
+ 
+-/// Row after row leaves the picture and joins a single long line, as a network gets it.
+-fn unroll(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// The trained network and one picture after another, with its probability for each digit.
++fn guess(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    const pictures = try digits.load(io, arena.allocator(), .judge);
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const others = try digits.load(io, arena.allocator(), .judge);
++    const net: Network = try .init(arena.allocator(), random, &.{ 784, 128, 10 });
++    try training.load(io, arena.allocator(), "plain-101770.net", net.params);
++    var seen: usize = 0;
+     while (true) {
+-        const i = random.uintLessThan(usize, pictures.answers.len);
+-        for (0..29) |gone| {
+-            var rest: [784]u8 = undefined;
+-            @memcpy(&rest, pictures.one(i));
+-            @memset(rest[0 .. gone * 28], 0);
+-            try out.print("\x1b[Ha {d}: {d} of 28 rows are in the line, {d} numbers\x1b[K\n", .{ pictures.answers[i], gone, gone * 28 });
+-            try digits.draw(out, 28, &.{&rest});
+-            // The line is too long for a terminal, so it's cut into pieces of 98 numbers.
+-            for (0..8) |piece| {
+-                for (pictures.one(i)[98 * piece ..][0..98], 98 * piece..) |pixel, at| {
+-                    try out.writeByte(if (at >= gone * 28) ' ' else if (pixel == 0) '_' else " .:-=+*#%@"[@as(usize, pixel) * 10 / 256]);
+-                }
+-                try out.writeAll("\x1b[K\n");
+-            }
+-            try pause(io, out, if (gone == 28) 1500 else 150);
++        const i = random.uintLessThan(usize, others.answers.len);
++        const chances = try training.chances(&scratch, net, others.one(i));
++        const wrong = std.mem.findMax(f64, &chances) != others.answers[i];
++        seen += 1;
++        if (!wrong and seen % 5 != 0) continue; // all mistakes, but only some of the others
++        try out.print("\x1b[H{s} It's a {d}.\x1b[K\n", .{ if (wrong) "WRONG!" else "Right.", others.answers[i] });
++        try digits.draw(out, 28, &.{others.one(i)});
++        for (chances, 0..) |chance, digit| {
++            const bar: [50]u8 = @splat('=');
++            try out.print("{d} {s} {d:.1}%\x1b[K\n", .{ digit, bar[0..@intFromFloat(50 * chance)], 100 * chance });
+         }
++        try pause(io, out, if (wrong) 3000 else 1000);
+     }
+ }
+ 
+-/// The average of more and more pictures of the same digit.
+-fn typical(io: std.Io, out: *std.Io.Writer) !void {
++/// A network without a hidden layer has one weight for each pixel and digit. So its weights are pictures too: here's what
++/// speaks for a digit, while the network learns.
++fn looks(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    const pictures = try digits.load(io, arena.allocator(), .judge);
+-    while (true) for (0..10) |digit| {
+-        var sums: [784]usize = @splat(0);
+-        var count: usize = 0;
+-        for (pictures.answers, 0..) |answer, i| {
+-            if (answer != digit) continue;
+-            count += 1;
+-            for (&sums, pictures.one(i)) |*sum, pixel| sum.* += pixel;
+-            if (count > 20 and count % 20 != 0) continue; // the first ones slowly, then faster
+-            var average: [784]u8 = undefined;
+-            for (&average, sums) |*pixel, sum| pixel.* = @intCast(sum / count);
+-            try out.print("\x1b[Hleft: the average of {d} pictures of a {d}. Right: the last one\x1b[K\n", .{ count, digit });
+-            try digits.draw(out, 28, &.{ &average, pictures.one(i) });
+-            try pause(io, out, if (count <= 20) 200 else 60);
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const learn = try digits.load(io, arena.allocator(), .learn);
++    const order = try training.inOrder(arena.allocator(), learn.answers.len);
++    while (true) for ([_][3]usize{ .{ 0, 1, 2 }, .{ 3, 5, 7 }, .{ 4, 8, 9 } }) |three| {
++        const net: Network = try .init(arena.allocator(), random, &.{ 784, 10 });
++        for (net.params[0].values) |*w| w.* = 0; // so that you only see what it learned
++        var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.002, net.params);
++        random.shuffle(usize, order);
++        for (0..60) |turn| {
++            var pictures: [3][784]u8 = undefined;
++            for (&pictures, three) |*picture, digit| {
++                for (picture, 0..) |*pixel, place| {
++                    pixel.* = @intFromFloat(std.math.clamp(600 * net.params[0].values[10 * place + digit], 0, 255));
++                }
++            }
++            try out.print("\x1b[Hafter {d} pictures, this speaks for {d}, {d} and {d}:\x1b[K\n", .{ 640 * turn, three[0], three[1], three[2] });
++            try digits.draw(out, 28, &.{ &pictures[0], &pictures[1], &pictures[2] });
++            try pause(io, out, 60);
++            _ = try training.round(&scratch, net, &optimizer, learn, order[640 * turn ..][0..640], 32, random);
+         }
+-        try pause(io, out, 1000);
++        try pause(io, out, 2000);
+     };
+ }
+ 
+ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+     try out.flush();
+@@ -192,6 +202,7 @@ test {
+     _ = @import("split.zig");
+     _ = @import("steady.zig");
+     _ = @import("taylor.zig");
++    _ = @import("training.zig");
+     _ = @import("tree.zig");
+     _ = @import("words.zig");
+ }
+diff --git src/training.zig src/training.zig
+new file mode 100644
+--- /dev/null
++++ src/training.zig
+@@ -0,0 +1,159 @@
++//! Lets any network learn from pictures, judges it with others, and keeps it in a file.
++//! A network needs two things for that: its `params`, and a `forward` that gives the scores.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const Pictures = @import("digits.zig").Pictures;
++const graphs = @import("graph.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Optimizer = @import("optimizer.zig").Optimizer;
++
++/// Copies some of the pictures into a batch, a row for each. Bytes from 0 to 255 become numbers from 0 to 1.
++pub fn fill(pictures: Pictures, which: []const usize, inputs: Grid, answers: []usize) void {
++    for (which, answers, 0..) |i, *answer, row| {
++        answer.* = pictures.answers[i];
++        for (inputs.values[row * inputs.cols ..][0..inputs.cols], pictures.one(i)) |*x, pixel| x.* = @as(f64, @floatFromInt(pixel)) / 255;
++    }
++}
++
++/// One round: every picture once, in small batches and in a new order. Returns the average loss on the way.
++pub fn round(scratch: *std.heap.ArenaAllocator, net: anytype, optimizer: *Optimizer, pictures: Pictures, order: []usize, size: usize, random: std.Random) !f64 {
++    random.shuffle(usize, order);
++    var sum: f64 = 0;
++    const batches = order.len / size;
++    for (0..batches) |b| {
++        defer _ = scratch.reset(.retain_capacity);
++        const inputs: Grid = try .fixed(scratch.allocator(), size, pictures.high * pictures.wide);
++        const answers = try scratch.allocator().alloc(usize, size);
++        fill(pictures, order[b * size ..][0..size], inputs, answers);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const loss = try graph.cost(try net.forward(&graph, inputs), answers);
++        graph.backward(loss);
++        optimizer.step(net.params);
++        sum += graph.at(loss).values[0];
++    }
++    return sum / @as(f64, @floatFromInt(batches));
++}
++
++/// The numbers from 0 up: the order of the pictures before the first round.
++pub fn inOrder(arena: Allocator, many: usize) ![]usize {
++    const order = try arena.alloc(usize, many);
++    for (order, 0..) |*place, i| place.* = i;
++    return order;
++}
++
++/// The probability of each digit, for a single picture.
++pub fn chances(scratch: *std.heap.ArenaAllocator, net: anytype, picture: []const u8) ![10]f64 {
++    defer _ = scratch.reset(.retain_capacity);
++    const inputs: Grid = try .fixed(scratch.allocator(), 1, picture.len);
++    for (inputs.values, picture) |*x, pixel| x.* = @as(f64, @floatFromInt(pixel)) / 255;
++    var graph: Graph = .{ .arena = scratch.allocator() };
++    const scores = graph.at(try net.forward(&graph, inputs)).values;
++    var out: [10]f64 = undefined;
++    for (&out, 0..) |*chance, digit| chance.* = graphs.share(scores, digit);
++    return out;
++}
++
++/// The part of the first pictures for which the highest score is the right one.
++pub fn judge(scratch: *std.heap.ArenaAllocator, net: anytype, pictures: Pictures, first: usize) !f64 {
++    var right: f64 = 0;
++    for (0..first) |i| {
++        const all = try chances(scratch, net, pictures.one(i));
++        if (std.mem.findMax(f64, &all) == pictures.answers[i]) right += 1;
++    }
++    return right / @as(f64, @floatFromInt(first));
++}
++
++fn count(params: []const Grid) usize {
++    var sum: usize = 0;
++    for (params) |param| sum += param.values.len;
++    return sum;
++}
++
++/// All weights, one after another, with 4 bytes each.
++fn pack(params: []const Grid, bytes: []u8) void {
++    var at: usize = 0;
++    for (params) |param| for (param.values) |value| {
++        std.mem.writeInt(u32, bytes[at..][0..4], @bitCast(@as(f32, @floatCast(value))), .little);
++        at += 4;
++    };
++}
++
++pub fn save(io: std.Io, arena: Allocator, name: []const u8, params: []const Grid) !void {
++    const bytes = try arena.alloc(u8, 4 * count(params));
++    pack(params, bytes);
++    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = name, .data = bytes });
++}
++
++/// Puts them back into a network with the same sizes.
++pub fn restore(bytes: []const u8, params: []const Grid) !void {
++    if (bytes.len != 4 * count(params)) return error.AnotherNetwork;
++    var at: usize = 0;
++    for (params) |param| for (param.values) |*value| {
++        value.* = @as(f32, @bitCast(std.mem.readInt(u32, bytes[at..][0..4], .little)));
++        at += 4;
++    };
++}
++
++pub fn load(io: std.Io, arena: Allocator, name: []const u8, params: []const Grid) !void {
++    return restore(try std.Io.Dir.cwd().readFileAlloc(io, name, arena, .limited(100_000_000)), params);
++}
++
++const Network = @import("network.zig").Network;
++
++/// Two kinds of tiny pictures: dark on the left (0), and dark on the right (1). Written into `pixels`.
++fn halves(random: std.Random, pixels: []u8, answers: []u8) Pictures {
++    for (answers, 0..) |*answer, i| {
++        answer.* = @intCast(i % 2);
++        for (pixels[4 * i ..][0..4], 0..) |*pixel, c| pixel.* = random.uintLessThan(u8, 100) + @as(u8, if (c % 2 == i % 2) 150 else 0);
++    }
++    return .{ .high = 2, .wide = 2, .pixels = pixels, .answers = answers };
++}
++
++test "a network learns to tell two kinds of pictures apart" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(23);
++    var pixels: [400]u8 = undefined;
++    var answers: [100]u8 = undefined;
++    const pictures = halves(prng.random(), &pixels, &answers);
++    const net: Network = try .init(arena.allocator(), prng.random(), &.{ 4, 8, 10 });
++    var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.02, net.params);
++    const order = try inOrder(arena.allocator(), 100);
++    const before = try round(&scratch, net, &optimizer, pictures, order, 10, prng.random());
++    var after: f64 = 0;
++    for (0..10) |_| after = try round(&scratch, net, &optimizer, pictures, order, 10, prng.random());
++    try std.testing.expect(after < before / 5);
++    try std.testing.expectEqual(1, try judge(&scratch, net, pictures, 100));
++
++    // Kept and restored, it gives the same answers, up to what 4 bytes can hold.
++    var bytes: [4 * (4 * 8 + 8 + 8 * 10 + 10)]u8 = undefined;
++    pack(net.params, &bytes);
++    const again: Network = try .init(arena.allocator(), prng.random(), &.{ 4, 8, 10 });
++    try restore(&bytes, again.params);
++    const a = try chances(&scratch, net, pictures.one(3));
++    const b = try chances(&scratch, again, pictures.one(3));
++    for (a, b) |x, y| try std.testing.expectApproxEqAbs(x, y, 1e-5);
++    try std.testing.expectError(error.AnotherNetwork, restore(bytes[4..], again.params));
++}
++
++test "bytes become numbers from 0 to 1" {
++    var values: [4]f64 = undefined;
++    var answers: [1]usize = undefined;
++    fill(.{ .high = 2, .wide = 2, .pixels = &.{ 9, 9, 9, 9, 0, 51, 102, 255 }, .answers = &.{ 1, 7 } }, &.{1}, .{ .rows = 1, .cols = 4, .values = &values, .slopes = &.{} }, &answers);
++    try std.testing.expectEqual(7, answers[0]);
++    for (values, [_]f64{ 0, 0.2, 0.4, 1 }) |v, wanted| try std.testing.expectApproxEqAbs(wanted, v, 1e-12);
++}

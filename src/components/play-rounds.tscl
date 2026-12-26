@@ -1,0 +1,127 @@
+{{-- How many digits three networks read correctly after each round (the A plain network page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const MOST = 14
+  // Written down by the program: what it learned, and others, in percent. Without a hidden layer, with 32 and with 128 neurons.
+  const runs = [
+    [
+      [91.78, 91.83],
+      [92.51, 92.24],
+      [92.87, 92.34],
+      [92.79, 92.39],
+      [93.26, 92.65],
+      [93.2, 92.55],
+      [93.46, 92.62],
+      [93.36, 92.48],
+      [93.49, 92.39],
+      [93.72, 92.65],
+      [93.45, 92.55],
+      [93.63, 92.75],
+      [93.74, 92.7],
+      [93.72, 92.73],
+    ],
+    [
+      [94.43, 94.01],
+      [95.88, 94.96],
+      [96.83, 95.58],
+      [97.09, 95.87],
+      [97.33, 96.07],
+      [97.87, 96.14],
+      [97.9, 96.12],
+      [97.96, 96.32],
+      [98.32, 96.41],
+      [98.55, 96.59],
+      [98.62, 96.37],
+      [98.69, 96.64],
+      [98.68, 96.57],
+      [98.76, 96.38],
+    ],
+    [
+      [96.14, 95.36],
+      [97.53, 96.83],
+      [98.5, 97.17],
+      [98.84, 97.39],
+      [98.96, 97.28],
+      [99.16, 97.47],
+      [99.45, 97.57],
+      [99.61, 97.52],
+      [99.72, 97.62],
+      [99.68, 97.59],
+      [99.52, 97.45],
+      [99.81, 97.45],
+      [99.81, 97.61],
+      [99.78, 97.62],
+    ],
+  ] as const
+  let which = state(2)
+  let rounds = state(14)
+  // 14 squares wide, one for each round. From 90% up to 100%.
+  const line = (side: 0 | 1) =>
+    runs[which]!.slice(0, rounds)
+      .map((run, i) => i + 0.5 + ',' + (10 - Math.max(0, run[side] - 90)).toFixed(2))
+      .join(' ')
+  const now = () => runs[which]![rounds - 1]!
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (rounds >= MOST) {
+      which = (which + 1) % 3
+      rounds = 1
+    } else rounds++
+    timer = setTimeout(tick, rounds >= MOST ? 1800 : 250)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      rounds = MOST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -0.2 14 10.4"
+    role="img"
+    aria-label="Two lines that go up from round to round, one for known digits and one for new ones"
+  >
+    <path class="grid" [d]="grid(0, 0, 14, 10)" />
+    <polyline class="goal" [points]="line(0)" />
+    <polyline class="path" [points]="line(1)" />
+    <circle class="dot" r="0.15" [cx]="rounds - 0.5" [cy]="10 - (now()[0] - 90)" />
+    <circle class="rider" r="0.15" [cx]="rounds - 0.5" [cy]="10 - (now()[1] - 90)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Neurons
+      <input type="range" min="0" max="2" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ [0, 32, 128][which] }}</output></label
+    >
+    <label
+      >Rounds
+      <input type="range" min="1" max="14" step="1" [value]="rounds" (input)="rounds = Number($event.target.value)" />
+      <output>{{ rounds }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">learned: {{ now()[0].toFixed(2) }}%, others: {{ now()[1].toFixed(2) }}%</p>
+  <figcaption>
+    A square is a round wide and one percent high, from 90% at the bottom to 100% at the top. Blue is for digits it
+    learned from, orange for others. After how many rounds could you stop with 128 neurons?
+  </figcaption>
+</figure>

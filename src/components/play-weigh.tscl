@@ -1,0 +1,111 @@
+{{-- A digit, the weights for one answer, and both multiplied (the A plain network page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { digit, shades } from '~/digits.ts'
+  import { read } from '~/nets/read.ts'
+  import straight from '~/nets/straight.ts'
+  const [weights, biases] = read(straight, [
+    [784, 10],
+    [1, 10],
+  ])
+  const draw = chance(8)
+  const all = Array.from({ length: 10 }, (_, which) => digit(which, draw))
+  let which = state(3)
+  let answer = state(3)
+  let rows = state(28)
+  const pixels = () => all[which]!
+  const looks = derived(() => pixels().map((_, i) => weights!.values[10 * i + answer]!))
+  const both = derived(() => pixels().map((v, i) => (i < 28 * rows ? v * weights!.values[10 * i + answer]! : 0)))
+  // Weights are small, so they're made larger to be seen.
+  const side = (values: number[], sign: number) =>
+    shades(
+      values.map((v) => Math.max(0, Math.min(1, 1.6 * sign * v))),
+      28,
+    )
+  const score = (of: number, until = 28) =>
+    pixels()
+      .slice(0, 28 * until)
+      .reduce((sum, v, i) => sum + v * weights!.values[10 * i + of]!, biases!.values[of]!)
+  const scores = () => all.map((_, of) => score(of))
+  const best = () => scores().indexOf(Math.max(...scores()))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (rows >= 28) {
+      answer = (answer + 1) % 10
+      rows = 0
+    } else rows++
+    timer = setTimeout(tick, rows >= 28 ? 1200 : 60)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      rows = 28
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 88 28"
+    role="img"
+    aria-label="Three pictures: a digit, the weights of an answer in two colours, and both multiplied"
+  >
+    <path class="grid" [d]="grid(0, 0, 28, 28) + grid(30, 0, 28, 28) + grid(60, 0, 28, 28)" />
+    @for (shade of shades(pixels(), 28); track $index; let i = $index) {
+      <path class="dot" [d]="shade" [opacity]="(i + 1) / 8" />
+    }
+    @for (part of [looks, both]; track $index; let k = $index) {
+      <g [transform]="'translate(' + (30 + 30 * k) + ' 0)'">
+        @for (shade of side(part, 1); track $index; let i = $index) {
+          <path class="rider" [d]="shade" [opacity]="(i + 1) / 8" />
+        }
+        @for (shade of side(part, -1); track $index; let i = $index) {
+          <path class="dot" [d]="shade" [opacity]="(i + 1) / 8" />
+        }
+      </g>
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Digit
+      <input type="range" min="0" max="9" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ which }}</output></label
+    >
+    <label
+      >Answer
+      <input type="range" min="0" max="9" step="1" [value]="answer" (input)="answer = Number($event.target.value)" />
+      <output>{{ answer }}</output></label
+    >
+    <label
+      >Rows
+      <input type="range" min="0" max="28" step="1" [value]="rows" (input)="rows = Number($event.target.value)" />
+      <output>{{ rows }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    score for {{ answer }}: {{ score(answer, rows).toFixed(1) }}. The highest of all ten: {{ best() }}
+  </p>
+  <figcaption>
+    Left the digit, in the middle the weights for one answer, right both multiplied, pixel by pixel. Orange speaks for
+    the answer, blue against it. A square is a pixel. Look at a 3 with the answer 8: which pixels speak against it?
+  </figcaption>
+</figure>
