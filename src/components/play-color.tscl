@@ -15,12 +15,16 @@
   <svg
     viewBox="-0.6 -8.6 14.2 9.2"
     role="img"
-    aria-label="A square of colours: red grows to the right and green grows upwards. A ring marks the chosen colour, and beside it is a patch of that colour"
+    aria-label="A square of colours: red grows to the right and green grows upwards. A ring marks the chosen red and green. Beside it is a bar for the blue with a ring of its own, and a patch of the chosen colour"
   >
     <defs>
       <linearGradient id="red-ramp">
         <stop offset="0" stop-color="#000" />
         <stop offset="1" stop-color="#f00" />
+      </linearGradient>
+      <linearGradient id="blue-ramp" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#000" />
+        <stop offset="1" stop-color="#00f" />
       </linearGradient>
       <linearGradient id="green-ramp" x1="0" y1="1" x2="0" y2="0">
         <stop offset="0" stop-color="#000" />
@@ -36,7 +40,10 @@
     <path class="grid" style="stroke: #fff; opacity: 0.3" [d]="grid(0, -8, 8, 8)" />
     <circle r="0.32" fill="none" stroke="#000" stroke-width="0.22" [cx]="place(red)" [cy]="-place(green)" />
     <circle r="0.32" fill="none" stroke="#fff" stroke-width="0.1" [cx]="place(red)" [cy]="-place(green)" />
-    <rect x="9" y="-8" width="4" height="8" [fill]="hex()" />
+    <rect x="9" y="-8" width="1" height="8" fill="url(#blue-ramp)" />
+    <circle cx="9.5" r="0.32" fill="none" stroke="#000" stroke-width="0.22" [cy]="-place(blue)" />
+    <circle cx="9.5" r="0.32" fill="none" stroke="#fff" stroke-width="0.1" [cy]="-place(blue)" />
+    <rect x="11" y="-8" width="2" height="8" [fill]="hex()" />
   </svg>
   <div class="play-controls">
     <label
@@ -57,7 +64,7 @@
   </div>
   <p class="play-numbers">{{ hex() }}</p>
   <figcaption>
-    A square is 32 steps of light. Red goes to the right and green goes up, and the blue slider changes the whole
-    picture. Make yellow, then white, and then a dark grey.
+    A square is 32 steps of light. Red goes to the right, green goes up, and blue has the bar beside them: it would go
+    into the depth, so it changes the whole square. Make yellow, then white, and then a dark grey.
   </figcaption>
 </figure>
