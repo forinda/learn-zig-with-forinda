@@ -1,0 +1,88 @@
+{{-- Twelve neurons, some of them switched off at each step, and what the next neuron gets (the Dropout and normalising page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  const MOST = 60
+  const draw = chance(20)
+  const values = Array.from({ length: 12 }, () => 0.2 + 0.8 * draw())
+  const whole = values.reduce((sum, v) => sum + v, 0)
+  // One number for each neuron and step: it's off if the number is below the part.
+  const luck = Array.from({ length: MOST }, () => values.map(() => draw()))
+  let off = state(50)
+  let step = state(30)
+  let larger = state(true)
+  const there = (turn: number, i: number) => luck[turn]![i]! * 100 >= off
+  const up = () => (larger ? 100 / (100 - off) : 1)
+  const sums = () =>
+    luck.slice(0, step).map((_, turn) => values.reduce((sum, v, i) => sum + (there(turn, i) ? v * up() : 0), 0))
+  const mean = () => sums().reduce((a, b) => a + b, 0) / step
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    step = step >= MOST ? 1 : step + 1
+    timer = setTimeout(tick, step >= MOST ? 1800 : 180)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      step = MOST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 -1.2 24 18.2"
+    role="img"
+    aria-label="A row of neurons, some of them empty, and below it a point for the sum of each step"
+  >
+    <path class="grid" [d]="grid(0, 4, 24, 12, 2)" />
+    @for (v of values; track $index; let i = $index) {
+      <circle [class]="there(step - 1, i) ? 'dot' : 'ring'" [cx]="2 * i + 1" cy="0.8" [r]="0.95 * v" />
+    }
+    <path class="goal" [d]="'M0 ' + (16 - whole / 2) + 'H24'" />
+    <path class="path" [d]="'M0 ' + (16 - mean() / 2) + 'H24'" />
+    @for (sum of sums(); track $index; let i = $index) {
+      <circle class="rider" r="0.18" [cx]="0.2 + 0.4 * i" [cy]="16 - Math.min(24, sum) / 2" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="larger" (click)="larger = !larger">Make up for it</button>
+    <label
+      >Off
+      <input type="range" min="0" max="90" step="5" [value]="off" (input)="off = Number($event.target.value)" />
+      <output>{{ off + '%' }}</output></label
+    >
+    <label
+      >Step
+      <input type="range" min="1" max="60" step="1" [value]="step" (input)="step = Number($event.target.value)" />
+      <output>{{ step }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    the sum is now {{ sums().at(-1)!.toFixed(2) }}, on average {{ mean().toFixed(2) }}, and with all neurons
+    {{ whole.toFixed(2) }}
+  </p>
+  <figcaption>
+    Above are 12 neurons, and the empty ones are off in this step. Each orange point is the sum of one step. A square is
+    5 steps wide and 4 high. The orange line is their average, blue the sum with all neurons. What happens to the
+    average if you don't make up for the missing ones?
+  </figcaption>
+</figure>

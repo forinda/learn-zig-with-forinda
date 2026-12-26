@@ -105,10 +105,8 @@ Then add two things that nearly every large network is trained with. First, [wei
 
 Tests first: with slopes that are always 0, each weight shrinks by exactly that factor. The rate is 0 at the start, highest at step 50, and 0 again at the end. Then compare the loss after 400 steps on rows the network hasn't seen, with and without both. Is the difference larger than the one between two different seeds?
 
+If you'd like more: abatch of 1000 rows doesn't fit into memory, but 100 do. Can you still get exactly the same step? Your slopes get added with `+=`, so nothing stops you from going through the graph ten times before you take a step. By how much do you have to divide? Test that it's the same to the last digit but a few. Then think bigger: ten computers, each with a tenth of the batch. What do they have to send to each other, and how much of it?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-A batch of 1000 rows doesn't fit into memory, but 100 do. Can you still get exactly the same step? Your slopes get added with `+=`, so nothing stops you from going through the graph ten times before you take a step. By how much do you have to divide? Test that it's the same to the last digit but a few. Then think bigger: ten computers, each with a tenth of the batch. What do they have to send to each other, and how much of it?
