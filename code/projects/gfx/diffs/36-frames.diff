@@ -418,7 +418,17 @@ new file mode 100644
 diff --git src/main.zig src/main.zig
 --- src/main.zig
 +++ src/main.zig
-@@ -7,9 +7,10 @@ const std = @import("std");
+@@ -1,15 +1,16 @@
+-//! gfx: the mathematics of drawing and motion. Step 35: undo.
+-//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters. `zig build run`
+-//! types a house into it and takes some of it back, and `zig build run -- move` goes back and forth, until you press
+-//! Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 36: frames.
++//! `zig build run -- draw` starts the editor for pixel art, in a window of at least 80 x 24 characters, and `bird` starts
++//! it with a bird that flaps its wings. `zig build run` shows its frames, and `zig build run -- move` lets it fly, until
++//! you press Ctrl+C.
+ 
+ const std = @import("std");
  const Color = @import("color.zig").Color;
  const editor_ = @import("editor.zig");
  const Editor = editor_.Editor;
