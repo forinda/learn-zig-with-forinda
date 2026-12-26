@@ -106,12 +106,3 @@ a new target when it arrives.
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-The doughnut, a famous little program. A ring's surface has two angles. The first goes round the tube: a circle of radius 1, whose middle is at 2, 0. The
-second takes that circle round the middle of the ring. Use `turned` for the second, on the across and depth numbers. For each pair of angles you get a place, and
-from the same two angles the way the surface faces there. Its brightness is a dot product with the light.
-
-The cube could leave out its hidden sides. Here that isn't enough, because one part of the ring can cover another. Many places end up in the same character. Keep the one nearest to you: that takes a second table, with the depth of what's drawn so far. Then turn the whole
-doughnut a little for each frame, and let it loop.
