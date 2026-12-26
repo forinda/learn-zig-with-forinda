@@ -13,6 +13,12 @@
   const across = (h: number) => strength * 20 * Math.cos((h * Math.PI) / 180)
   const down = (h: number) => -strength * 20 * Math.sin((h * Math.PI) / 180)
   const hues = Array.from({ length: 36 }, (_, i) => i * 10)
+  // How strong a colour can get in every direction, at this lightness.
+  const limit = () =>
+    Array.from({ length: 90 }, (_, i) => {
+      const [radius, turn] = [shown(lightness, 0.4, i * 4) * 20, (i * Math.PI) / 45]
+      return (radius * Math.cos(turn)).toFixed(2) + ',' + (-radius * Math.sin(turn)).toFixed(2)
+    }).join(' ')
   const shades = [0.9, 0.75, 0.6, 0.45, 0.3]
   const says = () =>
     toHex(lightness, strength, hue) +
@@ -49,10 +55,11 @@
   <svg
     viewBox="-7.6 -7.6 19.2 15.2"
     role="img"
-    aria-label="A circle of dots in all hues. The chosen hue is an angle on it, and the strength is the distance from the middle. Beside it are the chosen colour and five shades of it"
+    aria-label="A circle of dots in all hues. The chosen hue is an angle on it, and the strength is the distance from the middle. A line shows how strong a colour can get on a screen. Beside it are the chosen colour and five shades of it"
   >
     <path class="grid" [d]="grid(-7.6, -7.6, 19.2, 15.2)" />
     <path class="ring" d="M-7.4 0H7.4M0 -7.4V7.4" />
+    <polygon class="ring" style="opacity: 1" [points]="limit()" />
     @for (h of hues; track h) {
       @if (fits(lightness, strength, h)) {
         <circle r="0.28" [cx]="across(h)" [cy]="down(h)" [fill]="toHex(lightness, strength, h)" />
@@ -99,8 +106,8 @@
   </div>
   <p class="play-numbers">{{ says() }}</p>
   <figcaption>
-    The hue is the angle, and the strength is the distance from the middle: a square is 0.05. Where a dot is missing, a
-    screen can't show that colour. On the right are the colour and five shades of it. Set the hue to 55, and make it
-    darker and darker: when does orange become brown?
+    The hue is the angle, and the strength is the distance from the middle: a square is 0.05. The thin line is as far as
+    a screen can go, and a dot that crosses it goes out. On the right are the colour and five shades of it. Set the hue
+    to 55, and make it darker and darker: when does orange become brown?
   </figcaption>
 </figure>
