@@ -1,0 +1,660 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,13 +1,16 @@
+-//! ai: artificial intelligence from the ground up. Step 25: colour photos, and a deeper network with filters.
+-//! `zig build run` prints numbers. `zig build run -- colours`, `vary`, `reach` and `learn` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 26: what a network gets wrong, and your own pictures.
++//! `zig build run` prints numbers. `zig build run -- mixed`, `cover` and `filters` move until you press Ctrl+C.
++//! `zig build run -- look my.ppm` says what is in your own picture.
+ 
+ const std = @import("std");
+ const crews = @import("crew.zig");
++const mistakes = @import("mistakes.zig");
+ const photos = @import("photos.zig");
+ const sights = @import("sight.zig");
+ const training = @import("training.zig");
++const Confusion = mistakes.Confusion;
+ const Crew = crews.Crew;
+-const Network = @import("network.zig").Network;
++const Image = @import("own.zig").Image;
+ const Optimizer = @import("optimizer.zig").Optimizer;
+ const Sight = sights.Sight;
+ 
+@@ -18,20 +21,21 @@ pub fn main(init: std.process.Init) !void {
+     defer out.flush() catch {};
+ 
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+-    const Mode = enum { all, colours, vary, reach, learn };
++    const Mode = enum { all, mixed, cover, filters, look };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("colours, vary, reach or learn\n");
+-    if (mode != .all) try out.writeAll("\x1b[2J");
++        return out.writeAll("mixed, cover, filters, or look and the name of a picture\n");
++    if (mode == .look and args.len < 3) return out.writeAll("which picture?  zig build run -- look my.ppm\n");
++    if (mode != .all and mode != .look) try out.writeAll("\x1b[2J");
+     var seed: u64 = undefined;
+     init.io.random(std.mem.asBytes(&seed)); // the animations are different each time
+     var prng: std.Random.DefaultPrng = .init(seed);
+     const random = prng.random();
+     const done = switch (mode) {
+         .all => all(init.io, out),
+-        .colours => colours(init.io, random, out),
+-        .vary => vary(init.io, random, out),
+-        .reach => reach(init.io, random, out),
+-        .learn => learn(init.io, random, out),
++        .mixed => mixed(init.io, random, out),
++        .cover => cover(init.io, random, out),
++        .filters => filters(init.io, out),
++        .look => look(init.io, out, args[2]),
+     };
+     done catch |err| switch (err) {
+         error.FileNotFound => try out.writeAll(photos.help),
+@@ -39,166 +43,202 @@ pub fn main(init: std.process.Init) !void {
+     };
+ }
+ 
+-/// 1, 2, 4 or 8 helpers, as many as the computer has room for. A batch of 64 can be dealt out equally to all of them.
+-fn helpers() usize {
+-    const cores = std.Thread.getCpuCount() catch 1;
+-    return @min(8, std.math.floorPowerOfTwo(usize, @max(1, cores)));
+-}
+-
+-/// Learns for some rounds with steps that get smaller, and keeps the network in a file.
+-fn study(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, net: anytype, rounds: usize, rate: f64, varied: bool, name: []const u8, random: std.Random) !void {
++/// The network from the last step. If there's none, it learns now.
++fn trained(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !Sight {
++    var prng: std.Random.DefaultPrng = .init(25);
++    const random = prng.random();
++    const sight: Sight = try .init(arena, random, 8);
++    if (training.load(io, arena, "sight.net", sight.params)) return sight else |err| if (err != error.FileNotFound) return err;
++    const known = try photos.load(io, arena, .learn);
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    const known = try photos.load(io, arena, .learn);
+-    const others = try photos.load(io, arena, .judge);
+     const order = try training.inOrder(arena, known.answers.len);
+-    var weights: usize = 0;
+-    for (net.params) |param| weights += param.values.len;
+-    try out.print("{s}: {d} weights, {d} helpers\n round     loss   what it learned   others\n", .{ name, weights, helpers() });
+-    try out.flush();
+-    var optimizer: Optimizer = try .init(arena, .adam, rate, net.params);
+-    const crew: Crew = try .init(arena, helpers(), net.params);
++    var optimizer: Optimizer = try .init(arena, .adam, 0.003, sight.params);
++    const cores = std.Thread.getCpuCount() catch 1;
++    const crew: Crew = try .init(arena, @min(8, std.math.floorPowerOfTwo(usize, @max(1, cores))), sight.params);
+     defer crew.deinit();
+-    for (0..rounds) |number| {
+-        optimizer.rate = rate * @as(f64, @floatFromInt(rounds - number)) / @as(f64, @floatFromInt(rounds));
+-        const loss = try crews.round(crew, &scratch, net, &optimizer, known, order, 64, random, if (varied) photos.vary else null);
+-        // 2,000 are enough to see where it's going. The last time, all 10,000 count.
+-        const count: usize = if (number + 1 == rounds) 10_000 else 2_000;
+-        const old = try training.judge(&scratch, net, known, count);
+-        const fresh = try training.judge(&scratch, net, others, count);
+-        try out.print("{d:>6} {d:>8.3} {d:>16.1}% {d:>7.1}%\n", .{ number + 1, loss, 100 * old, 100 * fresh });
++    for (0..10) |number| {
++        try out.print("there's no sight.net yet, so it learns: round {d} of 10\n", .{number + 1});
+         try out.flush();
++        optimizer.rate = 0.003 * @as(f64, @floatFromInt(10 - number)) / 10;
++        _ = try crews.round(crew, &scratch, sight, &optimizer, known, order, 64, random, photos.vary);
+     }
+-    try training.save(io, arena, name, net.params);
+-    try out.writeAll("\n");
++    try training.save(io, arena, "sight.net", sight.params);
++    return sight;
+ }
+ 
+ fn all(io: std.Io, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    var prng: std.Random.DefaultPrng = .init(25);
+-    const random = prng.random();
+-    // The best plain network from the digits, only with more inputs.
+-    const plain: Network = try .init(arena.allocator(), random, &.{ 3072, 128, 10 });
+-    try study(io, arena.allocator(), out, plain, 5, 0.0005, false, "plain-photos.net", random);
+-    const sight: Sight = try .init(arena.allocator(), random, 8);
+-    try study(io, arena.allocator(), out, sight, 10, 0.003, true, "sight.net", random);
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const sight = try trained(io, arena.allocator(), out);
++    const others = try photos.load(io, arena.allocator(), .judge);
++    const guesses = try mistakes.ask(arena.allocator(), &scratch, sight, others, others.answers.len);
++    var confusion: Confusion = .{};
++    for (guesses) |guess| confusion.add(guess.is, guess.said);
++
++    try table(out, confusion);
++    try out.writeAll("\n        found   right if it says so\n");
++    for (photos.names, 0..) |name, i| try out.print("{s:<6} {d:>5.1}% {d:>8.1}%\n", .{ name, 100 * confusion.recall(i), 100 * confusion.precision(i) });
++
++    const wrong = try mistakes.worst(arena.allocator(), guesses);
++    try out.print("\n{d} of {d} are wrong. Mixed up most often:\n", .{ wrong.len, guesses.len });
++    for (confusion.pairs()[0..5]) |pair| try out.print("{s:>6} and {s:<6} {d:>4}\n", .{ photos.names[pair.a], photos.names[pair.b], pair.count });
++    var sure: [2]usize = @splat(0);
++    var right: [2]usize = @splat(0);
++    for (guesses) |guess| {
++        const which: usize = @intFromBool(guess.sure > 0.9);
++        sure[which] += 1;
++        if (guess.is == guess.said) right[which] += 1;
++    }
++    try out.print("\nmore than 90% sure: {d} photos, {d} of them right\nless sure:          {d} photos, {d} of them right\n", .{ sure[1], right[1], sure[0], right[0] });
++    try out.writeAll("\nthe worst mistakes:\n");
++    for (0..2) |line| {
++        const three = wrong[3 * line ..][0..3];
++        try photos.draw(out, &.{ others.one(three[0].photo)[0..3072], others.one(three[1].photo)[0..3072], others.one(three[2].photo)[0..3072] });
++        for (three) |guess| try out.print("a {s}, but {d:.1}% {s:<18}", .{ photos.names[guess.is], 100 * guess.sure, photos.names[guess.said] });
++        try out.writeAll("\n");
++    }
+ }
+ 
+-/// A photo, and what's in it of red, green and blue.
+-fn colours(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++fn table(out: *std.Io.Writer, confusion: Confusion) !void {
++    try out.writeAll("it is \\ it says");
++    for (photos.names) |name| try out.print("{s:>6}", .{name});
++    try out.writeAll("\n");
++    for (photos.names, confusion.counts) |name, row| {
++        try out.print("{s:<15}", .{name});
++        for (row) |count| try out.print("{d:>6}", .{count});
++        try out.writeAll("\n");
++    }
++}
++
++/// One photo after another, and the table fills up.
++fn mixed(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const sight = try trained(io, arena.allocator(), out);
+     const others = try photos.load(io, arena.allocator(), .judge);
+     while (true) {
+-        const i = random.uintLessThan(usize, others.answers.len);
+-        // One colour after another gets brighter in the first photo, until all three are there.
+-        for (0..31) |turn| {
+-            const photo = others.one(i)[0..3072];
+-            var some: [3072]u8 = undefined;
+-            var layers: [3][3072]u8 = @splat(@splat(0));
+-            for (photo, &some, 0..) |v, *mixed, place| {
+-                const layer = place / 1024;
+-                const part = @min(10, turn -| 10 * layer);
+-                mixed.* = @intCast(@as(usize, v) * part / 10);
+-                layers[layer][place] = v;
+-            }
+-            try out.print("\x1b[H{s}: {s}\x1b[K\n", .{ photos.names[others.answers[i]], if (turn <= 10) "red" else if (turn <= 20) "and green" else "and blue" });
+-            try photos.draw(out, &.{ &some, &layers[0] });
+-            try photos.draw(out, &.{ &layers[1], &layers[2] });
+-            try pause(io, out, if (turn == 30) 2000 else 80);
++        var confusion: Confusion = .{};
++        var right: usize = 0;
++        for (1..2001) |count| {
++            const i = random.uintLessThan(usize, others.answers.len);
++            const chances = try training.chances(&scratch, sight, others.one(i));
++            const said = std.mem.findMax(f64, &chances);
++            confusion.add(others.answers[i], said);
++            if (said == others.answers[i]) right += 1;
++            // Slowly at first, and then only every tenth one.
++            if (count > 20 and count % 10 != 0) continue;
++            try out.print("\x1b[H{d} photos, {d} right. A {s}, and it says {s}\x1b[K\n", .{ count, right, photos.names[others.answers[i]], photos.names[said] });
++            try photos.draw(out, &.{others.one(i)[0..3072]});
++            try table(out, confusion);
++            try pause(io, out, if (count <= 20) 500 else 60);
+         }
++        try pause(io, out, 3000);
+     }
+ }
+ 
+-/// On the left a photo, on the right what the network gets of it: something else each time.
+-fn vary(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// A grey square wanders over a photo. On the right, what mattered stays bright.
++fn cover(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+-    const known = try photos.load(io, arena.allocator(), .learn);
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const sight = try trained(io, arena.allocator(), out);
++    const others = try photos.load(io, arena.allocator(), .judge);
+     while (true) {
+-        const i = random.uintLessThan(usize, known.answers.len);
+-        const photo = known.one(i)[0..3072];
+-        for (0..12) |_| {
+-            const turn = random.boolean();
+-            const right = random.intRangeAtMost(isize, -3, 3);
+-            const down = random.intRangeAtMost(isize, -3, 3);
+-            const other = photos.varied(u8, photo, turn, right, down);
+-            try out.print("\x1b[Hstill a {s}: {s}, moved by {d:>2} and {d:>2}\x1b[K\n", .{ photos.names[known.answers[i]], if (turn) "turned over" else "not turned ", right, down });
+-            try photos.draw(out, &.{ photo, &other });
+-            try pause(io, out, 500);
++        const i = random.uintLessThan(usize, others.answers.len);
++        const photo = others.one(i)[0..3072];
++        const chances = try training.chances(&scratch, sight, photo);
++        const said = std.mem.findMax(f64, &chances);
++        const falls = try mistakes.matters(&scratch, sight, photo, said);
++        const most = @max(0.01, falls[std.mem.findMax(f64, &falls)]);
++        var map: [3072]u8 = undefined;
++        for (&map, photo) |*v, pixel| v.* = pixel / 6;
++        for (falls, 0..) |fall, place| {
++            const top = place / 7 * 4;
++            const left = place % 7 * 4;
++            // The middle of the square, 4 x 4 pixels, gets as bright as the chance falls.
++            for (0..3) |colour| for (top + 2..top + 6) |row| for (left + 2..left + 6) |column| {
++                const k = 1024 * colour + 32 * row + column;
++                map[k] = @trunc(@as(f64, @floatFromInt(photo[k])) * (0.17 + 0.83 * @max(0, fall) / most));
++            };
++            try out.print("\x1b[Ha {s}, and it says {s}: {d:>5.1}%, and now {d:>5.1}%\x1b[K\n", .{ photos.names[others.answers[i]], photos.names[said], 100 * chances[said], 100 * (chances[said] - fall) });
++            try photos.draw(out, &.{ &mistakes.covered(photo, top, left), &map });
++            try pause(io, out, 90);
+         }
++        try pause(io, out, 2500);
+     }
+ }
+ 
+-/// How much of a photo a single place in each stage sees. The rest is dark.
+-fn reach(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// One filter after another, with the three photos in which it found the most. What it can't see is dark.
++fn filters(io: std.Io, out: *std.Io.Writer) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    defer scratch.deinit();
++    const sight = try trained(io, arena.allocator(), out);
+     const others = try photos.load(io, arena.allocator(), .judge);
+-    while (true) {
+-        const photo = others.one(random.uintLessThan(usize, others.answers.len))[0..3072];
+-        for (0..3) |stage| {
+-            const side = @as(usize, 16) >> @intCast(stage);
+-            for (0..side) |row| {
+-                const column = (row * 5 + side / 2) % side;
+-                const high = sights.reach(stage, row);
+-                const wide = sights.reach(stage, column);
+-                var seen = photo.*;
+-                for (&seen, 0..) |*v, i| {
+-                    const inside = i % 1024 / 32 >= high[0] and i % 1024 / 32 <= high[1] and i % 32 >= wide[0] and i % 32 <= wide[1];
+-                    if (!inside) v.* /= 5;
+-                }
+-                try out.print("\x1b[Hstage {d}, row {d} of {d}: it sees {d} x {d} pixels\x1b[K\n", .{ stage + 1, row + 1, side, high[1] - high[0] + 1, wide[1] - wide[0] + 1 });
+-                try photos.draw(out, &.{ photo, &seen });
+-                try pause(io, out, 350);
++    const favourites = try mistakes.likes(arena.allocator(), &scratch, sight, others, 2000);
++    while (true) for (favourites, 0..) |three, i| {
++        const stage: usize = if (i < 8) 0 else if (i < 24) 1 else 2;
++        var seen: [3][3072]u8 = undefined;
++        for (three, &seen) |liked, *photo| {
++            photo.* = others.one(liked.photo)[0..3072].*;
++            const high = sights.reach(stage, liked.row);
++            const wide = sights.reach(stage, liked.column);
++            for (photo, 0..) |*v, k| {
++                const inside = k % 1024 / 32 >= high[0] and k % 1024 / 32 <= high[1] and k % 32 >= wide[0] and k % 32 <= wide[1];
++                if (!inside) v.* /= 4;
+             }
+         }
+-    }
++        try out.print("\x1b[Hstage {d}, filter {d}: {s}, {s} and {s}\x1b[K\n", .{
++            stage + 1,
++            i - @as(usize, if (stage == 0) 0 else if (stage == 1) 8 else 24) + 1,
++            photos.names[others.answers[three[0].photo]],
++            photos.names[others.answers[three[1].photo]],
++            photos.names[others.answers[three[2].photo]],
++        });
++        try photos.draw(out, &.{ &seen[0], &seen[1], &seen[2] });
++        try pause(io, out, 1500);
++    };
+ }
+ 
+-/// A new network learns, and says after every few batches what it takes three photos for.
+-fn learn(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
++/// Your own picture, and what the network takes it for.
++fn look(io: std.Io, out: *std.Io.Writer, path: []const u8) !void {
+     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer arena.deinit();
+     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+     defer scratch.deinit();
+-    const known = try photos.load(io, arena.allocator(), .learn);
+-    const others = try photos.load(io, arena.allocator(), .judge);
+-    const order = try training.inOrder(arena.allocator(), known.answers.len);
+-    random.shuffle(usize, order);
+-    const net: Sight = try .init(arena.allocator(), random, 8);
+-    var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.003, net.params);
+-    const crew: Crew = try .init(arena.allocator(), helpers(), net.params);
+-    defer crew.deinit();
+-    var turn: usize = 0;
+-    while (true) : (turn += 1) {
+-        const from = 640 * turn % (known.answers.len - 640);
+-        const right = try training.judge(&scratch, net, others, 200);
+-        try out.print("\x1b[Hafter {d} photos: {d:.1}% of 200 others are right\x1b[K\n", .{ 640 * turn, 100 * right });
+-        // Three others for a while, and then the next three.
+-        const first = 200 + 3 * (turn / 20 % 1000);
+-        try photos.draw(out, &.{ others.one(first)[0..3072], others.one(first + 1)[0..3072], others.one(first + 2)[0..3072] });
+-        for (first..first + 3) |i| {
+-            const chances = try training.chances(&scratch, net, others.one(i));
+-            const best = std.mem.findMax(f64, &chances);
+-            try out.print("{s:<5} {s} {s:<5} {d:>3.0}%             ", .{ photos.names[others.answers[i]], if (best == others.answers[i]) "yes," else "NO, ", photos.names[best], 100 * chances[best] });
++    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena.allocator(), .limited(500_000_000)) catch |err|
++        return out.print("{s}: {t}\n", .{ path, err });
++    const image = Image.read(bytes) catch
++        return out.print("{s} isn't a PPM file. This makes one:  magick photo.jpg my.ppm\n", .{path});
++    const sight = try trained(io, arena.allocator(), out);
++    const small = image.small();
++    try photos.draw(out, &.{&small});
++    const chances = try training.chances(&scratch, sight, &small);
++    var order: [10]usize = .{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
++    std.mem.sort(usize, &order, &chances, struct {
++        fn surer(sure: *const [10]f64, a: usize, b: usize) bool {
++            return sure[a] > sure[b];
+         }
+-        try out.writeAll("\x1b[K\n");
+-        try pause(io, out, 1);
+-        _ = try crews.round(crew, &scratch, net, &optimizer, known, order[from..][0..640], 64, random, photos.vary);
+-    }
++    }.surer);
++    for (order[0..3]) |thing| try out.print("{s:<6} {d:>5.1}%\n", .{ photos.names[thing], 100 * chances[thing] });
+ }
+ 
+ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+     try out.flush();
+@@ -224,8 +264,10 @@ test {
+     _ = @import("logistic.zig");
+     _ = @import("mail.zig");
+     _ = @import("matrix.zig");
++    _ = @import("mistakes.zig");
+     _ = @import("network.zig");
+     _ = @import("optimizer.zig");
++    _ = @import("own.zig");
+     _ = @import("photos.zig");
+     _ = @import("plot.zig");
+     _ = @import("rare.zig");
+diff --git src/mistakes.zig src/mistakes.zig
+new file mode 100644
+--- /dev/null
++++ src/mistakes.zig
+@@ -0,0 +1,207 @@
++//! What a network gets wrong, and why: who it mixes up, where it looks, and what its filters like best.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const Graph = @import("graph.zig").Graph;
++const Grid = @import("graph.zig").Grid;
++const Id = @import("graph.zig").Id;
++const Pictures = @import("digits.zig").Pictures;
++const sights = @import("sight.zig");
++const training = @import("training.zig");
++
++/// How often each thing was taken for each other one.
++pub const Confusion = struct {
++    /// The row is what it is, the column what the network said.
++    counts: [10][10]usize = @splat(@splat(0)),
++
++    pub const Pair = struct { a: usize, b: usize, count: usize };
++
++    pub fn add(confusion: *Confusion, is: usize, said: usize) void {
++        confusion.counts[is][said] += 1;
++    }
++
++    /// Of all photos that show this thing, which part did it find?
++    pub fn recall(confusion: Confusion, thing: usize) f64 {
++        var all: usize = 0;
++        for (confusion.counts[thing]) |count| all += count;
++        return part(confusion.counts[thing][thing], all);
++    }
++
++    /// And if it says this thing, how often is that right?
++    pub fn precision(confusion: Confusion, thing: usize) f64 {
++        var all: usize = 0;
++        for (confusion.counts) |row| all += row[thing];
++        return part(confusion.counts[thing][thing], all);
++    }
++
++    fn part(some: usize, all: usize) f64 {
++        return if (all == 0) 0 else @as(f64, @floatFromInt(some)) / @as(f64, @floatFromInt(all));
++    }
++
++    /// All pairs, those that are mixed up most often first. It counts both ways: a for b, and b for a.
++    pub fn pairs(confusion: Confusion) [45]Pair {
++        var out: [45]Pair = undefined;
++        var n: usize = 0;
++        for (0..10) |a| for (a + 1..10) |b| {
++            out[n] = .{ .a = a, .b = b, .count = confusion.counts[a][b] + confusion.counts[b][a] };
++            n += 1;
++        };
++        std.mem.sort(Pair, &out, {}, struct {
++            fn more(_: void, x: Pair, y: Pair) bool {
++                return x.count > y.count;
++            }
++        }.more);
++        return out;
++    }
++};
++
++pub const Guess = struct { photo: usize, is: usize, said: usize, sure: f64 };
++
++/// What the network says to the first `many` photos.
++pub fn ask(arena: Allocator, scratch: *std.heap.ArenaAllocator, net: anytype, photos: Pictures, many: usize) ![]Guess {
++    const guesses = try arena.alloc(Guess, many);
++    for (guesses, 0..) |*guess, i| {
++        const chances = try training.chances(scratch, net, photos.one(i));
++        const said = std.mem.findMax(f64, &chances);
++        guess.* = .{ .photo = i, .is = photos.answers[i], .said = said, .sure = chances[said] };
++    }
++    return guesses;
++}
++
++/// Only the wrong ones, and first of all those where the network was most sure.
++pub fn worst(arena: Allocator, guesses: []const Guess) ![]Guess {
++    var out: std.ArrayList(Guess) = .empty;
++    for (guesses) |guess| if (guess.said != guess.is) try out.append(arena, guess);
++    std.mem.sort(Guess, out.items, {}, struct {
++        fn surer(_: void, x: Guess, y: Guess) bool {
++            return x.sure > y.sure;
++        }
++    }.surer);
++    return out.toOwnedSlice(arena);
++}
++
++/// The photo with a grey square over it, 8 pixels wide.
++pub fn covered(photo: *const [3072]u8, top: usize, left: usize) [3072]u8 {
++    var out = photo.*;
++    for (0..3) |colour| {
++        for (top..@min(32, top + 8)) |row| {
++            for (left..@min(32, left + 8)) |column| out[1024 * colour + 32 * row + column] = 128;
++        }
++    }
++    return out;
++}
++
++/// How far the chance of `thing` falls, for each of 7 x 7 places of the square. They're 4 pixels apart.
++pub fn matters(scratch: *std.heap.ArenaAllocator, net: anytype, photo: *const [3072]u8, thing: usize) ![49]f64 {
++    const before = (try training.chances(scratch, net, photo))[thing];
++    var out: [49]f64 = undefined;
++    for (&out, 0..) |*fall, i| {
++        fall.* = before - (try training.chances(scratch, net, &covered(photo, i / 7 * 4, i % 7 * 4)))[thing];
++    }
++    return out;
++}
++
++pub const Liked = struct { photo: usize = 0, row: usize = 0, column: usize = 0, value: f64 = -std.math.inf(f64) };
++
++/// For each filter of each stage, the three photos in which it found the most, and where. There are `first`, 2 `first` and
++/// 4 `first` filters, one stage after the other.
++pub fn likes(arena: Allocator, scratch: *std.heap.ArenaAllocator, sight: sights.Sight, photos: Pictures, many: usize) ![][3]Liked {
++    const first = sight.params[0].rows;
++    const out = try arena.alloc([3]Liked, 7 * first);
++    @memset(out, @splat(.{}));
++    for (0..many) |i| {
++        defer _ = scratch.reset(.retain_capacity);
++        const inputs: Grid = try .fixed(scratch.allocator(), 1, 3072);
++        for (inputs.values, photos.one(i)) |*x, pixel| x.* = @as(f64, @floatFromInt(pixel)) / 255;
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        var seen: [3]Id = undefined;
++        _ = try sight.look(&graph, inputs, &seen);
++        var filter: usize = 0;
++        for (seen, 0..) |id, stage| {
++            const side = @as(usize, 16) >> @intCast(stage);
++            var layers = std.mem.window(f64, graph.at(id).values, side * side, side * side);
++            while (layers.next()) |found| : (filter += 1) {
++                const place = std.mem.findMax(f64, found);
++                var one: Liked = .{ .photo = i, .row = place / side, .column = place % side, .value = found[place] };
++                // It moves up until there's a better one before it.
++                for (&out[filter]) |*other| if (one.value > other.value) std.mem.swap(Liked, &one, other);
++            }
++        }
++    }
++    return out;
++}
++
++test "who was taken for whom" {
++    var confusion: Confusion = .{};
++    // Four cats, one of them taken for a dog. Two dogs, one of them taken for a cat.
++    for ([_][2]usize{ .{ 3, 3 }, .{ 3, 3 }, .{ 3, 3 }, .{ 3, 5 }, .{ 5, 5 }, .{ 5, 3 } }) |one| confusion.add(one[0], one[1]);
++    try std.testing.expectEqual(0.75, confusion.recall(3));
++    try std.testing.expectEqual(0.75, confusion.precision(3));
++    try std.testing.expectEqual(0.5, confusion.recall(5));
++    try std.testing.expectEqual(0, confusion.recall(9)); // no trucks at all
++    try std.testing.expectEqual(Confusion.Pair{ .a = 3, .b = 5, .count = 2 }, confusion.pairs()[0]);
++}
++
++test "the worst mistakes first, and nothing that's right" {
++    const guesses = [_]Guess{
++        .{ .photo = 0, .is = 1, .said = 1, .sure = 0.99 },
++        .{ .photo = 1, .is = 1, .said = 9, .sure = 0.4 },
++        .{ .photo = 2, .is = 3, .said = 5, .sure = 0.9 },
++    };
++    const wrong = try worst(std.testing.allocator, &guesses);
++    defer std.testing.allocator.free(wrong);
++    try std.testing.expectEqual(2, wrong.len);
++    try std.testing.expectEqual(2, wrong[0].photo);
++}
++
++/// It only looks at a single pixel: the red one in row 13, column 9.
++const OnePixel = struct {
++    params: []Grid = &.{},
++    pub fn forward(_: OnePixel, graph: *Graph, inputs: Grid) !Id {
++        const scores: Grid = try .fixed(graph.arena, 1, 10);
++        @memset(scores.values, 0);
++        scores.values[4] = 5 * inputs.values[32 * 13 + 9];
++        return graph.leaf(scores);
++    }
++};
++
++test "covering finds the place that matters" {
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    const photo: [3072]u8 = @splat(255);
++    const falls = try matters(&scratch, OnePixel{}, &photo, 4);
++    for (falls, 0..) |fall, i| {
++        const row = i / 7 * 4;
++        const column = i % 7 * 4;
++        const over = row <= 13 and 13 < row + 8 and column <= 9 and 9 < column + 8;
++        try std.testing.expectEqual(over, fall > 0.1);
++    }
++}
++
++test "three photos for each filter, the best one first" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var prng: std.Random.DefaultPrng = .init(26);
++    const pixels = try arena.allocator().alloc(u8, 5 * 3072);
++    prng.random().bytes(pixels);
++    const answers: [5]u8 = @splat(0);
++    const sight: sights.Sight = try .init(arena.allocator(), prng.random(), 2);
++    const all = try likes(arena.allocator(), &scratch, sight, .{ .high = 96, .wide = 32, .pixels = pixels, .answers = &answers }, 5);
++    try std.testing.expectEqual(14, all.len);
++    for (all) |three| {
++        try std.testing.expect(three[0].value >= three[1].value and three[1].value >= three[2].value);
++        try std.testing.expect(three[0].photo != three[1].photo and three[1].photo != three[2].photo);
++    }
++}
+diff --git src/own.zig src/own.zig
+new file mode 100644
+--- /dev/null
++++ src/own.zig
+@@ -0,0 +1,92 @@
++//! Your own picture: read from a PPM file, and made as small as the photos the network knows.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++
++pub const Image = struct {
++    wide: usize,
++    high: usize,
++    /// Red, green and blue of each pixel, row after row.
++    pixels: []const u8,
++
++    /// "P6", the width, the height and 255, with spaces or lines between them. Then one more byte, and the pixels.
++    pub fn read(bytes: []const u8) !Image {
++        if (!std.mem.startsWith(u8, bytes, "P6")) return error.NotAPpm;
++        var at: usize = 2;
++        const wide = try number(bytes, &at);
++        const high = try number(bytes, &at);
++        if (try number(bytes, &at) != 255) return error.NotAPpm;
++        at += 1;
++        if (wide == 0 or high == 0 or wide > 100_000 or high > 100_000) return error.NotAPpm;
++        if (at > bytes.len or bytes.len - at < 3 * wide * high) return error.TooShort;
++        return .{ .wide = wide, .high = high, .pixels = bytes[at..][0 .. 3 * wide * high] };
++    }
++
++    fn number(bytes: []const u8, at: *usize) !usize {
++        while (at.* < bytes.len and (std.ascii.isWhitespace(bytes[at.*]) or bytes[at.*] == '#')) {
++            // A comment goes to the end of its line.
++            if (bytes[at.*] == '#') while (at.* < bytes.len and bytes[at.*] != '\n') : (at.* += 1) {};
++            at.* += 1;
++        }
++        const from = @min(at.*, bytes.len);
++        at.* = from;
++        while (at.* < bytes.len and std.ascii.isDigit(bytes[at.*])) at.* += 1;
++        return std.fmt.parseInt(usize, bytes[from..at.*], 10) catch error.NotAPpm;
++    }
++
++    /// The largest square in the middle, with 32 x 32 pixels. Each one is the average of all that it stands for.
++    pub fn small(image: Image) [3072]u8 {
++        const side = @min(image.wide, image.high);
++        const top = (image.high - side) / 2;
++        const left = (image.wide - side) / 2;
++        var out: [3072]u8 = undefined;
++        for (0..32) |row| for (0..32) |column| {
++            var sums: [3]usize = @splat(0);
++            const rows = piece(side, row);
++            const columns = piece(side, column);
++            for (rows[0]..rows[1]) |y| for (columns[0]..columns[1]) |x| {
++                for (&sums, image.pixels[3 * ((top + y) * image.wide + left + x) ..][0..3]) |*sum, v| sum.* += v;
++            };
++            const count = (rows[1] - rows[0]) * (columns[1] - columns[0]);
++            for (sums, 0..) |sum, colour| out[1024 * colour + 32 * row + column] = @intCast((sum + count / 2) / count);
++        };
++        return out;
++    }
++
++    /// From where to where the i-th of 32 pieces goes. It's always at least one pixel.
++    fn piece(side: usize, i: usize) [2]usize {
++        const from = i * side / 32;
++        return .{ from, @max(from + 1, (i + 1) * side / 32) };
++    }
++};
++
++test "a picture from its bytes, with a comment" {
++    const image: Image = try .read("P6\n# by hand\n2 1\n255\n" ++ "abcdef");
++    try std.testing.expectEqual(2, image.wide);
++    try std.testing.expectEqualStrings("abcdef", image.pixels);
++    try std.testing.expectError(error.NotAPpm, Image.read("P3 2 1 255\n1 2 3"));
++    try std.testing.expectError(error.NotAPpm, Image.read("P6 2 #"));
++    try std.testing.expectError(error.NotAPpm, Image.read("P6 0 4 255\n"));
++    try std.testing.expectError(error.TooShort, Image.read("P6 2 2 255\nabcdef"));
++}
++
++test "the middle of a wide picture, as an average" {
++    // 128 x 64: red is on the left and on the right, where it's cut off. In the middle, black and white columns take turns.
++    var pixels: [3 * 128 * 64]u8 = undefined;
++    for (0..64) |y| for (0..128) |x| {
++        const white: u8 = if (x % 2 == 0) 0 else 200;
++        pixels[3 * (y * 128 + x) ..][0..3].* = if (x < 32 or x >= 96) .{ 255, 0, 0 } else @splat(white);
++    };
++    const small = (Image{ .wide = 128, .high = 64, .pixels = &pixels }).small();
++    for (small) |v| try std.testing.expectEqual(100, v);
++}
++
++test "a tiny picture gets larger" {
++    const small = (Image{ .wide = 1, .high = 3, .pixels = &.{ 0, 0, 0, 7, 8, 9, 0, 0, 0 } }).small();
++    try std.testing.expectEqual(7, small[0]);
++    try std.testing.expectEqual(9, small[3071]);
++}

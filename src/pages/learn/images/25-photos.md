@@ -104,10 +104,8 @@ Then find out what each part is worth. Leave out one at a time: the road, the va
 
 Tests first: a photo that's turned over twice is the same again. With weights of 0 in the last layer of each road, a stage gives exactly what came out of its pooling. And one helper finds the same slopes as eight. Then make a table. Which part can you do without? And how much faster are eight helpers than one: eight times?
 
+If you'd like more: give it twice as many filters in each stage. That's nearly four times the weights and the work. Let it learn overnight, with 30 rounds. How much better does it get? Draw a line with the work to the right and the mistakes upwards, for 4, 8 and 16 filters in the first stage. What would you expect for 32?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Give it twice as many filters in each stage. That's nearly four times the weights and the work. Let it learn overnight, with 30 rounds. How much better does it get? Draw a line with the work to the right and the mistakes upwards, for 4, 8 and 16 filters in the first stage. What would you expect for 32?
