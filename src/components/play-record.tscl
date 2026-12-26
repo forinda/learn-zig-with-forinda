@@ -1,0 +1,75 @@
+{{-- A record with 16 places that never overflows: when it's full, two and two become one (the dashboard page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const size = 16
+  let numbers = state<number[]>([])
+  let each = state(1)
+  let count = state(0)
+  let sum = 0
+  let waiting = 0
+  let running = state(false)
+
+  const next = (i: number) => 52 * Math.exp(-i / 60) + 5 + 4 * Math.sin(i * 1.7) + 3 * Math.sin(i * 0.6)
+  function push() {
+    if (count >= 256) {
+      numbers = []
+      each = 1
+      count = 0
+      sum = waiting = 0
+    }
+    sum += next(count)
+    count++
+    waiting++
+    if (waiting < each) return
+    let all = [...numbers, sum / each]
+    sum = waiting = 0
+    if (all.length === size) {
+      all = Array.from({ length: size / 2 }, (_, i) => (all[2 * i]! + all[2 * i + 1]!) / 2)
+      each *= 2
+    }
+    numbers = all
+  }
+  for (let i = 0; i < 10; i++) push()
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    push()
+    timer = setTimeout(tick, 140)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: one number at a time.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      push()
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 140)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 96 64" role="img" aria-label="Up to sixteen bars, each the average of so many numbers">
+    <path class="grid" [d]="grid(0, 4, 96, 60, 6)" />
+    @for (number of numbers; track $index; let i = $index) {
+      <rect fill="#2f6fe0" width="5" [x]="6 * i + 0.5" [y]="64 - number" [height]="number" />
+    }
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="push()">One more</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ count }} numbers in {{ numbers.length }} places, {{ each }} in each</p>
+  <figcaption>A bar has one square, and there are 16. When the last one is taken, two and two become one.</figcaption>
+</figure>
