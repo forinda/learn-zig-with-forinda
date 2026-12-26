@@ -28,9 +28,9 @@ shorter?
 Along, up and straight make a triangle, and the corner between along and up is a **right angle**, square like the
 corner of a page. For every such triangle:
 
-```text
-away² = along² + up²
-```
+$$
+\text{away}^2 = \text{along}^2 + \text{up}^2
+$$
 
 This is **Pythagoras' theorem**. For 3 and 4: 9 + 16 = 25, and 5 × 5 is 25, so the bird flies 5.
 
@@ -47,20 +47,23 @@ corners, so that their long sides make a tilted square in the middle:
 
 Now count the area in two ways:
 
-```text
-the large square     (along + up)²           = 7 × 7          = 49
-its parts            4 triangles + the middle = 4 × 6 + away²  = 24 + away²
-```
+$$
+\begin{aligned}
+\text{the large square} &= (\text{along} + \text{up})^2 = 7 \times 7 = 49 \\
+\text{its parts} &= 4 \text{ triangles} + \text{the middle} = 4 \times 6 + \text{away}^2 = 24 + \text{away}^2
+\end{aligned}
+$$
 
-A triangle's area is half of along × up: here 3 × 4 / 2 = 6. Both ways count the same area, so `away²` is 49 - 24 = 25.
+A triangle's area is half of along × up: here 3 × 4 / 2 = 6. Both ways count the same area, so $\text{away}^2$ is 49 - 24 = 25.
 With letters instead of 3 and 4 it goes the same way:
 
-```text
-(a + b)²  =  a² + 2ab + b²
-4 triangles + away²  =  2ab + away²
-
-so   away²  =  a² + b²
-```
+$$
+\begin{aligned}
+(a + b)^2 &= a^2 + 2ab + b^2 \\
+4 \text{ triangles} + \text{away}^2 &= 2ab + \text{away}^2 \\
+\text{so} \quad \text{away}^2 &= a^2 + b^2
+\end{aligned}
+$$
 
 The `2ab` is on both sides and drops out. Nothing here depended on 3 and 4, so it holds for every right-angled triangle.
 

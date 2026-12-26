@@ -28,11 +28,13 @@ the same two numbers:
 
 You're at `here`, and the target is at `there`. Which arrow takes you to it? Subtract where you are from where you want to be:
 
-```text
-way = there - here
+$$
+\text{way} = \text{there} - \text{here}
+$$
 
-from -4, -2 to 2, 1:    2 - (-4) = 6    and    1 - (-2) = 3
-```
+$$
+\begin{pmatrix} 2 \\ 1 \end{pmatrix} - \begin{pmatrix} -4 \\ -2 \end{pmatrix} = \begin{pmatrix} 2 - (-4) \\ 1 - (-2) \end{pmatrix} = \begin{pmatrix} 6 \\ 3 \end{pmatrix}
+$$
 
 You did this already in [Distance](/maths/angles/01-distance) and in [Which way](/maths/angles/04-which-way). Both began with the
 arrow and then asked something about it: how long is it, and at what angle?
@@ -59,9 +61,9 @@ and points back.
 
 This gives you every place **between** two points. Take a part of the way there:
 
-```text
-place = here + part × way        0 is here, 0.5 is halfway, 1 is there
-```
+$$
+\text{place} = \text{here} + \text{part} \times \text{way} \qquad 0 \text{ is here, } 0.5 \text{ is halfway, } 1 \text{ is there}
+$$
 
 You used it in the last step, to draw the edges of the ship. Things that slide from one place to another use it too, and it's often
 called **lerp**. More than 1 goes past the target, along the same line.

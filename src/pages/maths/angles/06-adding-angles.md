@@ -23,18 +23,20 @@ arrows, each 1 long.
 Now put the drawing on a sheet of paper, and turn the paper. The point turns with it, and so do the two arrows. On the paper
 nothing changed: the point is still 3 of the first arrow and 1 of the second. So it's enough to know where the **arrows** go.
 
-- "One across" was at angle 0. After a turn by `b` it's at angle `b`: that's `cos(b), sin(b)`.
+- "One across" was at angle 0. After a turn by `b` it's at angle `b`: that's $(\cos(b), \sin(b))$.
 - "One up" is a quarter turn ahead of it. A quarter turn takes across to up, and up to the *left*, so it's at
-  `-sin(b), cos(b)`.
+  $(-\sin(b), \cos(b))$.
 
 <play-turn />
 
 Take `x` of the first and `y` of the second, and add:
 
-```text
-new x = x × cos(b) - y × sin(b)
-new y = x × sin(b) + y × cos(b)
-```
+$$
+\begin{aligned}
+x_{\text{new}} &= x \cos(b) - y \sin(b) \\
+y_{\text{new}} &= x \sin(b) + y \cos(b)
+\end{aligned}
+$$
 
 That's the whole secret. For 3, 1 and a quarter turn, the cosine is 0 and the sine is 1, so the point goes to -1, 3. Draw it
 on paper and turn the paper to check.
@@ -49,21 +51,25 @@ loop, because they're the same for all of them.
 What if the point was on the circle to begin with, at angle `a`? Then its `x` is cos(a) and its `y` is sin(a). After turning by
 `b` it's at angle `a + b`. Put that into the two lines above, and you get two famous formulas for free:
 
-```text
-cos(a + b) = cos(a) × cos(b) - sin(a) × sin(b)
-sin(a + b) = sin(a) × cos(b) + cos(a) × sin(b)
-```
+$$
+\begin{aligned}
+\cos(a + b) &= \cos(a) \cos(b) - \sin(a) \sin(b) \\
+\sin(a + b) &= \sin(a) \cos(b) + \cos(a) \sin(b)
+\end{aligned}
+$$
 
 With them you can work out new values by hand. 75 is 45 + 30, and you know both of those from
 [Sine and cosine](/maths/angles/03-sine-and-cosine):
 
-```text
-cos(75°) = 0.707 × 0.866 - 0.707 × 0.5
-         = 0.612 - 0.354
-         = 0.259 (with the digits that rounding left out)
-```
+$$
+\begin{aligned}
+\cos(75^\circ) &= 0.707 \times 0.866 - 0.707 \times 0.5 \\
+&= 0.612 - 0.354 \\
+&= 0.259 \quad \text{(with the digits that rounding left out)}
+\end{aligned}
+$$
 
-And notice what isn't true: `cos(a + b)` is **not** `cos(a) + cos(b)`. For two angles of 0 that would be 2, and no cosine is
+And notice what isn't true: $\cos(a + b)$ is **not** $\cos(a) + \cos(b)$. For two angles of 0 that would be 2, and no cosine is
 larger than 1.
 
 ## Round another point

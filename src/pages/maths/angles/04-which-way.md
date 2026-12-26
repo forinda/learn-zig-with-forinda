@@ -17,25 +17,26 @@ arrow on the screen points at the next checkpoint. It's the same question each t
 The angle depends on how far across and how far up the target is **from you**, so subtract first, as you did for the
 [distance](/maths/angles/01-distance):
 
-```text
-across = target.x - me.x
-up     = target.y - me.y
-```
+$$
+\begin{aligned}
+\text{across} &= x_{\text{target}} - x_{\text{me}} \\
+\text{up} &= y_{\text{target}} - y_{\text{me}}
+\end{aligned}
+$$
 
 Turn it round, `me - target`, and the arrow points straight away from the target. That's how something flees.
 
 ## The slope isn't enough
 
 How steep is the way there? Divide: `up / across`. This **slope** depends only on the angle, not on how far away the
-target is, because on a circle it's `sin(a) / cos(a)`, and the radius drops out. That number is called the **tangent** of the
+target is, because on a circle it's $\frac{\sin(a)}{\cos(a)}$, and the radius drops out. That number is called the **tangent** of the
 angle, and the function that goes back from the slope to the angle is `atan`, the arc tangent.
 
 It works for a target at 3, 4: the slope is 1.33, and the angle 53.1 degrees. Now try the opposite direction, -3, -4:
 
-```text
- 4 /  3 = 1.33
--4 / -3 = 1.33        the same slope
-```
+$$
+\frac{4}{3} \approx 1.33 \qquad \frac{-4}{-3} \approx 1.33 \quad \text{the same slope}
+$$
 
 The two minus signs cancel out, and `atan` can't know they were there. It answers 53.1 degrees for both, and so half
 the time it points exactly the wrong way. Straight up is trouble too: `across` is 0, and nothing can be divided by 0.
@@ -80,9 +81,9 @@ The direction hardly changed, but the number jumped by nearly a whole turn.
 
 So don't subtract two angles and trust the answer. You face 170 degrees and want to face -170:
 
-```text
--170 - 170 = -340        almost all the way round, clockwise
-```
+$$
+-170 - 170 = -340 \qquad \text{almost all the way round, clockwise}
+$$
 
 But 170 and -170 are only 20 degrees apart, across the jump. A guard that turns by -340 spins like a top. A whole turn changes
 nothing, so add or take away 360 until the answer is between -180 and 180: -340 + 360 = 20.
@@ -92,12 +93,14 @@ Add half a turn, take the rest after whole turns, and remove the half again:
 
 <<< @/code/projects/gfx/steps/04-which-way/src/direction.zig#turn
 
-```text
-from 170 to -170, in degrees:
--340 + 180 = -160
--160 mod 360 = 200
-200 - 180 = 20
-```
+$$
+\begin{aligned}
+&\text{from } 170 \text{ to } {-170} \text{, in degrees:} \\
+&{-340} + 180 = -160 \\
+&{-160} \bmod 360 = 200 \\
+&200 - 180 = 20
+\end{aligned}
+$$
 
 A positive answer means turn counterclockwise, a negative one clockwise. To turn smoothly, turn by a part of the answer
 in each frame.

@@ -16,10 +16,12 @@ draw a spoke, a clock hand or a wheel that turns, you need the opposite: given a
 Take a circle with a radius of 1 and its middle at 0, 0. Start at the far right, at 1, 0, and walk round it, against
 the clock. After some angle `a`, you're at a point with an `x` and a `y`. Those two numbers have names:
 
-```text
-x = cos(a)        the cosine: how far across
-y = sin(a)        the sine: how far up
-```
+$$
+\begin{aligned}
+x &= \cos(a) & &\text{the cosine: how far across} \\
+y &= \sin(a) & &\text{the sine: how far up}
+\end{aligned}
+$$
 
 That's all they are. No formula with multiplying and adding gives them exactly, so for a long time people looked them
 up in printed tables. Zig has them built in, as `@cos` and `@sin`.
@@ -39,11 +41,13 @@ A few angles need no table, only [Pythagoras](/maths/angles/01-distance).
 **45 degrees** is halfway between right and up, so across and up are equal. Call both `s`. The point is 1 away from the
 middle:
 
-```text
-s² + s² = 1
-s² = 0.5
-s  = √0.5 = 0.707
-```
+$$
+\begin{aligned}
+s^2 + s^2 &= 1 \\
+s^2 &= 0.5 \\
+s &= \sqrt{0.5} \approx 0.707
+\end{aligned}
+$$
 
 **30 degrees.** Draw the point at 30 degrees above the line and another at 30 degrees below it. With the middle, they
 make a triangle. Two of its sides are radii, 1 long, and the angle between them is 60 degrees. A triangle like that has
@@ -56,9 +60,9 @@ then √(1 - 0.25) = 0.866.
 
 The point is always 1 away from the middle. Pythagoras says what that means for its two numbers:
 
-```text
-cos(a)² + sin(a)² = 1        for every angle a
-```
+$$
+\cos(a)^2 + \sin(a)^2 = 1 \qquad \text{for every angle } a
+$$
 
 If you know one, this gives you the other, apart from its sign. It's a good check too: a program that turns things and
 breaks this rule makes them grow or shrink.
@@ -72,7 +76,7 @@ For a circle with radius 5, everything is 5 times as large. If its middle isn't 
 You'll write this function, or something like it, in every game you make.
 
 It also answers questions about triangles. In a right-angled triangle whose long side is `r`, the side across is
-`r × cos(a)` and the side up is `r × sin(a)`. Ride 200 m up a road that climbs at 5 degrees, and you've gained
+$r \cos(a)$ and the side up is $r \sin(a)$. Ride 200 m up a road that climbs at 5 degrees, and you've gained
 200 × sin(5°) = 17.4 m of height.
 
 ::: warning Radians, not degrees

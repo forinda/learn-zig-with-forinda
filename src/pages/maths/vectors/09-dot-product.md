@@ -14,13 +14,14 @@ Three questions from three different games:
 - You run into a slanted wall. Which way do you slide?
 - How bright is this side of the ball?
 
-They have the same answer: multiply the two `x`s, multiply the two `y`s, and add. That's the **dot product** of two arrows, written `a · b`.
+They have the same answer: multiply the two `x`s, multiply the two `y`s, and add. That's the **dot product** of two arrows, written $a \cdot b$.
 
-```text
-a · b = a.x × b.x + a.y × b.y
-
-(3, 4) · (1, 0) = 3 × 1 + 4 × 0 = 3
-```
+$$
+\begin{aligned}
+a \cdot b &= a_x b_x + a_y b_y \\
+\begin{pmatrix} 3 \\ 4 \end{pmatrix} \cdot \begin{pmatrix} 1 \\ 0 \end{pmatrix} &= 3 \times 1 + 4 \times 0 = 3
+\end{aligned}
+$$
 
 <<< @/code/projects/gfx/steps/09-dot-product/src/vector.zig#dot
 
@@ -38,7 +39,7 @@ product is the length of that shadow. This works in every direction, as long as 
 
 The sign alone is often all you need:
 
-| `a · b` | The two arrows |
+| $a \cdot b$ | The two arrows |
 | --- | --- |
 | above 0 | point roughly the same way: the target is in front of you |
 | 0 | are square to each other |
@@ -46,21 +47,21 @@ The sign alone is often all you need:
 
 ## Why that's true
 
-Look at two arrows that are both 1 long, one at angle `a` and one at angle `b`. Then they're `cos(a), sin(a)` and `cos(b), sin(b)`, and the dot
+Look at two arrows that are both 1 long, one at angle `a` and one at angle `b`. Then they're $(\cos(a), \sin(a))$ and $(\cos(b), \sin(b))$, and the dot
 product is
 
-```text
-cos(a) × cos(b) + sin(a) × sin(b) = cos(a - b)
-```
+$$
+\cos(a) \cos(b) + \sin(a) \sin(b) = \cos(a - b)
+$$
 
 That's the formula from [Adding angles](/maths/angles/06-adding-angles), with a minus. So for two unit arrows, the dot product is the
 **cosine of the angle between them**: 1 when they agree, 0 at a quarter turn, -1 when they're opposite.
 
-If the arrows are longer, the answer grows with both lengths:
+If the arrows are longer, the answer grows with both lengths. $|a|$ is short for "the length of a":
 
-```text
-a · b = length of a × length of b × cos(angle between them)
-```
+$$
+a \cdot b = |a| \times |b| \times \cos(\text{angle between them})
+$$
 
 ## In view
 
@@ -78,15 +79,15 @@ next step.
 You run at 1, -2 into a slope. The arrow that points straight out of the slope is 0.6, 0.8. It's called the **normal** of the wall, and it's 1
 long. How fast do you go into the wall?
 
-```text
-(1, -2) · (0.6, 0.8) = 0.6 - 1.6 = -1
-```
+$$
+\begin{pmatrix} 1 \\ -2 \end{pmatrix} \cdot \begin{pmatrix} 0.6 \\ 0.8 \end{pmatrix} = 0.6 - 1.6 = -1
+$$
 
 Below 0, so you're going in, at 1 each second. Take away exactly that part, and what's left goes along the wall:
 
-```text
-(1, -2) + 1 × (0.6, 0.8) = (1.6, -1.2)
-```
+$$
+\begin{pmatrix} 1 \\ -2 \end{pmatrix} + 1 \times \begin{pmatrix} 0.6 \\ 0.8 \end{pmatrix} = \begin{pmatrix} 1.6 \\ -1.2 \end{pmatrix}
+$$
 
 Games do this whenever you slide along a wall and don't stick to it:
 
@@ -136,9 +137,9 @@ into the wall: 1.0, along it: 1.6, -1.2
 And then a ball, though nobody drew one. A piece of surface is brightest when it faces the light. If the light comes in at a slant, the same light is
 spread over more surface, and each part gets less. How much less? By the cosine of the angle. So
 
-```text
-brightness = the way the surface faces · the way to the light        (and 0 if that's below 0)
-```
+$$
+\text{brightness} = \max(0, \; \text{the way the surface faces} \cdot \text{the way to the light})
+$$
 
 Here the arrows need a third number, towards you. The dot product just gets a third pair. Zig's built-in vectors multiply all pairs at once, and
 `@reduce` adds them up:

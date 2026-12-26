@@ -3,6 +3,8 @@ import clarusjs from 'clarusjs/vite'
 import markdown from '@clarusjs/content'
 import { clarusjsDevtools } from '@clarusjs/devtools'
 import { themeDocs } from '@clarusjs/theme-docs/vite.js'
+import temml from 'temml'
+import texmath from 'markdown-it-texmath'
 import { schemas } from './src/schemas.ts'
 
 // GitHub Pages serves the site under /learn-zig-with-forinda/ (BASE in the deploy workflow); locally it's at /.
@@ -58,6 +60,9 @@ export default defineConfig({
         codeGroups: { tag: 'code-tabs', from: '@clarusjs/theme-docs/code-tabs.tscl' },
         // ::: quiz blocks in lessons render through the theme's quiz (its options are an island).
         quiz: { tag: 'quiz', from: '@clarusjs/theme-docs/quiz.tscl' },
+        // Formulas between $ and $$ become MathML when the site is built: no script in the browser
+        // (tests/formulas.test.ts finds the ones that don't compile).
+        use: [[texmath, { engine: temml }]],
         // Every page's frontmatter is checked (src/schemas.ts); lessons need their step, minutes and competency.
         schema: schemas,
       })],

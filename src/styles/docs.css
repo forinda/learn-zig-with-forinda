@@ -15,6 +15,13 @@
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 
+/* For formulas, and fetched only by pages that have one. Not the package's own CSS: its unicode-range leaves out √. */
+@font-face {
+  font-family: 'Noto Sans Math';
+  src: url('@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+
 :root {
   --sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
   --mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -652,4 +659,34 @@ figure.diagram svg {
 .maths-figure .inner {
   fill: var(--accent-soft);
   stroke: var(--brand);
+}
+
+/* Formulas (MathML, made at build time: vite.config.ts). A wide one scrolls on its own, not the page. Brackets and roots
+   grow with what's in them only in a font made for it, and many phones have none; words stay in the site's font. */
+.td-content section:has(> eqn) {
+  margin: 1.25rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.td-content math {
+  font-family: 'Noto Sans Math', math;
+}
+.td-content math.tml-display {
+  display: block;
+  width: 100%;
+}
+.td-content math mtext {
+  font-family: var(--sans);
+}
+/* The columns of an aligned block meet at its equals signs. */
+.td-content math .tml-right {
+  text-align: right;
+  text-align: -webkit-right;
+}
+.td-content math .tml-left {
+  text-align: left;
+  text-align: -webkit-left;
+}
+.td-content math .tml-jot > mtr > mtd {
+  padding-block: 0.7ex;
 }

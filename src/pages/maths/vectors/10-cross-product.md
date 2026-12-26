@@ -13,11 +13,12 @@ The [dot product](/maths/vectors/09-dot-product) says whether something is in fr
 
 The answer is a second sum, just as short. Multiply crosswise, and subtract:
 
-```text
-a × b = a.x × b.y - a.y × b.x
-
-(3, 1) × (1, 2) = 3 × 2 - 1 × 1 = 5
-```
+$$
+\begin{aligned}
+a \times b &= a_x b_y - a_y b_x \\
+\begin{pmatrix} 3 \\ 1 \end{pmatrix} \times \begin{pmatrix} 1 \\ 2 \end{pmatrix} &= 3 \times 2 - 1 \times 1 = 5
+\end{aligned}
+$$
 
 This is the **cross product**. Above 0, `b` is to the left of `a`. Below 0, it's to the right. At 0 the two are on one line.
 
@@ -32,28 +33,29 @@ quarter turn to the left, and ask for the dot product with that. Left has become
 
 A quarter turn takes `x, y` to `-y, x`, as you saw in [Adding angles](/maths/angles/06-adding-angles). So
 
-```text
-(-a.y, a.x) · (b.x, b.y) = -a.y × b.x + a.x × b.y
-```
+$$
+\begin{pmatrix} -a_y \\ a_x \end{pmatrix} \cdot \begin{pmatrix} b_x \\ b_y \end{pmatrix} = -a_y b_x + a_x b_y
+$$
 
 That's the cross product, with its two parts the other way round. And as the dot product is about the cosine, this one is about the sine:
 
-```text
-a × b = length of a × length of b × sin(angle from a to b)
-```
+$$
+a \times b = |a| \times |b| \times \sin(\text{angle from } a \text{ to } b)
+$$
 
-The order matters here. Seen from `b`, `a` is on the other side, so `b × a` is `-(a × b)`.
+The order matters here. Seen from `b`, `a` is on the other side, so $b \times a$ is $-(a \times b)$.
 
 ## The area
 
 Two arrows make a slanted box. It's as wide as the first arrow is long, and its height is how far the second reaches away from the first: its length times
 the sine. Width times height is the cross product. So the number is also an **area**, and half of the box is a triangle.
 
-```text
-corners 0, 0    4, 0    0, 3
-arrows from the first corner: 4, 0 and 0, 3
-4 × 3 - 0 × 0 = 12, and half of it is 6
-```
+$$
+\begin{aligned}
+&\text{corners } (0, 0), \; (4, 0), \; (0, 3) \\
+&\begin{pmatrix} 4 \\ 0 \end{pmatrix} \times \begin{pmatrix} 0 \\ 3 \end{pmatrix} = 4 \times 3 - 0 \times 0 = 12 \text{, and half of it is } 6
+\end{aligned}
+$$
 
 The sign tells you which way round the corners go: above 0 is to the left, against the clock.
 
