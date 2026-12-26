@@ -1,0 +1,116 @@
+{{-- A trained attention head that looks back for the colour (the One attention head page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { look } from '~/attention.ts'
+  import { chance } from '~/chance.ts'
+  const colours = ['#d64545', '#2f6fde', '#2f9e5b', '#e0a800']
+  const names = ['red', 'blue', 'green', 'gold', 'hm', 'so', 'well', 'oh', 'which?']
+  let distance = state(12)
+  let seed = state(1)
+  let now = state(12)
+  const text = derived(() => {
+    const draw = chance(seed)
+    return Array.from({ length: distance + 1 }, (_, i) => (i === distance ? 8 : (i ? 4 : 0) + Math.floor(4 * draw())))
+  })
+  // Only the words up to this one: a head can't look ahead.
+  const at = () => Math.min(now, distance)
+  const seen = derived(() => look(text.slice(0, at() + 1)))
+  const x = (i: number) => 3 + (58 * i) / distance
+  const best = () => seen.shares.indexOf(Math.max(...seen.shares))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    if (now < distance) now++
+    else {
+      now = 0
+      seed = (seed % 20) + 1
+    }
+    timer = setTimeout(tick, now === distance ? 1800 : 170)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      now = distance
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 64 30" role="img" aria-label="A row of words, with arcs from one of them back to those before it">
+    <path class="grid" [d]="grid(2, 1, 60, 24, 4)" />
+    @for (word of text; track $index; let i = $index) {
+      @if (i < at()) {
+        <path
+          class="path"
+          [d]="`M${x(at())} 22A${(x(at()) - x(i)) / 2} ${Math.min(19, (x(at()) - x(i)) / 2)} 0 0 0 ${x(i)} 22`"
+          [opacity]="seen.shares[i]!"
+        />
+      }
+      @if (word < 4) {
+        <circle [cx]="x(i)" cy="22" r="1.6" [fill]="colours[word]!" />
+      } @else {
+        <circle class="dot" [cx]="x(i)" cy="22" [r]="word === 8 ? 1.4 : 0.8" [opacity]="i <= at() ? 0.8 : 0.25" />
+      }
+    }
+    <text font-size="2.4" text-anchor="middle" [x]="Math.max(4, Math.min(59, x(at())))" y="28.5">
+      {{ names[text[at()]!] }}
+    </text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Steps back
+      <input
+        type="range"
+        min="4"
+        max="40"
+        step="1"
+        [value]="distance"
+        (input)="distance = Number($event.target.value)"
+      />
+      <output>{{ distance }}</output></label
+    >
+    <label
+      >Text
+      <input type="range" min="1" max="20" step="1" [value]="seed" (input)="seed = Number($event.target.value)" />
+      <output>{{ seed }}</output></label
+    >
+    <label
+      >Word
+      <input
+        type="range"
+        min="0"
+        [max]="distance"
+        step="1"
+        [value]="at()"
+        (input)="now = Number($event.target.value)"
+      />
+      <output>{{ at() + 1 }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    “{{ names[text[at()]!] }}” takes {{ (100 * seen.shares[best()]!).toFixed(0) }}% from “{{ names[text[best()]!] }}”{{
+      at() === distance ? `, and says: ${names[seen.says]}` : ''
+    }}
+  </p>
+  <figcaption>
+    The head learned with 12 steps only. The darker an arc, the more the word takes from there, and no arc ever goes to
+    the right. The squares only help to compare. Does it still find the colour from 40 steps away?
+  </figcaption>
+</figure>
