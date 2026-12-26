@@ -1,0 +1,184 @@
+diff --git src/light.zig src/light.zig
+new file mode 100644
+--- /dev/null
++++ src/light.zig
+@@ -0,0 +1,51 @@
++//! From the numbers in a colour to real amounts of light, and back.
++
++const std = @import("std");
++const Color = @import("color.zig").Color;
++const ease = @import("ease.zig");
++
++/// How much light a number gives: 0 is none, and 1 is as much as 255 gives.
++pub fn amount(number: u8) f32 {
++    const part = @as(f32, @floatFromInt(number)) / 255;
++    if (part <= 0.04045) return part / 12.92;
++    return std.math.pow(f32, (part + 0.055) / 1.055, 2.4);
++}
++
++/// The number that gives this much light. More than 1 can't be shown, so it's 255.
++pub fn numberFor(light: f32) u8 {
++    const some = std.math.clamp(light, 0, 1);
++    const part = if (some <= 0.0031308) some * 12.92 else 1.055 * std.math.pow(f32, some, 1.0 / 2.4) - 0.055;
++    return @intFromFloat(@round(part * 255));
++}
++
++/// Part `t` of the way from `a` to `b`, measured in light and not in numbers.
++pub fn mix(a: Color, b: Color, t: f32) Color {
++    return .{ .r = mixOne(a.r, b.r, t), .g = mixOne(a.g, b.g, t), .b = mixOne(a.b, b.b, t) };
++}
++
++fn mixOne(a: u8, b: u8, t: f32) u8 {
++    return numberFor(ease.mix(amount(a), amount(b), t));
++}
++
++test "half the light of white is 188, and 128 is about a fifth" {
++    try std.testing.expectEqual(188, numberFor(0.5));
++    try std.testing.expectApproxEqAbs(0.216, amount(128), 0.001);
++}
++
++test "every number comes back as it was" {
++    for (0..256) |i| try std.testing.expectEqual(i, numberFor(amount(@intCast(i))));
++}
++
++test "halfway between red and green, both give half of their light" {
++    const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++    const green: Color = .{ .r = 0, .g = 255, .b = 0 };
++    try std.testing.expectEqual(Color{ .r = 188, .g = 188, .b = 0 }, mix(red, green, 0.5));
++    try std.testing.expectEqual(red, mix(red, green, 0));
++    try std.testing.expectEqual(green, mix(red, green, 1));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,9 +1,14 @@
+-//! gfx: the mathematics of drawing and motion. Step 23: colours, as three numbers.
+-//! `zig build run` prints some colours and a mix; `zig build run -- move` goes through all of the colours, one slice of the
+-//! cube after another, until you press Ctrl+C.
++//! gfx: the mathematics of drawing and motion. Step 24: numbers aren't light, and how to mix real light.
++//! `zig build run` prints the amounts and mixes colours in both ways; `zig build run -- move` fades from red to green and
++//! back in both ways at once, until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const Color = @import("color.zig").Color;
++const ease = @import("ease.zig");
++const light = @import("light.zig");
++
++const red: Color = .{ .r = 255, .g = 0, .b = 0 };
++const green: Color = .{ .r = 0, .g = 255, .b = 0 };
+ 
+ pub fn main(init: std.process.Init) !void {
+     var buffer: [4096]u8 = undefined;
+@@ -15,59 +20,60 @@ pub fn main(init: std.process.Init) !void {
+     if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
+ 
+-    const red: Color = .{ .r = 255, .g = 0, .b = 0 };
+-    const green: Color = .{ .r = 0, .g = 255, .b = 0 };
+-    const blue: Color = .{ .r = 0, .g = 0, .b = 255 };
+-    const named = [_]struct { []const u8, Color }{
+-        .{ "red", red },
+-        .{ "green", green },
+-        .{ "blue", blue },
+-        .{ "red + green", red.plus(green) },
+-        .{ "green + blue", green.plus(blue) },
+-        .{ "blue + red", blue.plus(red) },
+-        .{ "all three", red.plus(green).plus(blue) },
+-        .{ "a bit of each", .{ .r = 90, .g = 90, .b = 90 } },
+-        .{ "orange", try .parse("#ff8000") },
+-    };
+-    for (named) |entry| {
+-        const name, const color = entry;
+-        try color.paint(out, "      ");
+-        try out.print("  {s:<14}{f}  {d:>3} {d:>3} {d:>3}\n", .{ name, color, color.r, color.g, color.b });
++    try out.writeAll("number  light\n");
++    for ([_]u8{ 0, 64, 128, 188, 255 }) |number| {
++        const grey: Color = .{ .r = number, .g = number, .b = number };
++        try out.print("{d:>6}  {d:>4.0} %  ", .{ number, light.amount(number) * 100 });
++        try grey.paint(out, "      ");
++        try out.writeAll("\n");
++    }
++
++    // Each `▀` is half white and half black, so from far away you see half the light of white.
++    try out.writeAll("\nwhich side is as bright as the middle, from far away?\n");
++    for (0..4) |_| {
++        try (Color{ .r = 128, .g = 128, .b = 128 }).paint(out, "   128    ");
++        try out.writeAll("\x1b[38;2;255;255;255m");
++        try (Color{ .r = 0, .g = 0, .b = 0 }).paint(out, "▀▀▀▀▀▀▀▀▀▀");
++        try out.writeAll("\x1b[38;2;0;0;0m");
++        try (Color{ .r = 188, .g = 188, .b = 188 }).paint(out, "   188    ");
++        try out.writeAll("\n");
+     }
+ 
+-    try out.writeAll("\nfrom blue to orange\n");
+-    const orange: Color = try .parse("#ff8000");
+-    for (0..5) |i| try out.print("{f} ", .{blue.mix(orange, @as(f32, @floatFromInt(i)) / 4)});
+-    try out.writeAll("\n");
+-    for (0..40) |i| try blue.mix(orange, @as(f32, @floatFromInt(i)) / 39).paint(out, " ");
+-    try out.writeAll("\n");
++    const pairs = [_][2]Color{
++        .{ red, green },
++        .{ try .parse("#0000ff"), try .parse("#ff8000") },
++        .{ try .parse("#ff00ff"), green },
++    };
++    try out.writeAll("\nhalfway   numbers  light\n");
++    for (pairs) |pair| {
++        try out.print("          {f}  {f}\n", .{ pair[0].mix(pair[1], 0.5), light.mix(pair[0], pair[1], 0.5) });
++        for ([_]*const fn (Color, Color, f32) Color{ Color.mix, light.mix }) |mix| {
++            for (0..40) |i| try mix(pair[0], pair[1], @as(f32, @floatFromInt(i)) / 39).paint(out, " ");
++            try out.writeAll("\n");
++        }
++    }
+ }
+ 
+-/// A slice of the cube of all colours: red grows to the right, green grows upwards, and the blue is the same everywhere.
+-/// The blue goes from 0 to 255 and back, until you press Ctrl+C.
++/// Two patches fade from red to green and back, until you press Ctrl+C. The left one mixes the numbers, and the right one
++/// mixes the light.
+ fn move(io: std.Io, out: *std.Io.Writer) !void {
+-    const size = 16; // 16 steps of 17 are 0 to 255
+-    var blue: u8 = 0;
+-    var up = true;
+-    while (true) {
+-        for (0..size) |row| {
+-            for (0..size) |column| {
+-                const color: Color = .{ .r = @intCast(column * 17), .g = @intCast((size - 1 - row) * 17), .b = blue };
+-                try color.paint(out, "  ");
++    const frames = 60;
++    while (true) for ([_][2]Color{ .{ red, green }, .{ green, red } }) |pair| {
++        for (0..frames) |frame| {
++            const t = @as(f32, @floatFromInt(frame)) / (frames - 1);
++            for (0..6) |_| {
++                try pair[0].mix(pair[1], t).paint(out, "                ");
++                try light.mix(pair[0], pair[1], t).paint(out, "                ");
++                try out.writeAll("\n");
+             }
+-            try out.writeAll("\n");
++            try out.writeAll("numbers         light\n");
++            try out.flush();
++            try io.sleep(.fromMilliseconds(33), .awake);
++            try out.writeAll("\x1b[7A");
+         }
+-        try out.print("blue {d:>3}\n", .{blue});
+-        try out.flush();
+-        try io.sleep(.fromMilliseconds(50), .awake);
+-        try out.print("\x1b[{d}A", .{size + 1});
+-
+-        if (blue == 255) up = false;
+-        if (blue == 0) up = true;
+-        if (up) blue += 5 else blue -= 5;
+-    }
++    };
+ }
+ 
+@@ -81,9 +87,10 @@ test {
+     _ = @import("color.zig");
+     _ = @import("cube.zig");
+     _ = @import("direction.zig");
+-    _ = @import("ease.zig");
++    _ = ease;
+     _ = @import("geometry.zig");
+     _ = @import("hit.zig");
++    _ = light;
+     _ = @import("matrix.zig");
+     _ = @import("motion.zig");
+     _ = @import("orbit.zig");

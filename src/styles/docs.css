@@ -709,6 +709,23 @@ figure.diagram svg {
   background: var(--accent);
   color: var(--bg);
 }
+.play-squint {
+  display: flex;
+  justify-content: space-between;
+  height: 9rem;
+  background: repeating-linear-gradient(#000 0 1px, #fff 1px 2px);
+}
+.play-squint span {
+  display: grid;
+  width: 33.4%;
+  place-items: end center;
+  background: rgb(128 128 128);
+  color: #000;
+  font-size: 0.875rem;
+}
+.play-squint span:last-child {
+  background: rgb(188 188 188);
+}
 .play figcaption {
   margin-top: 0.25rem;
   color: var(--muted);
