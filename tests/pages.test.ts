@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { groups } from '../src/groups.ts'
-import { maths, parts, projects } from '../src/course.ts'
+import { ai, maths, parts, projects } from '../src/course.ts'
 import { guideProblems, lessonProblems, mdUnder, orderProblems, pairProblems, stretchProblems } from './rules.ts'
 
 const PAGES = fileURLToPath(new URL('../src/pages/', import.meta.url))
@@ -12,22 +12,24 @@ const LEARN = fileURLToPath(new URL('../src/pages/learn/', import.meta.url))
 const CODE = fileURLToPath(new URL('../code/', import.meta.url))
 const PROJECTS = fileURLToPath(new URL('../src/pages/projects/', import.meta.url))
 const MATHS = fileURLToPath(new URL('../src/pages/maths/', import.meta.url))
+const AI = fileURLToPath(new URL('../src/pages/ai/', import.meta.url))
 const BROKEN_PROJECT = fileURLToPath(new URL('./fixtures/projects/kv-database/01-broken.md', import.meta.url))
 const BROKEN_LESSON = fileURLToPath(new URL('./fixtures/learn/start/broken-lesson.md', import.meta.url))
 const BROKEN_GUIDE = fileURLToPath(new URL('./fixtures/guide/start/broken-guide.md', import.meta.url))
 const WRONG_PAIR = fileURLToPath(new URL('./fixtures/pair/guide/basics/04-values-and-types.md', import.meta.url))
 
-test('the parts, projects and maths stages in src/course.ts are the guide, projects, maths and course groups, in order', () => {
-  assert.deepEqual([...parts, ...projects, ...maths].map((p) => p.title), groups.learn.map((g) => g.title))
+test('the parts, projects, and maths and AI stages in src/course.ts are the guide, projects, maths, ai and course groups, in order', () => {
+  assert.deepEqual([...parts, ...projects, ...maths, ...ai].map((p) => p.title), groups.learn.map((g) => g.title))
   assert.deepEqual(parts.map((p) => p.title), groups.guide.map((g) => g.title))
   assert.deepEqual(projects.map((p) => p.title), groups.projects.map((g) => g.title))
   assert.deepEqual(maths.map((p) => p.title), groups.maths.map((g) => g.title))
-  for (const p of [...parts, ...projects, ...maths]) assert.ok(p.competencies.length > 0, `${p.title} has no competencies`)
-  for (const p of [...projects, ...maths]) for (const s of p.buildsOn) assert.ok(parts.some((q) => q.slug === s), `${p.title} builds on "${s}", not a part`)
+  assert.deepEqual(ai.map((p) => p.title), groups.ai.map((g) => g.title))
+  for (const p of [...parts, ...projects, ...maths, ...ai]) assert.ok(p.competencies.length > 0, `${p.title} has no competencies`)
+  for (const p of [...projects, ...maths, ...ai]) for (const s of p.buildsOn) assert.ok(parts.some((q) => q.slug === s), `${p.title} builds on "${s}", not a part`)
 })
 
 test('every guide page follows the rules (part and folder, an In the game section with its step code, step folder, link to its lesson)', () => {
-  for (const file of [...mdUnder(GUIDE), ...mdUnder(PROJECTS), ...mdUnder(MATHS)]) assert.deepEqual(guideProblems(file, CODE, PAGES), [], file)
+  for (const file of [...mdUnder(GUIDE), ...mdUnder(PROJECTS), ...mdUnder(MATHS), ...mdUnder(AI)]) assert.deepEqual(guideProblems(file, CODE, PAGES), [], file)
 })
 
 test('every lesson follows the rules (read-first link, check steps, quizzes, build exercise, competency)', () => {
@@ -38,6 +40,7 @@ test('guide pages and lessons are ordered 1..n within each part; each part ends 
   assert.deepEqual(orderProblems(mdUnder(GUIDE)), [])
   assert.deepEqual(orderProblems(mdUnder(PROJECTS)), [])
   assert.deepEqual(orderProblems(mdUnder(MATHS)), [])
+  assert.deepEqual(orderProblems(mdUnder(AI)), [])
   assert.deepEqual(orderProblems(mdUnder(LEARN)), [])
   assert.deepEqual(stretchProblems(mdUnder(LEARN)), [])
 })

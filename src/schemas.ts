@@ -55,6 +55,12 @@ const mathsPage = (d: Data, issues: Issue[]) => {
   stepName(d, issues)
 }
 
+/** An AI from scratch page: the same, in its section. */
+const aiPage = (d: Data, issues: Issue[]) => {
+  page(groups.ai.map((g) => g.title))(d, issues)
+  stepName(d, issues)
+}
+
 /** A lesson: checks understanding, in the lesson layout, one `##` step at a time, paired with a code step. */
 const lesson = (d: Data, issues: Issue[]) => {
   coursePage(d, issues)
@@ -70,6 +76,7 @@ export const schemas = {
   'guide/**/*.md': schema(guidePage),
   'projects/**/*.md': schema(projectPage),
   'maths/**/*.md': schema(mathsPage),
+  'ai/**/*.md': schema(aiPage),
   'learn/**/*.md': schema(lesson),
   'start/**/*.md': schema(startPage),
   'index.md': schema(startPage),

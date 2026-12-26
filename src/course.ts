@@ -361,10 +361,25 @@ export const maths: Project[] = [
   },
 ]
 
-/** The parts, the projects and the maths stages: every group a lesson can belong to. */
-export const units: Part[] = [...parts, ...projects, ...maths]
+/** The stages of AI from scratch, beside the course: from functions to a language model. The new steps are in code/projects/ai;
+ * the neural network project has the others. */
+export const ai: Project[] = [
+  {
+    slug: 'maths-for-ai',
+    code: 'ai',
+    title: 'Maths for AI',
+    summary: 'Read a formula, turn it into code, and check it: functions and their graphs, and what e and the logarithm are for.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ["I can read a function's graph, turn a formula into code, and undo a power with a logarithm"],
+  },
+]
+
+/** The sections whose units have steps in code/projects. */
+export const beside = { projects, maths, ai }
+
+/** The parts, the projects and the stages of both sections beside the course: every group a lesson can belong to. */
+export const units: Part[] = [...parts, ...projects, ...maths, ...ai]
 
 /** The section whose pages teach a unit (src/pages/<section>/<slug>/). */
-export const sectionOf = (slug: string | undefined): 'guide' | 'projects' | 'maths' =>
-  projects.some((p) => p.slug === slug) ? 'projects' : maths.some((m) => m.slug === slug) ? 'maths' : 'guide'
-
+export const sectionOf = (slug: string | undefined): 'guide' | keyof typeof beside =>
+  (Object.keys(beside) as (keyof typeof beside)[]).find((key) => beside[key].some((unit) => unit.slug === slug)) ?? 'guide'

@@ -1,0 +1,79 @@
+{{-- Growing by all of itself in one round, with the growth added in more and more parts, and the curve it gets close to (the
+     Functions and graphs page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const WIDE = 5 // how wide a round is
+  const curve = Array.from({ length: 121 }, (_, i) => {
+    const x = i / 60
+    return (x * WIDE).toFixed(3) + ',' + (-Math.exp(x)).toFixed(3)
+  }).join(' ')
+  let parts = state(1)
+  let ticks = 0
+  const after = (rounds: number) => (1 + 1 / parts) ** (rounds * parts)
+  const line = () =>
+    Array.from(
+      { length: 2 * parts + 1 },
+      (_, i) => ((i / parts) * WIDE).toFixed(3) + ',' + (-after(i / parts)).toFixed(3),
+    )
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    // Slowly at first: the first few make the difference.
+    ticks = (ticks + 1) % (parts < 6 ? 20 : 5)
+    if (ticks === 0) parts = parts >= 24 ? 1 : parts + 1
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      parts = 24
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="-0.5 -8 11 8.5"
+    role="img"
+    aria-label="An amount that grows over two rounds in straight pieces, and the smooth curve of e to the power of x above it"
+  >
+    <path class="grid" [d]="grid(-0.5, -8, 11, 8.5)" />
+    <path class="ring" d="M-0.5 0H10.5M0 -8V0.5M5 -8V0.5M10 -8V0.5" />
+    <polyline class="goal" [points]="curve" />
+    <polyline class="path" [points]="line().join(' ')" />
+    @for (p of line(); track $index) {
+      <circle class="rider" r="0.09" [cx]="p.split(',')[0]" [cy]="p.split(',')[1]" />
+    }
+  </svg>
+  <div class="play-controls">
+    <label
+      >Parts
+      <input type="range" min="1" max="24" step="1" [value]="parts" (input)="parts = Number($event.target.value)" />
+      <output>{{ parts }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    1 has become {{ after(1).toFixed(3) }} after one round, and {{ after(2).toFixed(3) }} after two
+  </p>
+  <figcaption>
+    Five squares across are one round, and a square is 1 high. Each point is a moment when the growth is added. Blue is
+    eˣ, where it's added all the time.
+  </figcaption>
+</figure>

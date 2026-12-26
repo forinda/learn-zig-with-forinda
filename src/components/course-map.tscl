@@ -1,7 +1,7 @@
 {{-- The course as a route (the home page): the 13 parts along one road, each at its kilometre stone with its summary,
      its "I can ..." competencies, and links to its first Guide page (read) and first lesson (check), from the pages
      theme-docs read; "Coming soon" until it has them. Then the projects, after the finish. Styled in home.css. --}}
-@import { maths, parts, projects } from '~/course.ts'
+@import { ai, maths, parts, projects } from '~/course.ts'
 @import pages from 'virtual:theme-docs/pages'
 
 <script>
@@ -77,6 +77,21 @@
       <li>
         <h4>
           <a [href]="first(stage.title, '/maths/').href">{{ stage.title }}</a>
+        </h4>
+        <p>{{ stage.summary }}</p>
+      </li>
+    }
+  </ul>
+  <h3 class="projects-title" id="ai">Beside the course: AI from scratch</h3>
+  <p class="projects-lead">
+    From a function on paper to a language model of your own, in Zig, with no library. It has only just begun: this is
+    the first stage.
+  </p>
+  <ul class="projects">
+    @for (stage of ai; track stage.slug) {
+      <li>
+        <h4>
+          <a [href]="first(stage.title, '/ai/').href">{{ stage.title }}</a>
         </h4>
         <p>{{ stage.summary }}</p>
       </li>

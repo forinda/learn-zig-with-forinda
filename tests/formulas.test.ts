@@ -16,9 +16,9 @@ export function formulas(text: string): string[] {
   return [...blocks, ...inline]
 }
 
-test('every formula in the maths pages compiles', () => {
+test('every formula in the maths and AI pages compiles', () => {
   let count = 0
-  for (const file of mdUnder(`${PAGES}maths`)) {
+  for (const file of [...mdUnder(`${PAGES}maths`), ...mdUnder(`${PAGES}ai`)]) {
     for (const tex of formulas(readFileSync(file, 'utf8'))) {
       assert.doesNotThrow(() => temml.renderToString(tex, { throwOnError: true }), `${file}: ${tex}`)
       count++

@@ -1,5 +1,5 @@
 {{--
-  Where a Guide, project or maths page is in the course (the docs layout's content-top): the part's kilometre stone, how far
+  Where a Guide, project, maths or AI page is in the course (the docs layout's content-top): the part's kilometre stone, how far
   into the part this page is, and its lesson in the Course, which has the same name (tests/rules.ts keeps them
   paired). Nothing on other pages.
 --}}
@@ -17,6 +17,7 @@
     guide: { word: 'Part', km: '' },
     projects: { word: 'Project', km: 'P' },
     maths: { word: 'Stage', km: 'M' },
+    ai: { word: 'Stage', km: 'A' },
   }
   const name = names[props.path.split('/')[1] ?? '']
   const at = name && groupOf(theme, props.path)

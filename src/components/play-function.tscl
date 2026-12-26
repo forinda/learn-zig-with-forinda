@@ -1,0 +1,82 @@
+{{-- Four functions and their graphs: a point goes along the graph, with the x that goes in and the y that comes out (the Functions and
+     graphs page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const functions = [
+    { name: '2x + 1', at: (x: number) => 2 * x + 1 },
+    { name: 'x²', at: (x: number) => x * x },
+    { name: 'eˣ', at: (x: number) => Math.exp(x) },
+    { name: 'ln x', at: (x: number) => (x > 0 ? Math.log(x) : NaN) },
+  ]
+  /** The graph as a line, only where there's an answer. */
+  const graph = (at: (x: number) => number) => {
+    const points: string[] = []
+    for (let i = -300; i <= 300; i++) {
+      const y = at(i / 50)
+      if (Math.abs(y) < 20) points.push((i / 50).toFixed(2) + ',' + (-y).toFixed(3))
+    }
+    return points.join(' ')
+  }
+  const lines = functions.map((f) => graph(f.at))
+  let which = state(1)
+  let x = state(1)
+  const y = () => functions[which].at(x)
+  const some = () => !Number.isNaN(y())
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    x = x >= 4 ? -4 : Math.round((x + 0.05) * 100) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      x = 4
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-6 -5 12 8" role="img" aria-label="The graph of a function, and a point on it above the chosen x">
+    <path class="grid" [d]="grid(-6, -5, 12, 8)" />
+    <path class="ring" d="M-6 0H6M0 -5V3" />
+    <polyline class="goal" [points]="lines[which]" />
+    @if (some()) {
+      <path class="path" [d]="'M' + x + ' 0V' + -y() + 'H0'" />
+      <circle class="rider" r="0.16" [cx]="x" [cy]="-y()" />
+    }
+    <circle class="rider" r="0.1" [cx]="x" cy="0" />
+  </svg>
+  <div class="play-controls">
+    @for (f of functions; track f.name; let i = $index) {
+      <button type="button" [aria-pressed]="which === i" (click)="which = i">{{ f.name }}</button>
+    }
+    <label
+      >x
+      <input type="range" min="-4" max="4" step="0.05" [value]="x" (input)="x = Number($event.target.value)" />
+      <output>{{ x.toFixed(2) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">@if (some()) {in: {{ x.toFixed(2) }}, out: {{ y().toFixed(2) }}} @else {in: {{ x.toFixed(2) }}, out: there is no answer}</p>
+  <figcaption>
+    A square is 1 wide and 1 high. Follow the orange line: from x up to the graph, and across to y. Where does each
+    graph leave the picture, and where has one no answer at all?
+  </figcaption>
+</figure>

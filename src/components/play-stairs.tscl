@@ -1,0 +1,79 @@
+{{-- A straight line as stairs: one to the right, w up, wherever you are (the Functions and graphs page). Styled in
+     docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let w = state(2)
+  let b = state(1)
+  let done = state(5) // how many steps of the stairs, from x = -2
+  const at = (x: number) => w * x + b
+  const stairs = () => {
+    const whole = Math.floor(done)
+    const part = done - whole
+    let d = 'M-2 ' + -at(-2)
+    for (let i = 1; i <= whole; i++) d += 'H' + (i - 2) + 'V' + -at(i - 2)
+    // The step it's on: first to the right, then up.
+    const right = Math.min(2 * part, 1)
+    const up = Math.max(2 * part - 1, 0)
+    if (whole < 5) d += 'H' + (whole - 2 + right) + 'V' + -(at(whole - 2) + w * up)
+    return d
+  }
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    done = done >= 5 ? 0 : Math.round((done + 0.05) * 100) / 100
+    timer = setTimeout(tick, 40)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      done = 5
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="-6 -5 12 8" role="img" aria-label="A straight line, and stairs along it whose steps are all the same">
+    <path class="grid" [d]="grid(-6, -5, 12, 8)" />
+    <path class="ring" d="M-6 0H6M0 -5V3" />
+    <path class="goal" [d]="'M-6 ' + -at(-6) + 'L6 ' + -at(6)" />
+    <path class="path" [d]="stairs()" />
+    <circle class="rider" r="0.16" cx="0" [cy]="-b" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >w
+      <input type="range" min="-3" max="3" step="0.5" [value]="w" (input)="w = Number($event.target.value)" />
+      <output>{{ w }}</output></label
+    >
+    <label
+      >b
+      <input type="range" min="-2" max="4" step="0.5" [value]="b" (input)="b = Number($event.target.value)" />
+      <output>{{ b }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    y = {{ w }}x {{ b < 0 ? '−' : '+' }} {{ Math.abs(b) }}: one to the right is {{ Math.abs(w) }}
+    {{ w < 0 ? 'down' : 'up' }}
+  </p>
+  <figcaption>
+    A square is 1 wide and 1 high. The point is where x is 0, at the height b. Let the stairs run, and change w: all
+    their steps stay equal.
+  </figcaption>
+</figure>
