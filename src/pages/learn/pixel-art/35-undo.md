@@ -109,7 +109,3 @@ Tests first: the names match the keys that were typed, jumping past the beginnin
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Sprites for a whole team: write a function that takes a palette and a mark, and returns a palette with another colour for that mark. Then let five riders pass, each in another jersey, and with the [hues](/maths/colour/25-lightness-strength-and-hue) spread evenly round the circle.

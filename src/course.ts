@@ -323,6 +323,7 @@ export const maths: Project[] = [
       "I can build an editor that's steered with keys, test it by typing, and send the terminal only the cells that changed",
       'I can draw circles with whole numbers, fill any shape without the paint running out, and draw in a mirror',
       'I can give any program undo and redo with a list of changes, and test it with random keys',
+      'I can draw something that moves in a few frames, and play them at the same speed on any computer',
     ],
   },
 ]
