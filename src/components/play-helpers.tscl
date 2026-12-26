@@ -1,0 +1,90 @@
+{{-- Step 37: the measured speed-up from several threads, against the straight line it would follow if nothing got in the way. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { cores, helpers } from '~/speed.ts'
+
+  let many = state(4)
+  let shown = state(0)
+
+  let x = (threads: number) => 30 + (300 * (threads - 1)) / 11
+  let y = (up: number) => 180 - (140 * (up - 1)) / 2.5
+  let at = derived(() => helpers.find((one) => one.threads === many) ?? helpers[0]!)
+  let speedUp = derived(() => helpers[0]!.batch / at.batch)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    shown = shown + 1
+    if (shown > helpers.length) {
+      shown = 0
+      return
+    }
+    many = helpers[Math.min(shown, helpers.length - 1)]!.threads
+    timer = setTimeout(tick, 800)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = helpers.length
+      many = 12
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 375 216"
+    role="img"
+    aria-label="Speed-up against number of threads, measured, against the straight line"
+  >
+    <g class="grid">
+      {{ grid(0, 0, 375, 216, 25) }}
+    </g>
+    <line class="goal" [x1]="x(1)" [y1]="y(1)" [x2]="x(3.5)" [y2]="y(3.5)" />
+    <text class="label" x="118" y="34" opacity="0.6">one each</text>
+    <line class="path" [x1]="x(cores)" y1="30" [x2]="x(cores)" y2="190" opacity="0.4" />
+    <text class="label" [x]="x(cores) + 4" y="46" opacity="0.6">{{ cores }} real cores</text>
+    @for (one of helpers; track one.threads; let i = $index) {
+      @if (i < shown) {
+        <circle
+          [class]="one.threads === many ? 'rider' : 'dot'"
+          [cx]="x(one.threads)"
+          [cy]="y(helpers[0]!.batch / one.batch)"
+          r="4"
+        />
+      }
+    }
+    <text class="label" x="230" y="206" opacity="0.6">threads, 1 to 12</text>
+    <text class="label" x="12" y="24">speed-up</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >threads
+      <input type="range" min="1" max="12" step="1" [value]="many" (input)="many = Number($event.target.value)" />
+      <output>{{ many }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ many }} thread{{ many === 1 ? '' : 's' }}: {{ at.batch }} ms a batch, {{ speedUp.toFixed(2) }} times as fast
+  </p>
+  <figcaption>
+    The straight line is what you would get if each thread did its share and nothing got in the way. The measurements
+    leave it almost at once and turn back down after four, on a machine with six real cores. Each square is 25 across.
+  </figcaption>
+</figure>

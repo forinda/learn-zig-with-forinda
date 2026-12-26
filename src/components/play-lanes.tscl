@@ -1,0 +1,75 @@
+{{-- Step 37: one number at a time against four, on the loop a matrix multiply spends its life in. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let long = state(32)
+  let done = state(0)
+  let lanes = state(1)
+
+  let steps = derived(() => Math.ceil(long / lanes))
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    done = done + lanes
+    if (done >= long) {
+      done = 0
+      lanes = lanes === 1 ? 4 : 1
+    }
+    timer = setTimeout(tick, lanes === 1 ? 90 : 240)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      done = long
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 375 176" role="img" aria-label="A row of numbers being added, one at a time and four at a time">
+    <g class="grid">
+      {{ grid(0, 0, 375, 176, 25) }}
+    </g>
+    <text class="label" x="12" y="26">out += v * in, over {{ long }} numbers</text>
+    @for (i of Array.from({ length: long }, (_, k) => k); track i) {
+      <rect
+        [x]="12 + (i % 32) * 11"
+        [y]="44 + Math.floor(i / 32) * 14"
+        width="9"
+        height="11"
+        [class]="i < done ? 'rider' : i < done + lanes ? 'dot' : 'fill'"
+      />
+    }
+    <text class="label" x="12" y="130">{{ lanes }} at a time, so {{ steps }} turns of the loop</text>
+    <rect class="fill" x="12" y="140" [width]="Math.min(350, (350 * steps) / long)" height="14" />
+    <text class="label" x="12" y="168" opacity="0.6">the bar is how long the loop runs for</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >numbers
+      <input type="range" min="16" max="128" step="16" [value]="long" (input)="long = Number($event.target.value)" />
+      <output>{{ long }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ done }} of {{ long }} done, {{ lanes }} at a time: {{ steps }} turns in all</p>
+  <figcaption>
+    A register of this machine holds four doubles, so one instruction adds four numbers. The measured gain on the whole
+    batch was less than four: not every loop is this one. Each square is 25 across.
+  </figcaption>
+</figure>

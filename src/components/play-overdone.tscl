@@ -1,0 +1,80 @@
+{{-- Step 37: the work the loss asks for, a softmax per word against one a row, as the vocabulary grows. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { onceARow, perWord } from '~/speed.ts'
+
+  let words = state(2048)
+  let shown = state(0)
+
+  let sizes = [24, 44, 128, 512, 1024, 2048, 4096]
+  let x = (w: number) => 24 + (320 * Math.log2(w / 16)) / Math.log2(4096 / 16)
+  let y = (calls: number) => 196 - (160 * (Math.log10(calls) - 3)) / 6.2
+  let over = derived(() => perWord(words) / onceARow(words))
+  let count = (n: number) =>
+    n >= 1e6 ? (n / 1e6).toFixed(1) + ' million' : n >= 1000 ? (n / 1000).toFixed(0) + ' thousand' : String(n)
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    shown = shown + 1
+    if (shown > sizes.length) shown = 0
+    timer = setTimeout(tick, 600)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = sizes.length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 375 232"
+    role="img"
+    aria-label="How many exp calls the loss asks for, both ways, against the size of the vocabulary"
+  >
+    <g class="grid">
+      {{ grid(0, 0, 375, 232, 25) }}
+    </g>
+    @for (size of sizes; track size; let i = $index) {
+      @if (i < shown) {
+        <circle class="dot" [cx]="x(size)" [cy]="y(onceARow(size))" r="3" />
+        <circle class="rider" [cx]="x(size)" [cy]="y(perWord(size))" r="3" />
+      }
+    }
+    <line class="goal" [x1]="x(words)" y1="20" [x2]="x(words)" y2="200" />
+    <text class="label" x="24" y="16" opacity="0.6">exp calls, each line ten times the one below</text>
+    <text class="label" x="24" y="216">{{ count(perWord(words)) }} exp calls against {{ count(onceARow(words)) }}</text>
+    <text class="label" x="348" text-anchor="end" [y]="y(perWord(4096)) - 10">a softmax per word</text>
+    <text class="label" x="348" text-anchor="end" [y]="y(onceARow(4096)) + 20">one a row</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >vocabulary
+      <input type="range" min="24" max="4096" step="4" [value]="words" (input)="words = Number($event.target.value)" />
+      <output>{{ words }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">{{ over.toFixed(0) }} times the work, at {{ words }} words</p>
+  <figcaption>
+    Both lines are exact counts, not measurements: one softmax for each word of each row, against one softmax a row.
+    With 24 words the difference is nothing much. With 2,048 it is the whole cost of training. Each square is 25 across.
+  </figcaption>
+</figure>

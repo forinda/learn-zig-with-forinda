@@ -133,14 +133,12 @@ Tests first: a phrase in order is allowed and a swapped one isn't. A phrase of o
 order, and both of its adjectives really are of the two kinds asked for. The table knows every pair it saw and has a
 count of zero, both ways round, for a pair it didn't.
 
-```sh
-zig build test --summary all
-```
-
-## Stretch
-
-The step holds back two pairs of kinds and the network still gets both. Find out how far that goes. Hold back more and
+If you'd like more: the step holds back two pairs of kinds and the network still gets both. Find out how far that goes. Hold back more and
 more pairs, picked so the ladder stays joined up, and then pick some that break it into two halves with nothing
 crossing between them — say the first four kinds never beside the last four. Measure the 56 pairs each time, and say
 which held-back pairs the network still gets and which it can only guess at. Then explain the line that separates them
 in terms of what one order can and can't reach.
+
+```sh
+zig build test --summary all
+```
