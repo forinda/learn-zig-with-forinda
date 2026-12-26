@@ -67,6 +67,7 @@ const ai = [
   { title: 'Images', icon: 'image' },
   { title: 'Words', icon: 'message' },
   { title: 'Attention', icon: 'sparkles' },
+  { title: 'Stories', icon: 'book' },
 ] as const
 
 export const groups = {

@@ -1,0 +1,74 @@
+{{-- How few different words make up most of the stories (the Clean TinyStories page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { covers } from '~/stories.ts'
+  let upto = state(19)
+  const rank = () => Math.min(2 ** (upto - 1), 283372)
+  const x = (i: number) => 8.4 + 2.72 * i
+  const show = (count: number) => count.toLocaleString('en')
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    upto = (upto % 20) + 1
+    timer = setTimeout(tick, upto === 20 ? 2000 : 300)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      upto = 20
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 64 32" role="img" aria-label="A bar for each number of words, rising to the full height">
+    <path class="grid" d="M8 2h54M8 7.6h54M8 13.2h54M8 18.8h54M8 24.4h54" />
+    @for (share of [0, 25, 50, 75, 100]; track share) {
+      <text font-size="2.2" text-anchor="end" x="6.8" [y]="26.6 - 0.224 * share">{{ share }}%</text>
+    }
+    @for (cover of covers; track $index; let i = $index) {
+      @if (i < upto) {
+        <rect
+          [class]="i === upto - 1 ? 'rider' : 'dot'"
+          [x]="x(i)"
+          [y]="24.4 - 22.4 * cover"
+          width="2.2"
+          [height]="0.1 + 22.4 * cover"
+        />
+      }
+    }
+    <text font-size="2.2" x="8.4" y="30">1 word</text>
+    <text font-size="2.2" text-anchor="end" x="62" y="30">all 283,372</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Commonest
+      <input type="range" min="1" max="20" step="1" [value]="upto" (input)="upto = Number($event.target.value)" />
+      <output>{{ show(rank()) }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    the {{ show(rank()) }} commonest words are {{ (100 * covers[upto - 1]!).toFixed(1) }}% of all 377 million
+  </p>
+  <figcaption>
+    Each bar is the share of the text that the commonest words cover. A square is 25% high and goes from one number of
+    words to twice as many. How many words do you need for nine in ten?
+  </figcaption>
+</figure>

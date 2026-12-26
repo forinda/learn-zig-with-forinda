@@ -1,0 +1,89 @@
+{{-- How much a piece holds as the vocabulary grows (the Clean TinyStories page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { sizes } from '~/stories.ts'
+  let upto = state(7)
+  const now = () => sizes[upto - 1]!
+  const x = (i: number) => 8 + 8.6 * i
+  const y = (bytes: number) => 26 - 4.4 * bytes
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    upto = (upto % 7) + 1
+    timer = setTimeout(tick, upto === 7 ? 2000 : 700)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      upto = 7
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 64 34"
+    role="img"
+    aria-label="A rising curve that flattens out: bytes in a piece against the size of the vocabulary"
+  >
+    <path
+      class="grid"
+      d="M8 4h52M8 8.4h52M8 12.8h52M8 17.2h52M8 21.6h52M8 26h52M8 4v22M16.6 4v22M25.2 4v22M33.8 4v22M42.4 4v22M51 4v22M59.6 4v22"
+    />
+    @for (bytes of [1, 2, 3, 4, 5]; track bytes) {
+      <text font-size="2.2" text-anchor="end" x="6.8" [y]="y(bytes) + 0.8">{{ bytes }}</text>
+    }
+    <path
+      class="path"
+      [d]="
+        sizes
+          .slice(0, upto)
+          .map((one, i) => `${i ? 'L' : 'M'}${x(i)} ${y(one.bytes)}`)
+          .join('')
+      "
+    />
+    @for (one of sizes; track one.size; let i = $index) {
+      @if (i < upto) {
+        <circle class="rider" [cx]="x(i)" [cy]="y(one.bytes)" r="0.9" />
+      }
+      <text font-size="2" text-anchor="middle" [x]="x(i)" y="30" [opacity]="i < upto ? 1 : 0.3">{{ one.size }}</text>
+    }
+    <text font-size="2.2" x="8" y="33.4">pieces in the vocabulary</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Vocabulary
+      <input type="range" min="1" max="7" step="1" [value]="upto" (input)="upto = Number($event.target.value)" />
+      <output>{{ now().size }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ now().bytes.toFixed(2) }} bytes a piece; newest:
+    {{
+      now()
+        .pieces.map((p) => `“${p}”`)
+        .join(' ')
+    }}
+  </p>
+  <figcaption>
+    Measured on stories the tokenizer never learned from. A square is one byte high. Twice as many pieces gain less and
+    less, and in the end they are whole words with their punctuation. Where would you stop?
+  </figcaption>
+</figure>
