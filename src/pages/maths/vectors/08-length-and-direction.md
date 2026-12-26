@@ -17,23 +17,25 @@ Many old games had this bug. To see where it comes from, take an arrow apart int
 
 An arrow 3 across and 4 up is the long side of a triangle. You know this from [Distance](/maths/angles/01-distance):
 
-```text
-length = √(x² + y²)        for 3, 4:  √(9 + 16) = 5
-```
+$$
+\text{length} = \sqrt{x^2 + y^2} \qquad \text{for } 3, 4\text{:} \quad \sqrt{9 + 16} = 5
+$$
 
 If the arrow is a speed, then its length is what a speedometer shows: how fast, without the direction.
 
-Now the bug. The right key gives 1, 0 and the up key gives 0, 1. Each is 1 long. Together they give 1, 1, and that's `√(1 + 1)`,
+Now the bug. The right key gives 1, 0 and the up key gives 0, 1. Each is 1 long. Together they give 1, 1, and that's $\sqrt{1 + 1}$,
 about 1.414. The arrow is 41 percent too long, and so is every step.
 
 ## Only the way
 
 Divide both numbers of an arrow by its length. The new arrow points the same way, and it's exactly 1 long:
 
-```text
-3, 4 is 5 long        3 ÷ 5 = 0.6    4 ÷ 5 = 0.8
-check:                √(0.36 + 0.64) = 1
-```
+$$
+\begin{aligned}
+&\frac{3}{5} = 0.6 \qquad \frac{4}{5} = 0.8 \\
+&\text{check:} \quad \sqrt{0.6^2 + 0.8^2} = \sqrt{0.36 + 0.64} = 1
+\end{aligned}
+$$
 
 An arrow of length 1 is a **unit vector**, and making one is called **normalising**. It's a pure direction. Multiply it by 4 and you
 get 4 in that direction, whichever it is.
@@ -41,13 +43,13 @@ get 4 in that direction, whichever it is.
 <play-length />
 
 All these arrows end on a circle with radius 1. That's the circle from [Sine and cosine](/maths/angles/03-sine-and-cosine), so a unit arrow is
-`cos(a), sin(a)` for some angle `a`. You just didn't need the angle to find it.
+$(\cos(a), \sin(a))$ for some angle `a`. You just didn't need the angle to find it.
 
 So nearly every movement is made of the same two parts:
 
-```text
-speed arrow = direction × how fast
-```
+$$
+\text{speed arrow} = \text{direction} \times \text{how fast}
+$$
 
 ## The arrow that points nowhere
 
@@ -132,7 +134,7 @@ itself at the end, not a sum that comes close to it.
 
 <<< @/code/projects/gfx/steps/08-length-and-direction/src/vector.zig#length-test
 
-In 3D there's one more number, and the length is `√(x² + y² + z²)`. Everything else on this page stays the same.
+In 3D there's one more number, and the length is $\sqrt{x^2 + y^2 + z^2}$. Everything else on this page stays the same.
 
 The project's files:
 

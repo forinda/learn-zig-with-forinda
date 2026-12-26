@@ -21,9 +21,9 @@ well, by 2, 3, 4, 5, 6, 8, 9, 10 and 12, but nothing about a circle asks for it.
 Measure round a wheel, then across it, and divide. You get about 3.14 for a bicycle wheel, a coin or a planet. That
 number is **pi**, π = 3.14159…
 
-```text
-way round = π × way across = 2 × π × radius
-```
+$$
+\text{way round} = \pi \times \text{way across} = 2 \pi \times \text{radius}
+$$
 
 The **radius** is the way from the middle to the rim, half the way across. A bicycle wheel's radius is about 0.34 m, so
 its way round is 2 × 3.1416 × 0.34 = 2.136 m.
@@ -56,23 +56,23 @@ those.)
 
 One radian covers one radius of rim. So 2 radians cover 2 of them, and half a radian covers half of one:
 
-```text
-arc = angle × radius          the angle in radians
-```
+$$
+\text{arc} = \text{angle} \times \text{radius} \qquad \text{the angle in radians}
+$$
 
 <<< @/code/projects/gfx/steps/02-radians/src/angle.zig#rolled
 
 And when a wheel rolls without slipping, the rim that touches the road is as long as the road it covers. That's the
-answer to the first question: the bike moves by `angle × radius`.
+answer to the first question: the bike moves by $\text{angle} \times \text{radius}$.
 
 With degrees, the same formula needs a π / 180 in it, and so does nearly every formula in the steps to come. That's why
 `@sin` and `@cos`, and those of almost every other language, take radians.
 
 It works the other way round too. A game usually knows how far the bike moved, and has to turn the wheels to match:
 
-```text
-angle = distance / radius
-```
+$$
+\text{angle} = \frac{\text{distance}}{\text{radius}}
+$$
 
 A game that skips this has bikes that slide along with their wheels turning at the wrong speed, and people notice.
 

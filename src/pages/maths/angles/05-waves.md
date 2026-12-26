@@ -16,16 +16,16 @@ sways. None of these need an artist who draws every frame. They need a sine, and
 On the [sine page](/maths/angles/03-sine-and-cosine) a point went round a circle, and its height went up and down
 smoothly. Let it go round by itself, and use only the height:
 
-```text
-y = sin(2π × t)        t in seconds
-```
+$$
+y = \sin(2 \pi t) \qquad t \text{ in seconds}
+$$
 
 2π is one whole turn, so after 1 second the point has been round once, and the height is back where it was. You need to
 choose just three things to make any wave of this kind:
 
-```text
-y = height × sin(2π × rate × t + start)
-```
+$$
+y = \text{height} \times \sin(2 \pi \times \text{rate} \times t + \text{start})
+$$
 
 - **Height** (its *amplitude*): how far it goes above and below the middle.
 - **Rate** (its *frequency*): how many times a second it goes up and down and back. One wave lasts `1 / rate`
@@ -63,9 +63,9 @@ to its left did a moment ago, so the wave runs to the right.
 
 Waves can be added too. A slow, high one and a quick, low one together look less mechanical than either alone:
 
-```text
-y = 2 × sin(2π × 0.3 × t) + 0.5 × sin(2π × 1.1 × t)
-```
+$$
+y = 2 \sin(2 \pi \times 0.3 \times t) + 0.5 \sin(2 \pi \times 1.1 \times t)
+$$
 
 ::: warning Changing the rate in the middle
 A heart beats faster when danger comes, so you raise `rate` from 1 to 1.5 after 10.5 seconds. The light jumps. The old

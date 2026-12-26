@@ -34,11 +34,12 @@ inside anything.
 Find the place in the box that's **nearest** to the middle of the circle. Then you only need a distance. And the nearest place is easy: push `x` into
 the box's range, and push `y` into its range. That's what `clamp` does.
 
-```text
-box from 0, 0 to 4, 2        circle at 4.8, 2.8 with radius 1
-
-nearest: 4, 2                away: √(0.8² + 0.8²) = 1.13, so it doesn't touch
-```
+$$
+\begin{aligned}
+&\text{box from } (0, 0) \text{ to } (4, 2) \text{, circle at } (4.8, 2.8) \text{ with radius } 1 \\
+&\text{nearest: } (4, 2) \text{, away: } \sqrt{0.8^2 + 0.8^2} \approx 1.13 \text{, so no touch}
+\end{aligned}
+$$
 
 <<< @/code/projects/gfx/steps/11-did-it-hit/src/hit.zig#box
 
@@ -62,9 +63,9 @@ A ray starts somewhere and goes on in one direction, 1 long. Take the arrow from
 If `aside` is more than the radius, the ray misses. Otherwise it goes in a little before the place beside the middle. How much before? Pythagoras: the
 radius is the long side of a triangle, and `aside` is one of the others.
 
-```text
-half = √(radius² - aside²)        hit after: along - half
-```
+$$
+\text{half} = \sqrt{\text{radius}^2 - \text{aside}^2} \qquad \text{hit after} = \text{along} - \text{half}
+$$
 
 <play-ray />
 
