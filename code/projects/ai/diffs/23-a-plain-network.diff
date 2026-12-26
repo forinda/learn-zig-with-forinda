@@ -121,7 +121,7 @@ diff --git src/main.zig src/main.zig
      };
      done catch |err| switch (err) {
          error.FileNotFound => try out.writeAll(digits.help),
-@@ -35,131 +38,138 @@ pub fn main(init: std.process.Init) !void {
+@@ -35,131 +38,141 @@ pub fn main(init: std.process.Init) !void {
  fn all(io: std.Io, out: *std.Io.Writer) !void {
      var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
      defer arena.deinit();
@@ -259,7 +259,10 @@ diff --git src/main.zig src/main.zig
 +    defer scratch.deinit();
 +    const others = try digits.load(io, arena.allocator(), .judge);
 +    const net: Network = try .init(arena.allocator(), random, &.{ 784, 128, 10 });
-+    try training.load(io, arena.allocator(), "plain-101770.net", net.params);
++    training.load(io, arena.allocator(), "plain-101770.net", net.params) catch |err| switch (err) {
++        error.FileNotFound => return out.writeAll("Train it first: zig build run -Doptimize=ReleaseFast\n"),
++        else => return err,
++    };
 +    var seen: usize = 0;
      while (true) {
 -        const i = random.uintLessThan(usize, pictures.answers.len);
@@ -341,7 +344,7 @@ diff --git src/main.zig src/main.zig
  
  fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
      try out.flush();
-@@ -192,6 +202,7 @@ test {
+@@ -192,6 +205,7 @@ test {
      _ = @import("split.zig");
      _ = @import("steady.zig");
      _ = @import("taylor.zig");

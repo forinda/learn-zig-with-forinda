@@ -120,7 +120,10 @@ fn guess(io: std.Io, random: std.Random, out: *std.Io.Writer) !void {
     defer scratch.deinit();
     const others = try digits.load(io, arena.allocator(), .judge);
     const net: Network = try .init(arena.allocator(), random, &.{ 784, 128, 10 });
-    try training.load(io, arena.allocator(), "plain-101770.net", net.params);
+    training.load(io, arena.allocator(), "plain-101770.net", net.params) catch |err| switch (err) {
+        error.FileNotFound => return out.writeAll("Train it first: zig build run -Doptimize=ReleaseFast\n"),
+        else => return err,
+    };
     var seen: usize = 0;
     while (true) {
         const i = random.uintLessThan(usize, others.answers.len);
