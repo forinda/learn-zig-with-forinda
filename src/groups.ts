@@ -45,7 +45,10 @@ const projects = [
 ] as const
 
 /** The stages of Maths for graphics, in order (its section's groups, and the Course's after the projects). */
-const maths = [{ title: 'Angles', icon: 'image' }] as const
+const maths = [
+  { title: 'Angles', icon: 'image' },
+  { title: 'Vectors', icon: 'pointer' },
+] as const
 
 export const groups = {
   start: [{ title: 'Welcome', icon: 'rocket' }],

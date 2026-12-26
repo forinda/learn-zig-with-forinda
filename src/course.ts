@@ -242,6 +242,14 @@ export const maths: Project[] = [
       'I can turn a whole drawing by any angle, round any point',
     ],
   },
+  {
+    slug: 'vectors',
+    code: 'gfx',
+    title: 'Vectors',
+    summary: 'Arrows that say how far and which way: the way to a target, speeds and pushes, and adding them all up to move.',
+    buildsOn: ['basics', 'structure'],
+    competencies: ['I can move things by adding and stretching arrows'],
+  },
 ]
 
 /** The parts, the projects and the maths stages: every group a lesson can belong to. */
