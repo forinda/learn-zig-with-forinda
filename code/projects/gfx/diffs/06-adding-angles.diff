@@ -3,9 +3,9 @@ diff --git src/main.zig src/main.zig
 +++ src/main.zig
 @@ -1,10 +1,12 @@
 -//! gfx: the mathematics of drawing and motion. Step 5: waves in time, and a picture that moves.
--//! `zig build run` prints a table and a picture; `zig build run -- move` lets the picture move for 6 seconds.
+-//! `zig build run` prints a table and a picture; `zig build run -- move` lets the picture move until you press Ctrl+C.
 +//! gfx: the mathematics of drawing and motion. Step 6: adding angles, and a ship that turns.
-+//! `zig build run` prints the ship twice; `zig build run -- move` spins it for 6 seconds.
++//! `zig build run` prints the ship twice; `zig build run -- move` spins it until you press Ctrl+C.
  
  const std = @import("std");
  const angle = @import("angle.zig");
@@ -17,7 +17,7 @@ diff --git src/main.zig src/main.zig
  
  pub fn main(init: std.process.Init) !void {
      var buffer: [1024]u8 = undefined;
-@@ -15,65 +17,61 @@ pub fn main(init: std.process.Init) !void {
+@@ -15,66 +17,61 @@ pub fn main(init: std.process.Init) !void {
      const args = try init.minimal.args.toSlice(init.arena.allocator());
      if (args.len == 2 and std.mem.eql(u8, args[1], "move")) return move(init.io, out);
  
@@ -69,19 +69,19 @@ diff --git src/main.zig src/main.zig
      return canvas;
  }
  
--/// Draws a picture 30 times a second, each one over the last.
-+/// Spins the ship 3 times in 6 seconds, 30 pictures a second, each one over the last.
+-/// Draws a picture 30 times a second, each one over the last, until you press Ctrl+C.
++/// Spins the ship once in 2 seconds, 30 pictures a second, until you press Ctrl+C.
  fn move(io: std.Io, out: *std.Io.Writer) !void {
--    for (0..180) |frame| {
--        // Up to the first line of the last picture, and clear from there down.
-+    for (0..181) |frame| {
-         if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+-    // The sea is the same again after 2 seconds, so 60 pictures are the whole film.
+     while (true) for (0..60) |frame| {
 -        try picture(@as(f32, @floatFromInt(frame)) / 30).write(out);
 +        // Always from the ship as it was drawn, by the whole angle so far: nothing can add up.
 +        try picture(angle.radians(@floatFromInt(frame * 6))).write(out);
          try out.flush();
          try io.sleep(.fromMilliseconds(33), .awake);
-     }
+-        // Up to the first line of this picture, and clear from there down.
+         try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+     };
  }
  
 -/// Rounding leaves numbers like -0.00000009 where the answer is 0: they'd print as -0.00.

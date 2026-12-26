@@ -1,5 +1,5 @@
 //! gfx: the mathematics of drawing and motion. Step 5: waves in time, and a picture that moves.
-//! `zig build run` prints a table and a picture; `zig build run -- move` lets the picture move for 6 seconds.
+//! `zig build run` prints a table and a picture; `zig build run -- move` lets the picture move until you press Ctrl+C.
 
 const std = @import("std");
 const angle = @import("angle.zig");
@@ -44,15 +44,16 @@ fn picture(seconds: f32) Canvas {
 // #endregion picture
 
 // #region move
-/// Draws a picture 30 times a second, each one over the last.
+/// Draws a picture 30 times a second, each one over the last, until you press Ctrl+C.
 fn move(io: std.Io, out: *std.Io.Writer) !void {
-    for (0..180) |frame| {
-        // Up to the first line of the last picture, and clear from there down.
-        if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+    // The sea is the same again after 2 seconds, so 60 pictures are the whole film.
+    while (true) for (0..60) |frame| {
         try picture(@as(f32, @floatFromInt(frame)) / 30).write(out);
         try out.flush();
         try io.sleep(.fromMilliseconds(33), .awake);
-    }
+        // Up to the first line of this picture, and clear from there down.
+        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+    };
 }
 // #endregion move
 

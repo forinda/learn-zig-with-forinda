@@ -2,7 +2,7 @@
      Waves page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { browser } from 'clarusjs/runtime'
+  import { browser, onDispose } from 'clarusjs/runtime'
   const SECONDS = 4
   const SCALE = 2 // how wide a second is
   const at = (h: number, r: number, s: number, t: number) => h * Math.sin(2 * Math.PI * r * t + (s * Math.PI) / 180)
@@ -31,16 +31,15 @@
     running = false
   }
   function tick() {
-    seconds = Math.min(seconds + 0.04, SECONDS)
-    if (seconds === SECONDS) running = false
-    else timer = setTimeout(tick, 40)
+    // Every wave here fits a whole number of times into the 4 seconds, so it can begin again without a jump.
+    seconds = (seconds + 0.04) % SECONDS
+    timer = setTimeout(tick, 40)
   }
   function run() {
     if (running) {
       stop()
       return
     }
-    if (seconds === SECONDS) seconds = 0
     // Less motion asked for: go straight to the end.
     if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
       seconds = SECONDS
@@ -49,6 +48,7 @@
     running = true
     timer = setTimeout(tick, 40)
   }
+  onDispose(stop)
 </script>
 
 <figure class="play">

@@ -1,5 +1,5 @@
 //! gfx: the mathematics of drawing and motion. Step 6: adding angles, and a ship that turns.
-//! `zig build run` prints the ship twice; `zig build run -- move` spins it for 6 seconds.
+//! `zig build run` prints the ship twice; `zig build run -- move` spins it until you press Ctrl+C.
 
 const std = @import("std");
 const angle = @import("angle.zig");
@@ -54,15 +54,15 @@ fn picture(a: f32) Canvas {
 // #endregion picture
 
 // #region move
-/// Spins the ship 3 times in 6 seconds, 30 pictures a second, each one over the last.
+/// Spins the ship once in 2 seconds, 30 pictures a second, until you press Ctrl+C.
 fn move(io: std.Io, out: *std.Io.Writer) !void {
-    for (0..181) |frame| {
-        if (frame > 0) try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+    while (true) for (0..60) |frame| {
         // Always from the ship as it was drawn, by the whole angle so far: nothing can add up.
         try picture(angle.radians(@floatFromInt(frame * 6))).write(out);
         try out.flush();
         try io.sleep(.fromMilliseconds(33), .awake);
-    }
+        try out.print("\x1b[{d}A\x1b[J", .{Canvas.height});
+    };
 }
 // #endregion move
 
