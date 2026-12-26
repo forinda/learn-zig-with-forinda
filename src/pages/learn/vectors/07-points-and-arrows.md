@@ -101,10 +101,3 @@ sum, and a wind against the ship stops it and then blows it back. Draw its trail
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-A curve from arrows alone. Take three points: a start, an end, and one in between that pulls. For a part `t` from 0 to 1, find the place
-that's `t` of the way from the start to the middle one, and the place that's `t` of the way from the middle one to the end. Then go `t` of the way
-from the first of these to the second. Draw it for 40 values of `t`. That's a **Bézier curve**, the kind that fonts and drawing programs
-use. Which of the three points does it go through?

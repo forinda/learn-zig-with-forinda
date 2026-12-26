@@ -246,9 +246,12 @@ export const maths: Project[] = [
     slug: 'vectors',
     code: 'gfx',
     title: 'Vectors',
-    summary: 'Arrows that say how far and which way: the way to a target, speeds and pushes, and adding them all up to move.',
+    summary: 'Arrows that say how far and which way: the way to a target, adding speeds and pushes, and moving equally fast in every direction.',
     buildsOn: ['basics', 'structure'],
-    competencies: ['I can move things by adding and stretching arrows'],
+    competencies: [
+      'I can move things by adding and stretching arrows',
+      'I can move things equally fast in every direction, and stop them at a target',
+    ],
   },
 ]
 
