@@ -1,0 +1,81 @@
+{{-- A picture, and the same one turned over and moved (the Photos page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  import { chance } from '~/chance.ts'
+  import { address } from '~/photo.ts'
+  import { names, scenes, varied } from '~/scene.ts'
+  const draw = chance(98)
+  let which = state(1)
+  let turned = state(true)
+  let right = state(2)
+  let down = state(-1)
+  let count = state(1)
+  const before = derived(() => address(scenes[which]!))
+  const after = derived(() => address(varied(scenes[which]!, turned, right, down)))
+  const some = () => Math.floor(7 * draw()) - 3
+  let running = state(false)
+
+  // One timer at most: stopping clears it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    count++
+    if (count % 12 === 0) which = (which + 1) % scenes.length
+    turned = draw() < 0.5
+    ;[right, down] = [some(), some()]
+    timer = setTimeout(tick, 550)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    // Less motion asked for: go straight to the end.
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ;[turned, right, down] = [!turned, some(), some()]
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 40)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 65.5 32" role="img" aria-label="A small colour picture, and next to it a slightly different one">
+    <foreignObject width="32" height="32"><img class="pixels" alt="" [src]="before" /></foreignObject>
+    <foreignObject x="33.5" width="32" height="32"><img class="pixels" alt="" [src]="after" /></foreignObject>
+    <path class="grid" style="stroke: #fff" [d]="grid(0, 0, 32, 32, 4) + grid(33.5, 0, 32, 32, 4)" />
+  </svg>
+  <div class="play-controls">
+    <label
+      >Picture
+      <input type="range" min="0" max="3" step="1" [value]="which" (input)="which = Number($event.target.value)" />
+      <output>{{ names[which] }}</output></label
+    >
+    <label
+      >Right
+      <input type="range" min="-3" max="3" step="1" [value]="right" (input)="right = Number($event.target.value)" />
+      <output>{{ right }}</output></label
+    >
+    <label
+      >Down
+      <input type="range" min="-3" max="3" step="1" [value]="down" (input)="down = Number($event.target.value)" />
+      <output>{{ down }}</output></label
+    >
+    <button type="button" [aria-pressed]="turned" (click)="turned = !turned">Turn over</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ turned ? 'turned over' : 'not turned' }}, moved by {{ right }} and {{ down }}: still a {{ names[which] }}
+  </p>
+  <figcaption>
+    A square is 4 pixels wide. On the left is the picture, on the right what the network gets: turned over or not, and
+    moved by up to 3 pixels in each direction. How many different pictures can it make out of one?
+  </figcaption>
+</figure>

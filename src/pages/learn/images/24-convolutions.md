@@ -99,10 +99,8 @@ Then find out where its weakness for moved digits comes from. Compare three ways
 
 Tests first: moved by 0, a picture stays the same, and moved by 28, it's empty. And the slopes of your second layer agree with measured ones. Then make a table for moves from 0 to 6 pixels. Which way helps most? And which one costs most time?
 
+If you'd like more: not every filter has to be 3 × 3. Make the size a number that you can choose, and try 5 × 5. How many weights are that? Two layers of 3 × 3 also see 5 × 5 pixels of the picture. Count their weights and compare. Which of the two reads digits better, and which one is faster?
+
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Not every filter has to be 3 × 3. Make the size a number that you can choose, and try 5 × 5. How many weights are that? Two layers of 3 × 3 also see 5 × 5 pixels of the picture. Count their weights and compare. Which of the two reads digits better, and which one is faster?
