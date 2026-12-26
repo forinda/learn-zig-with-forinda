@@ -1,0 +1,78 @@
+{{-- A colour, and the nearest of the 256 and of the sixteen (the Terminal colours page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grid } from '~/grid.ts'
+  import { css, nearestOfAll, others, sixteen } from '~/palette.ts'
+  import { nearestColor, type Rgb } from '~/photo.ts'
+  let red = state(255)
+  let green = state(140)
+  let blue = state(30)
+  const color = (): Rgb => [red, green, blue]
+  const many = () => nearestOfAll(color())
+  const few = () => nearestColor(sixteen, color())
+  // Six slices of the cube side by side, and the greys below.
+  const x = (i: number) => (i < 216 ? 6 * (Math.floor(i / 36) % 3) + (i % 6) : (i - 216) % 12) * (i < 216 ? 1 : 1.5)
+  const y = (i: number) =>
+    i < 216 ? 6 * Math.floor(i / 108) + (Math.floor(i / 6) % 6) : 12.5 + Math.floor((i - 216) / 12)
+</script>
+
+<figure class="play">
+  <svg
+    viewBox="0 0 18 19"
+    role="img"
+    aria-label="A colour beside the nearest of 256 and of sixteen, and below them the table of 256"
+  >
+    <rect width="6" height="4" [fill]="css(color())" />
+    <rect x="6" width="6" height="4" [fill]="css(others[many() - 16]!)" />
+    <rect x="12" width="6" height="4" [fill]="css(sixteen[few()]!)" />
+    <g transform="translate(0 4.5)">
+      @for (one of others; track $index; let i = $index) {
+        <rect height="1" [x]="x(i)" [y]="y(i)" [width]="i < 216 ? 1 : 1.5" [fill]="css(one)" />
+      }
+      <path class="grid" style="stroke: #000; opacity: 0.35" [d]="grid(0, 0, 18, 12)" />
+      <rect
+        fill="none"
+        stroke="#fff"
+        stroke-width="0.25"
+        height="1"
+        [x]="x(many() - 16)"
+        [y]="y(many() - 16)"
+        [width]="many() < 232 ? 1 : 1.5"
+      />
+      <rect
+        fill="none"
+        stroke="#000"
+        stroke-width="0.1"
+        height="1"
+        [x]="x(many() - 16)"
+        [y]="y(many() - 16)"
+        [width]="many() < 232 ? 1 : 1.5"
+      />
+    </g>
+  </svg>
+  <div class="play-controls">
+    <label
+      >Red
+      <input type="range" min="0" max="255" [value]="red" (input)="red = Number($event.target.value)" />
+      <output>{{ red }}</output></label
+    >
+    <label
+      >Green
+      <input type="range" min="0" max="255" [value]="green" (input)="green = Number($event.target.value)" />
+      <output>{{ green }}</output></label
+    >
+    <label
+      >Blue
+      <input type="range" min="0" max="255" [value]="blue" (input)="blue = Number($event.target.value)" />
+      <output>{{ blue }}</output></label
+    >
+  </div>
+  <p class="play-numbers">
+    38;2;{{ red }};{{ green }};{{ blue }} · 38;5;{{ many() }} · {{ few() < 8 ? 30 + few() : 82 + few() }}
+  </p>
+  <figcaption>
+    At the top is your colour, then the nearest of the 256, and the nearest of the sixteen. A square below is one colour
+    of the table, and the framed one was chosen. In each of the six blocks, green grows downwards and blue to the right,
+    and from block to block, red.
+  </figcaption>
+</figure>
