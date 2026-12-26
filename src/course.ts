@@ -260,11 +260,12 @@ export const maths: Project[] = [
     slug: 'transforms',
     code: 'gfx',
     title: 'Transforms',
-    summary: 'What a matrix is, and how one scales, turns, mirrors and slants a whole drawing.',
+    summary: 'What a matrix is, and how one matrix scales, turns and moves a whole drawing, camera included.',
     buildsOn: ['basics', 'structure'],
     competencies: [
       'I can multiply matrices by hand, and say which sizes fit and what a row and a column mean',
       'I can scale, turn, mirror and slant a drawing with one matrix, in the right order',
+      'I can put moves, turns, scaling and a camera into one matrix, and undo them',
     ],
   },
 ]
