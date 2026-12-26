@@ -340,6 +340,7 @@ export const maths: Project[] = [
       'I can blur and sharpen a photo with a small table of weights, and do a wide blur in two quick passes',
       'I can find the outlines in a photo, one pixel wide, without noise and without gaps',
       'I can show a photo with only a few colours, and let the program find out which ones it needs',
+      "I can count the things in a photo, and say where they are and what my program can't do",
     ],
   },
 ]

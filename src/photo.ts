@@ -273,6 +273,42 @@ export function moved(pixels: readonly Rgb[], palette: readonly Rgb[]): Rgb[] {
   return sums.map(([r, g, b, count], i) => (count ? [r! / count, g! / count, b! / count] : palette[i]!))
 }
 
+/** Each pixel gets `wanted` if one of the nine around it has it (as in gfx's blobs.zig). Past the edge it's off. */
+function around(on: readonly boolean[], width: number, wanted: boolean) {
+  const height = on.length / width
+  return on.map((_, i) => {
+    const [x, y] = [i % width, Math.floor(i / width)]
+    for (const dy of [-1, 0, 1])
+      for (const dx of [-1, 0, 1]) {
+        const outside = x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height
+        if ((outside ? false : on[i + dy * width + dx]) === wanted) return wanted
+      }
+    return !wanted
+  })
+}
+export const grow = (on: readonly boolean[], width: number) => around(on, width, true)
+export const shrink = (on: readonly boolean[], width: number) => around(on, width, false)
+/** The pixels of each blob, from the top down. */
+export function blobs(on: readonly boolean[], width: number) {
+  const seen = on.map(() => false)
+  const found: number[][] = []
+  on.forEach((is, start) => {
+    if (!is || seen[start]) return
+    const pixels = [start]
+    seen[start] = true
+    for (const i of pixels) {
+      const x = i % width
+      for (const near of [x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1, i - width, i + width]) {
+        if (!on[near] || seen[near]) continue
+        seen[near] = true
+        pixels.push(near)
+      }
+    }
+    found.push(pixels)
+  })
+  return found
+}
+
 /** The light of red, green and blue, each in a plane of its own, and back. */
 export const planes = ({ width, height, data }: Photo) =>
   [0, 1, 2].map((k): Plane => ({ width, height, values: data.filter((_, i) => i % 3 === k).map(amount) }))
