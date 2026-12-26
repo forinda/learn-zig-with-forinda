@@ -102,8 +102,3 @@ read. Tests first: the shades get darker in even steps, the partners are equally
 ```sh
 zig build test --summary all
 ```
-
-## Stretch
-
-Paint a flag, or a sunset. The sky goes from dark blue at the top over orange to yellow at the horizon, so you need a mix with more than two colours: a list of colours, each with its place from 0 to 1. Find the two around the place you want and mix them, like the ruler in [A road through points](/maths/motion/21-a-road-through-points). Then let the
-sun go down.
