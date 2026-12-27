@@ -230,6 +230,16 @@ h4 {
   font-weight: 600;
 }
 
+/* On a phone the sidebar is a popover in the top layer, and the theme leaves the rest to the site: without these the
+   page behind shows undimmed through the gap at its edge, scrolls under your finger, and puts a second scrollbar
+   beside the sidebar's own. */
+.td-sidebar::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+html:has(.td-sidebar:popover-open) {
+  overflow: hidden;
+}
+
 /* Code: inline code in a hairline box; blocks as a panel; line numbers quiet. */
 :not(pre) > code {
   font-size: 0.86em;
