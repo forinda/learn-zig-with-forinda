@@ -1,3 +1,4 @@
+import { organization, website } from 'clarusjs/seo'
 import { defineConfig } from 'vite'
 import clarusjs from 'clarusjs/vite'
 import markdown from '@clarusjs/content'
@@ -16,9 +17,9 @@ export default defineConfig({
       // The footer credits the course and names its licenses (README.md, License).
       components: { footer: '/src/parts/course-footer.tscl' },
       llms: {
-        title: 'Zero to Hero in Zig',
+        title: 'Tutme',
         summary:
-          'A course from zero programming to confident Zig 0.17, building a terminal cycling race: basics, memory, data structures, simulation, AI, file I/O, the build system, C libraries and networking.',
+          'Free education on the hard parts of computing, each one taught by building it from scratch and checking it with numbers. Zig 0.17 is the language throughout, learned on the way by building a terminal cycling race. Then: a Redis server, an interpreter, a CPU emulator and a kernel, version control, a key-value database, the maths behind graphics, and artificial intelligence from a first formula to a language model that writes stories.',
         site: 'https://tutme.forinda.org',
       },
     }),
@@ -28,9 +29,19 @@ export default defineConfig({
       fragments: true,
       // The site's address (the path comes from base): vite build writes sitemap.xml and robots.txt, and pages get
       // canonical URLs and social cards.
-      site: { url: 'https://tutme.forinda.org', name: 'Zero to Hero in Zig', image: '/og.png' },
+      site: { url: 'https://tutme.forinda.org', name: 'Tutme', image: '/og.png', lang: 'en-GB' },
       head: {
-        titleTemplate: '%s · Zero to Hero in Zig',
+        titleTemplate: '%s · Tutme',
+        // Who wrote the site, so a search engine can tie the domain to a person rather than guess.
+        jsonLd: [
+          website({ name: 'Tutme', url: 'https://tutme.forinda.org/' }),
+          organization({
+            name: 'Tutme',
+            url: 'https://tutme.forinda.org/',
+            logo: 'https://tutme.forinda.org/logo.svg',
+            sameAs: ['https://github.com/forinda/tutme'],
+          }),
+        ],
         tags: [
           // The SVG for browsers that take it, the .ico for the rest, a full-bleed square for iOS home screens, and
           // the browser's bar in the page's own colour, light and dark.

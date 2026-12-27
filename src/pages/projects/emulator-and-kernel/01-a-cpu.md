@@ -1,6 +1,6 @@
 ---
 title: "A CPU"
-description: "What a CPU does, RISC-V and why it suits learning, registers and memory, fetching and decoding 32-bit instructions with shifts and masks, scattered immediates, and executing the base integer instruction set."
+description: "What a CPU does, and why RISC-V suits learning: registers and memory, fetching and decoding 32-bit instructions with shifts and masks, then running them."
 group: "An emulator and a kernel"
 order: 1
 step: 01-cpu

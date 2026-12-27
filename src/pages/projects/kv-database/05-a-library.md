@@ -1,6 +1,6 @@
 ---
 title: "A library"
-description: "Turning a program into a library: a small public API, who owns returned memory, a package other projects depend on, a file lock between programs and a mutex between tasks, and what a database like SQLite adds on top."
+description: "Turning a program into a library: a small public API, who owns returned memory, a file lock between programs and a mutex between tasks."
 group: "A key-value database"
 order: 5
 step: 05-library

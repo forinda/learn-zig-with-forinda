@@ -1,6 +1,6 @@
 ---
 title: "Processes"
-description: "A process as saved registers, a program counter and a stack, context switching through the trap frame, round-robin scheduling on the timer, processes exiting, time slices on a slow and a fast machine, and what a real kernel adds."
+description: "A process as saved registers, a program counter and a stack: context switching through the trap frame, round-robin scheduling, and time slices."
 group: "An emulator and a kernel"
 order: 5
 step: 05-processes

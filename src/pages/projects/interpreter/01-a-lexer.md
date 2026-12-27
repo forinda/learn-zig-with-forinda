@@ -1,6 +1,6 @@
 ---
 title: "A lexer"
-description: "What an interpreter is and the steps from text to a running program, a language for computer riders that looks like Python, tokens with positions, and Python's rule for blocks: indentation turned into INDENT and DEDENT."
+description: "The steps from text to a running program, a scripting language for computer riders, tokens with positions, and indentation turned into INDENT and DEDENT."
 group: "An interpreter"
 order: 1
 step: 01-lexer

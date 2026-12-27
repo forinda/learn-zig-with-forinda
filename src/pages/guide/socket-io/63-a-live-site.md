@@ -12,7 +12,7 @@ Everything is in place on the server: Engine.IO, Socket.IO, rooms. This step fin
 side. The board's page uses the official Socket.IO client to watch any race by its seed, with everyone else watching
 it, and shows a leaderboard that updates itself when someone wins a race in the game.
 
-![The board's page: a race being watched by seed, the riders' bars, and the leaderboard below, updated live](/shots/63-live-site.png)
+<img src="/shots/63-live-site.png" alt="The board's page: a race being watched by seed, the riders' bars, and the leaderboard below, updated live" width="720" height="560" />
 
 ## The client
 

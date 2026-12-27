@@ -1,6 +1,6 @@
 ---
 title: "Wrapping a C API"
-description: "A small Zig API over SQLite's C one: result codes as errors, ownership and lifetimes across the boundary, defer for C resources, binding values with inline for, and why bound values stop SQL injection."
+description: "A small Zig API over SQLite's C one: result codes as errors, ownership across the boundary, defer for C resources, and why binding stops SQL injection."
 group: "C libraries"
 order: 3
 step: 53-wrapping-c

@@ -1,6 +1,6 @@
 ---
 title: "Traps"
-description: "Privilege levels, control and status registers, traps (system calls, faults) and returning from them, saving a program's registers with code generated at compile time, system calls with Linux's numbers, and a kernel stopping a program that oversteps."
+description: "Privilege levels, control and status registers, traps and returning from them, system calls with Linux's numbers, and a kernel stopping a program."
 group: "An emulator and a kernel"
 order: 3
 step: 03-traps

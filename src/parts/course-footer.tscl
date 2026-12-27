@@ -6,7 +6,7 @@
 <footer class="td-site-footer course-footer">
   <div class="grid">
     <div class="about">
-      <a class="mark" href="/"><img src="/logo.svg" width="28" height="28" alt="" />Zero to Hero in Zig</a>
+      <a class="mark" href="/"><img src="/logo.svg" width="28" height="28" alt="" />Tutme</a>
       <slot />
     </div>
     <nav aria-label="Learn">
@@ -38,7 +38,7 @@
     </nav>
   </div>
   <p class="legal">
-    <a href="https://github.com/forinda/tutme">Zero to Hero in Zig</a> by Felix Orinda. Pages and art:
+    <a href="https://github.com/forinda/tutme">Tutme</a> by Felix Orinda. Pages and art:
     <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Code:
     <a href="https://github.com/forinda/tutme/blob/main/LICENSE">GNU AGPL v3.0 or later</a>.
   </p>

@@ -1,6 +1,6 @@
 ---
 title: "A parser"
-description: "A grammar, a tree as plain data (expressions in one array, linked by index), statements by recursive descent, expressions by precedence climbing, and errors a person can read: the line, a caret, and what was expected."
+description: "A grammar, a syntax tree as plain data, statements by recursive descent, expressions by precedence climbing, and errors with a line and a caret."
 group: "An interpreter"
 order: 2
 step: 02-parser

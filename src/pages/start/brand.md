@@ -1,24 +1,27 @@
 ---
 title: "Brand"
-description: "How Zero to Hero in Zig looks and why: the switchback mark, Agama's colours in OKLCH, Geist, shape, the road motif, the voice, and where each lives in the site's code."
+description: "How Tutme looks and why: the mark, Agama's colours in OKLCH, Geist, shape, the road motif, the voice, and where each lives in the site's code."
 group: "Welcome"
 order: 4
 ---
 
 # Brand
 
-Zero to Hero in Zig is a free course that teaches Zig by building **Tour**, a cycling race in a terminal. The look
-comes from that ride: the road the course follows, and **Agama**, the lizard who rides it. This page is the reference
-for the site and for anything else that shows the course: a README, slides, a post.
+Tutme teaches the hard parts of computing by building them: a database, a kernel, a compiler, a language model.
+Zig throughout, learned on the way by writing **Tour**, a cycling race in a terminal. The look comes from both halves
+of that &mdash; the terminal everything is built in, and **Agama**, the lizard who does the building. This page is the
+reference for the site and for anything else that shows it: a README, slides, a post.
 
 ## The mark
 
-<img src="/logo.svg" alt="The mark: a Z drawn as a switchback road with a dashed centre line, an orange dot at its end, on a cobalt tile" width="96" height="96" />
+<img src="/logo.svg" alt="The mark: Agama looking over the top of a terminal window, which shows a prompt and an orange cursor, on a cobalt tile" width="96" height="96" />
 
-A **Z drawn as a switchback road**, the kind a mountain stage climbs, with its dashed centre line and an orange dot at
-the end: the rider, about to finish. It is a Z for Zig, a road for Tour, and a route from start to finish for the
-course. It is drawn on a 64-unit grid, so it stays readable at 16 pixels, where the centre line fades and the Z
-remains.
+**Agama looking over a terminal**, which shows a prompt and an orange cursor. The two things the site is: work done at
+a command line, and the character who does it. It is drawn on a 64-unit grid. At 16 pixels the eyes and the prompt go,
+and what remains is the orange head above the dark window &mdash; enough to tell it apart from any other tab.
+
+The mark before this one was a Z drawn as a switchback road, with a dashed centre line and an orange dot for the rider.
+It fitted a site that was only the bike race. This one fits what the site became.
 
 | File | Use it for |
 |---|---|
@@ -26,7 +29,7 @@ remains.
 | `favicon.ico`, `apple-touch-icon.png` | Browsers that don't take SVG icons; iOS home screens (full-bleed, iOS rounds it) |
 | `og.png` | The picture shown when a link to the site is shared |
 
-The course is called **Zero to Hero in Zig**; the game is **Tour** (its title screen says *Terminal Tour*); the
+The site is called **Tutme**; the game is **Tour** (its title screen says *Terminal Tour*); the
 mascot is **Agama**.
 
 ## Colour

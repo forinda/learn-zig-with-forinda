@@ -1,6 +1,6 @@
 ---
 title: "Measuring"
-description: "What each build mode trades, measuring a program so the number means something (warm-up, runs, the median, the optimiser deleting your work), and reading a profiler's output to find where the time goes."
+description: "What each build mode trades, and measuring a program so the number means something: warm-up, runs, the median, and reading a profiler's output."
 group: "Shipping"
 order: 1
 step: 64-measuring

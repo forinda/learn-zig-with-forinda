@@ -1,6 +1,6 @@
 ---
 title: "Errors"
-description: "Error sets and E!T, try, catch with a value or a block, if/else with an error capture, mapping library errors to your own, expectError, an unhandled error at runtime, multiline strings and tokenizing text."
+description: "Zig error sets and E!T: try, catch with a value or a block, if/else with an error capture, mapping library errors to your own, and expectError."
 group: "Structure"
 order: 6
 step: 15-errors

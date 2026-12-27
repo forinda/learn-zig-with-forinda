@@ -1,6 +1,6 @@
 ---
 title: "Engine.IO"
-description: "What Socket.IO is and why it has two layers, reading a protocol from its specification and a reference implementation, Engine.IO's packets, session ids, a heartbeat as its own task, and one writer per connection."
+description: "What Socket.IO is and why it has two layers: reading a protocol from its specification, Engine.IO packets, session ids, and a heartbeat as its own task."
 group: "Socket.IO and a web server"
 order: 1
 step: 60-engine-io

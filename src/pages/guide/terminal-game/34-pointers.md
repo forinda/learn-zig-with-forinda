@@ -1,6 +1,6 @@
 ---
 title: "Pointers"
-description: "Every kind of pointer side by side: *T, *const T, *[N]T, []T, [*]T, sentinels and ?*T; & and .* as one idea; a const pointer versus a pointer to const; why *T has no arithmetic; and how slices are pointers."
+description: "Every kind of Zig pointer side by side: *T, *const T, *[N]T, []T, [*]T, sentinels and ?*T; & and .* as one idea; and how slices are pointers."
 group: "A terminal game"
 order: 2
 step: 34-pointers

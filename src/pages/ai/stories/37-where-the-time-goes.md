@@ -11,9 +11,9 @@ step: 37-where-the-time-goes
 Stage 8 is going to train a real model on [TinyStories](/ai/stories/35-clean-tinystories). Before that, the training
 has to be fast enough to finish. So: how long does one batch take, and where does the time go?
 
-The model is the size the next step trains: **2,048 pieces, 128 numbers a word, four blocks, 1,313,920 weights**. A
-batch is 12 pieces of writing of 64 words each. Counted from the shapes of its matrices, that batch asks for
-**1,057 million multiply-adds**.
+The model is a little larger than the one the next step trains: **2,048 pieces, 128 numbers a word, four blocks,
+1,313,920 weights**. A batch is 12 pieces of writing of 64 words each. Counted from the shapes of its matrices, that
+batch asks for **1,057 million multiply-adds**.
 
 A first run, in one thread:
 

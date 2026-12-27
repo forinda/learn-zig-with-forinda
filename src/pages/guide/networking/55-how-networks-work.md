@@ -1,6 +1,6 @@
 ---
 title: "How networks work"
-description: "The layers (OSI and TCP/IP), how a message is wrapped on its way down and unwrapped on the way up, IP addresses as 32-bit numbers, subnets and CIDR, ports, routing, NAT, the TCP handshake, an IPv4 header decoded by hand, and why programming at these levels matters."
+description: "The OSI and TCP/IP layers, IP addresses and subnets, ports, routing, NAT and the TCP handshake, with an IPv4 header decoded by hand."
 group: "Networking"
 order: 1
 step: 55-ip-and-subnets

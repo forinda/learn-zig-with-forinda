@@ -2,12 +2,15 @@
 
 <img src="public/logo.svg" alt="" width="64" height="64" />
 
-# Zero to Hero in Zig
+# Tutme
 
-**Learn Zig by building a bike race.**
+**Hard things, built from scratch.**
 
-A free course that takes you from `zig init` to a release of **Tour**, a cycling race in your terminal,<br />
-one step at a time. No programming experience needed.
+Free education on the parts of computing that are usually taken on trust: you build each one and check it with
+numbers. Zig 0.17 is the language throughout, learned on the way by building **Tour**, a cycling race in your
+terminal. Then a Redis server, an interpreter, a CPU emulator and a kernel, version control, a key-value database;
+the maths behind graphics; and artificial intelligence from a first formula to a language model that writes stories.
+No programming experience needed.
 
 [**Start the course**](https://tutme.forinda.org/) &nbsp;·&nbsp;
 [How it works](https://tutme.forinda.org/start/how-it-works) &nbsp;·&nbsp;
@@ -140,7 +143,7 @@ writing a page, and the checks to run before a pull request.
   its source, and must keep the copyright and license notices.
 - **Written content and art** (the Guide and Course pages in `src/pages/`, and the images in `public/`) are under
   [Creative Commons Attribution-ShareAlike 4.0](LICENSE-CONTENT). You may share and adapt them, as long as you credit
-  *Zero to Hero in Zig by Felix Orinda*, link to this repository, say what you changed, and share your version under
+  *Tutme by Felix Orinda*, link to this repository, say what you changed, and share your version under
   the same license.
 
 Copyright © 2026 Felix Orinda.

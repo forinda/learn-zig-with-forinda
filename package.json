@@ -2,7 +2,7 @@
   "name": "forinda-zig-learn",
   "private": true,
   "type": "module",
-  "description": "Zero to Hero in Zig: a course that builds a terminal racing game, built with clarusjs.",
+  "description": "Tutme: free education on hard topics, built from scratch in Zig. Built with clarusjs.",
   "license": "AGPL-3.0-or-later AND CC-BY-SA-4.0",
   "packageManager": "pnpm@12.21.0",
   "engines": {
