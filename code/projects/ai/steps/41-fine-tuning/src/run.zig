@@ -56,6 +56,10 @@ pub const Share = struct {
     net: *const Gpt,
     windows: []const Window,
 
+    pub fn rows(job: Share) usize {
+        return job.windows.len;
+    }
+
     pub fn run(job: Share, graph: *Graph, params: []Grid) !Id {
         const own = try sentences.leaves(graph, params);
         var sum = try graph.number(0);
@@ -167,10 +171,13 @@ pub fn step(
 ) !Step {
     var scratch: std.heap.ArenaAllocator = .init(arena);
     defer scratch.deinit();
+    // The windows a batch does not divide evenly go one each to the first helpers, rather than off the end: a
+    // step is meant to be `batch` windows, and with 24 over 5 helpers it would otherwise be 20.
     const each = batch / crew.helpers.len;
+    const over = batch % crew.helpers.len;
     const jobs = try scratch.allocator().alloc(Share, crew.helpers.len);
-    for (jobs) |*job| {
-        const windows = try scratch.allocator().alloc(Window, each);
+    for (jobs, 0..) |*job, i| {
+        const windows = try scratch.allocator().alloc(Window, each + @intFromBool(i < over));
         for (windows) |*window| window.* = try reader.next(scratch.allocator());
         job.* = .{ .net = net, .windows = windows };
     }

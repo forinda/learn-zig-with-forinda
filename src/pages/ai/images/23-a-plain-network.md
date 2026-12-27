@@ -47,30 +47,30 @@ But it's still just a single stencil for each digit. A 7 with a line through it 
 ```text
 { 784, 10 }: 7850 weights
  round     loss   what it learned   others
-     1   0.4401            91.78%   91.83%
-     2   0.2965            92.51%   92.24%
-     3   0.2785            92.87%   92.34%
-     4   0.2699            92.79%   92.39%
-     5   0.2632            93.26%   92.65%
+     1   0.4401            91.78%   91.80%
+     2   0.2963            92.54%   92.19%
+     3   0.2783            92.81%   92.31%
+     4   0.2696            92.76%   92.42%
+     5   0.2632            93.27%   92.63%
 
 { 784, 32, 10 }: 25450 weights
  round     loss   what it learned   others
-     1   0.3545            94.22%   93.69%
-     2   0.1886            95.98%   95.16%
-     3   0.1480            96.54%   95.66%
-     4   0.1254            97.18%   96.27%
-     5   0.1082            97.27%   96.08%
+     1   0.3543            94.15%   93.67%
+     2   0.1884            96.04%   95.16%
+     3   0.1479            96.50%   95.53%
+     4   0.1254            97.21%   96.19%
+     5   0.1082            97.29%   96.08%
 
 { 784, 128, 10 }: 101770 weights
  round     loss   what it learned   others
-     1   0.2722            96.20%   95.73%
-     2   0.1270            97.70%   96.91%
-     3   0.0849            98.21%   97.06%
-     4   0.0627            98.70%   97.32%
-     5   0.0481            99.40%   97.71%
+     1   0.2720            96.15%   95.75%
+     2   0.1269            97.64%   96.81%
+     3   0.0848            98.23%   97.13%
+     4   0.0627            98.71%   97.36%
+     5   0.0480            99.42%   97.78%
 ```
 
-A **round** means that it has seen each of the 60,000 pictures once. The averages got 82.03%. A single layer gets 92.65%, and with 128 hidden neurons it's 97.71%. Of 10,000 digits that it has never seen, it gets 229 wrong.
+A **round** means that it has seen each of the 60,000 pictures once. The averages got 82.03%. A single layer gets 92.63%, and with 128 hidden neurons it's 97.78%. Of 10,000 digits that it has never seen, it gets 222 wrong.
 
 What if it goes on learning?
 
@@ -78,9 +78,9 @@ What if it goes on learning?
 
 With 128 neurons, what it learned gets close to 100%. But with others, it has hardly moved since round 5: always about 97.5%. More learning doesn't help any more. From there on, it only learns the 60,000 by heart. That's [overfitting](/ai/learning-from-data/15-overfitting) again, a mild kind.
 
-## Is 97.71% good?
+## Is 97.78% good?
 
-It sounds like a lot. But a postcode has five digits. If each one is right with 97.71%, then all five are right with $0.9771^5 = 0.89$. So one letter in nine would go to the wrong place.
+It sounds like a lot. But a postcode has five digits. If each one is right with 97.78%, then all five are right with $0.9778^5 = 0.89$. So one letter in nine would go to the wrong place.
 
 And the network has a weakness that the percentages don't show. In MNIST, every digit is neatly in the middle. The field above moves yours there before the network gets it. Without that, it would be lost, since each weight belongs to a fixed pixel. We'll look at that in the next step, and put it right.
 

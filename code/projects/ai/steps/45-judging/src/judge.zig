@@ -304,10 +304,14 @@ pub fn agreement(mine: []const Score, theirs: []const Score) Agreement {
 /// The model's loss on one answer, with nothing read first: the whole text is scored.
 pub fn lossOf(arena: Allocator, net: *const Gpt, tokenizer: tokens.Tokenizer, text: []const u8) !f64 {
     const pieces = try tokenizer.encode(arena, text);
+    if (pieces.len < 2) return 0; // nothing to predict from one piece
     const want = @min(pieces.len, run.length + 1);
-    const window = pieces[0..want];
+    // The model scores every piece it is given, and each score is a guess at the piece after it. So the last
+    // piece goes in `wanted` and not into the window: with it in both, there is one score more than there are
+    // answers to compare them with, and the loss is divided by the wrong count.
+    const window = pieces[0 .. want - 1];
     const wanted = try arena.alloc(usize, want - 1);
-    for (wanted, window[1..]) |*answer, piece| answer.* = piece;
+    for (wanted, pieces[1..want]) |*answer, piece| answer.* = piece;
     const whole = try prefer.frozen(arena, net, window, wanted, 0);
     // `frozen` returns the total; the judge compares answers of different lengths, so per piece is what it wants.
     return whole / @as(f64, @floatFromInt(wanted.len));

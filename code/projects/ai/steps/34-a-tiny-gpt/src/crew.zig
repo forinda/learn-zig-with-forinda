@@ -54,21 +54,41 @@ pub const Crew = struct {
 
     /// Adds the slopes of a batch to those of `net`, and returns its loss. Each helper gets an equal part of the rows.
     pub fn slopes(crew: Crew, net: anytype, inputs: Grid, answers: []const usize) !f64 {
+        std.debug.assert(answers.len > 0);
+        // The rows a batch does not divide evenly go one each to the first helpers, rather than off the end.
+        // The last batch of a round is whatever is left over, so it is often smaller than the crew's own share
+        // and sometimes smaller than the crew.
         const part = answers.len / crew.helpers.len;
-        std.debug.assert(part * crew.helpers.len == answers.len);
+        const over = answers.len % crew.helpers.len;
+        var counts: [64]usize = undefined;
+        var starts: [64]usize = undefined;
+        var at: usize = 0;
+        for (0..crew.helpers.len) |i| {
+            counts[i] = part + @intFromBool(i < over);
+            starts[i] = at;
+            at += counts[i];
+        }
         var threads: [64]std.Thread = undefined;
         var started: usize = 0;
         defer for (threads[0..started]) |thread| thread.join();
         for (crew.helpers, 0..) |*helper, i| {
-            const rows: Grid = .{ .rows = part, .cols = inputs.cols, .values = inputs.values[i * part * inputs.cols ..][0 .. part * inputs.cols], .slopes = &.{} };
-            threads[i] = try std.Thread.spawn(.{}, Helper.work, .{ helper, net, rows, answers[i * part ..][0..part] });
+            if (counts[i] == 0) continue; // a batch smaller than the crew leaves someone idle
+            const rows: Grid = .{
+                .rows = counts[i],
+                .cols = inputs.cols,
+                .values = inputs.values[starts[i] * inputs.cols ..][0 .. counts[i] * inputs.cols],
+                .slopes = &.{},
+            };
+            threads[started] = try std.Thread.spawn(.{}, Helper.work, .{ helper, net, rows, answers[starts[i]..][0..counts[i]] });
             started += 1;
         }
         for (threads[0..started]) |thread| thread.join();
         started = 0;
         var loss: f64 = 0;
-        const share = 1 / @as(f64, @floatFromInt(crew.helpers.len));
-        for (crew.helpers) |helper| {
+        // By rows, not by helper: an equal share is only right when the jobs are the same size.
+        for (crew.helpers, 0..) |helper, i| {
+            if (counts[i] == 0) continue;
+            const share = @as(f64, @floatFromInt(counts[i])) / @as(f64, @floatFromInt(answers.len));
             loss += share * try helper.result;
             for (net.params, helper.params) |param, own| {
                 for (param.slopes, own.slopes) |*sum, *slope| {
@@ -95,23 +115,59 @@ pub fn round(
     random: std.Random,
     vary: ?*const fn (std.Random, *[3072]f64) void,
 ) !f64 {
+    std.debug.assert(size > 0);
     random.shuffle(usize, order);
     var sum: f64 = 0;
-    const batches = order.len / size;
-    for (0..batches) |b| {
+    // Every picture once, so the last batch is whatever is left over: `order.len / size` would drop it.
+    var batches: usize = 0;
+    var start: usize = 0;
+    while (start < order.len) : (start += size) {
+        const many = @min(size, order.len - start);
         defer _ = scratch.reset(.retain_capacity);
-        const inputs: Grid = try .fixed(scratch.allocator(), size, pictures.high * pictures.wide);
-        const answers = try scratch.allocator().alloc(usize, size);
-        training.fill(pictures, order[b * size ..][0..size], inputs, answers);
-        if (vary) |change| for (0..size) |row| change(random, inputs.values[3072 * row ..][0..3072]);
+        const inputs: Grid = try .fixed(scratch.allocator(), many, pictures.high * pictures.wide);
+        const answers = try scratch.allocator().alloc(usize, many);
+        training.fill(pictures, order[start..][0..many], inputs, answers);
+        if (vary) |change| for (0..many) |row| change(random, inputs.values[3072 * row ..][0..3072]);
         sum += try crew.slopes(net, inputs, answers);
         optimizer.step(net.params);
+        batches += 1;
     }
     return sum / @as(f64, @floatFromInt(batches));
 }
 // #endregion round
 
 // #region test
+test "an uneven batch still matches one graph over all the rows" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var prng: std.Random.DefaultPrng = .init(26);
+    const net: Network = try .init(arena.allocator(), prng.random(), &.{ 3, 5, 2 });
+    // Eight rows between three helpers: two take three, one takes two. The split used to assert they divide
+    // evenly, so the partial batch at the end of a round brought the whole round down.
+    const inputs: Grid = try .fixed(arena.allocator(), 8, 3);
+    for (inputs.values) |*v| v.* = prng.random().floatNorm(f64);
+    const answers = [_]usize{ 0, 1, 1, 0, 1, 0, 0, 1 };
+
+    var graph: Graph = .{ .arena = arena.allocator() };
+    const cost = try graph.cost(try net.forward(&graph, inputs), &answers);
+    graph.backward(cost);
+    const whole = try arena.allocator().dupe(f64, net.params[0].slopes);
+    const loss = graph.at(cost).values[0];
+    for (net.params) |param| @memset(param.slopes, 0);
+
+    const crew: Crew = try .init(arena.allocator(), 3, net.params);
+    defer crew.deinit();
+    const together = try crew.slopes(net, inputs, &answers);
+    try std.testing.expectApproxEqRel(loss, together, 1e-12);
+    for (whole, net.params[0].slopes) |one, many| try std.testing.expectApproxEqRel(one, many, 1e-12);
+
+    // Fewer rows than helpers: the ones left over sit out rather than run on nothing.
+    for (net.params) |param| @memset(param.slopes, 0);
+    const two: Grid = .{ .rows = 2, .cols = 3, .values = inputs.values[0..6], .slopes = &.{} };
+    const small = try crew.slopes(net, two, answers[0..2]);
+    try std.testing.expect(std.math.isFinite(small));
+}
+
 test "four helpers find the same slopes as one graph" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

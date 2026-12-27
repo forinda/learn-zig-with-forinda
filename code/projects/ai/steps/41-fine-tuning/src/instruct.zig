@@ -144,6 +144,10 @@ pub const Share = struct {
     net: *const Gpt,
     pairs: []const Pair,
 
+    pub fn rows(job: Share) usize {
+        return job.pairs.len;
+    }
+
     pub fn run(job: Share, graph: *Graph, params: []Grid) !Id {
         const own = try sentences.leaves(graph, params);
         var sum = try graph.number(0);

@@ -77,12 +77,19 @@ fn roll(chances: []const f64, random: std.Random) usize {
 fn keepTop(chances: []f64, k: usize) void {
     if (k == 0 or k >= chances.len) return;
     const cut = nth(chances, k - 1); // the kth highest chance; anything below it goes
+    // Everything above the cut is kept outright; the ties at the cut fill whatever room is left. Counting from the
+    // front instead would let words equal to the cut use up the places and drop a higher word further along.
+    var above: usize = 0;
+    for (chances) |chance| {
+        if (chance > cut) above += 1;
+    }
+    var ties = k - above;
     var kept: f64 = 0;
-    var taken: usize = 0;
     for (chances) |*chance| {
-        // `>= cut` can hold for more than k words when several are equal, so count them out.
-        if (chance.* >= cut and taken < k) {
-            taken += 1;
+        if (chance.* > cut) {
+            kept += chance.*;
+        } else if (chance.* == cut and ties > 0) {
+            ties -= 1;
             kept += chance.*;
         } else chance.* = 0;
     }
@@ -102,9 +109,22 @@ fn keepMass(chances: []f64, mass: f64) void {
         sum += cut;
         if (sum >= mass) break;
     }
+    const want = seen + 1; // how many the walk took: the smallest group that reaches `mass`
+    // `>= cut` alone would keep every word tied at the cut, which can be far more than the walk took, and the
+    // group would no longer be the smallest one reaching the mass.
+    var above: usize = 0;
+    for (chances) |chance| {
+        if (chance > cut) above += 1;
+    }
+    var ties = want - above;
     var kept: f64 = 0;
     for (chances) |*chance| {
-        if (chance.* >= cut) kept += chance.* else chance.* = 0;
+        if (chance.* > cut) {
+            kept += chance.*;
+        } else if (chance.* == cut and ties > 0) {
+            ties -= 1;
+            kept += chance.*;
+        } else chance.* = 0;
     }
     for (chances) |*chance| chance.* /= kept;
 }
@@ -113,14 +133,24 @@ fn keepMass(chances: []f64, mass: f64) void {
 /// and a sort of all of them for a top-k of 40 is work thrown away.
 fn nth(values: []const f64, n: usize) f64 {
     var cut = std.math.inf(f64);
-    for (0..n + 1) |_| {
+    var passed: usize = 0; // how many values are already above `cut`
+    while (true) {
+        // The next value down, and how many share it: equal values are equally the nth largest, and stepping over
+        // them one rank at a time would walk past the one actually being asked for.
         var best = -std.math.inf(f64);
+        var same: usize = 0;
         for (values) |value| {
-            if (value < cut and value > best) best = value;
+            if (value >= cut) continue;
+            if (value > best) {
+                best = value;
+                same = 1;
+            } else if (value == best) same += 1;
         }
+        if (same == 0) return cut; // nothing smaller left
+        if (passed + same > n) return best;
+        passed += same;
         cut = best;
     }
-    return cut;
 }
 // #endregion keep
 

@@ -22,19 +22,25 @@ pub fn fill(pictures: Pictures, which: []const usize, inputs: Grid, answers: []u
 // #region round
 /// One round: every picture once, in small batches and in a new order. Returns the average loss on the way.
 pub fn round(scratch: *std.heap.ArenaAllocator, net: anytype, optimizer: *Optimizer, pictures: Pictures, order: []usize, size: usize, random: std.Random) !f64 {
+    std.debug.assert(size > 0);
     random.shuffle(usize, order);
     var sum: f64 = 0;
-    const batches = order.len / size;
-    for (0..batches) |b| {
+    // Every picture once, so the last batch is whatever is left over: `order.len / size` would drop it, and
+    // would train on nothing at all when there are fewer pictures than one batch.
+    var batches: usize = 0;
+    var start: usize = 0;
+    while (start < order.len) : (start += size) {
+        const many = @min(size, order.len - start);
         defer _ = scratch.reset(.retain_capacity);
-        const inputs: Grid = try .fixed(scratch.allocator(), size, pictures.high * pictures.wide);
-        const answers = try scratch.allocator().alloc(usize, size);
-        fill(pictures, order[b * size ..][0..size], inputs, answers);
+        const inputs: Grid = try .fixed(scratch.allocator(), many, pictures.high * pictures.wide);
+        const answers = try scratch.allocator().alloc(usize, many);
+        fill(pictures, order[start..][0..many], inputs, answers);
         var graph: Graph = .{ .arena = scratch.allocator() };
         const loss = try graph.cost(try net.forward(&graph, inputs), answers);
         graph.backward(loss);
         optimizer.step(net.params);
         sum += graph.at(loss).values[0];
+        batches += 1;
     }
     return sum / @as(f64, @floatFromInt(batches));
 }
@@ -118,6 +124,29 @@ fn halves(random: std.Random, pixels: []u8, answers: []u8) Pictures {
         for (pixels[4 * i ..][0..4], 0..) |*pixel, c| pixel.* = random.uintLessThan(u8, 100) + @as(u8, if (c % 2 == i % 2) 150 else 0);
     }
     return .{ .high = 2, .wide = 2, .pixels = pixels, .answers = answers };
+}
+
+test "a round trains on every picture, even when the batch does not divide" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer scratch.deinit();
+    var prng: std.Random.DefaultPrng = .init(5);
+    var pixels: [400]u8 = undefined;
+    var answers: [100]u8 = undefined;
+    const pictures = halves(prng.random(), &pixels, &answers);
+    const net: Network = try .init(arena.allocator(), prng.random(), &.{ 4, 8, 10 });
+    var optimizer: Optimizer = try .init(arena.allocator(), .adam, 0.02, net.params);
+
+    // 100 pictures in batches of 32: the old count, order.len / size, was 3, so the last 4 never trained.
+    const order = try inOrder(arena.allocator(), 100);
+    const loss = try round(&scratch, net, &optimizer, pictures, order, 32, prng.random());
+    try std.testing.expect(std.math.isFinite(loss));
+
+    // Fewer pictures than one batch used to mean no batches at all, and an average of nothing.
+    const few = try inOrder(arena.allocator(), 7);
+    const small = try round(&scratch, net, &optimizer, pictures, few, 32, prng.random());
+    try std.testing.expect(std.math.isFinite(small));
 }
 
 test "a network learns to tell two kinds of pictures apart" {

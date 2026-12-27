@@ -1,0 +1,656 @@
+diff --git src/choose.zig src/choose.zig
+--- src/choose.zig
++++ src/choose.zig
+@@ -168,6 +168,35 @@ const expect = std.testing.expect;
+ const expectEqual = std.testing.expectEqual;
+ const expectApproxEqAbs = std.testing.expectApproxEqAbs;
+ 
++test "tied chances do not push a higher word out" {
++    // Scores [0, 1, 1, 2] with top-3: the two middle words tie. Counting from the front used to fill all three
++    // places before reaching the highest word, which then got no chance at all.
++    var chances = [_]f64{ 0.072, 0.197, 0.197, 0.535 };
++    keepTop(&chances, 3);
++    try std.testing.expect(chances[3] > 0); // the highest word, kept
++    try std.testing.expectEqual(0, chances[0]); // the lowest, dropped
++    var sum: f64 = 0;
++    for (chances) |chance| sum += chance;
++    try std.testing.expectApproxEqRel(1, sum, 1e-12);
++
++    // The nth largest counts duplicates: with [0.5, 0.5, 0.9] the second largest is 0.5, not something below it.
++    try std.testing.expectEqual(0.5, nth(&[_]f64{ 0.5, 0.5, 0.9 }, 1));
++    try std.testing.expectEqual(0.9, nth(&[_]f64{ 0.5, 0.5, 0.9 }, 0));
++}
++
++test "a tied nucleus keeps the smallest group, not everything equal to the cut" {
++    // Four words of equal chance with half the mass wanted: two reach it, so two is the answer. Keeping every
++    // word equal to the cut would keep all four and leave the choice no narrower than before.
++    var chances = [_]f64{ 0.25, 0.25, 0.25, 0.25 };
++    var scratch: [4]f64 = undefined;
++    keepMass(&chances, 0.5, &scratch);
++    var kept: usize = 0;
++    for (chances) |chance| {
++        if (chance > 0) kept += 1;
++    }
++    try std.testing.expectEqual(2, kept);
++}
++
+ test "plain picking matches the shares it was given" {
+     var prng: std.Random.DefaultPrng = .init(7);
+     const scores = [_]f64{ 2, 1, 0 };
+diff --git src/crew.zig src/crew.zig
+--- src/crew.zig
++++ src/crew.zig
+@@ -166,6 +166,44 @@ pub fn round(
+ 
++test "an uneven split still matches one graph over all the rows" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var prng: std.Random.DefaultPrng = .init(26);
++    const net: Network = try .init(arena.allocator(), prng.random(), &.{ 3, 5, 2 });
++    // Eight rows between three helpers: two of them take three, one takes two. The old split gave each two and
++    // left the last two rows out altogether.
++    const inputs: Grid = try .fixed(arena.allocator(), 8, 3);
++    for (inputs.values) |*v| v.* = prng.random().floatNorm(f64);
++    const answers = [_]usize{ 0, 1, 1, 0, 1, 0, 0, 1 };
++
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const cost = try graph.cost(try net.forward(&graph, inputs), &answers);
++    graph.backward(cost);
++    const whole = try arena.allocator().dupe(f64, net.params[0].slopes);
++    const loss = graph.at(cost).values[0];
++    for (net.params) |param| @memset(param.slopes, 0);
++
++    const crew: Crew(Batch) = try .init(arena.allocator(), 3, net.params);
++    defer crew.deinit();
++    var jobs: [3]Batch = undefined;
++    var row: usize = 0;
++    for (&jobs, 0..) |*job, i| {
++        const rows: usize = 2 + @as(usize, @intFromBool(i < 2));
++        job.* = .{
++            .net = net,
++            .inputs = .{ .rows = rows, .cols = 3, .values = inputs.values[row * 3 ..][0 .. rows * 3], .slopes = &.{} },
++            .answers = answers[row..][0..rows],
++        };
++        row += rows;
++    }
++    try std.testing.expectEqual(8, row);
++
++    const together = try crew.slopes(net.params, &jobs);
++    try std.testing.expectApproxEqRel(loss, together, 1e-12);
++    for (whole, net.params[0].slopes) |one, many| try std.testing.expectApproxEqRel(one, many, 1e-12);
++}
++
+ test "four helpers find the same slopes as one graph" {
+     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+     defer arena.deinit();
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -11,6 +11,8 @@ const lora = @import("lora.zig");
+ const prefer = @import("prefer.zig");
+ const quant = @import("quant.zig");
+ const judge = @import("judge.zig");
++const serve = @import("serve.zig");
++const streams = @import("stream.zig");
+ const instruct = @import("instruct.zig");
+ const stories = @import("stories.zig");
+ const choose = @import("choose.zig");
+@@ -29,7 +31,7 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady, row, kept, speed, grow, pairs, tune, obey, adapters, lift, choosing, teach, levels, squash, parts, shrunk, guide, judges, best };
++    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady, row, kept, speed, grow, pairs, tune, obey, adapters, lift, choosing, teach, levels, squash, parts, shrunk, guide, judges, best, listen, waiting };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+         return out.writeAll("time, rate, same, train, resume, jolt, check, write, heat, field, steady, row, kept, speed, grow, pairs, tune, obey, adapters, lift, choosing or teach\n");
+     switch (mode) {
+@@ -63,6 +65,8 @@ pub fn main(init: std.process.Init) !void {
+         .guide => try guideMode(out),
+         .judges => try judgesMode(init.io, arena, out),
+         .best => try bestMode(init.io, arena, out),
++        .listen => try listenMode(init.io, arena, out, args),
++        .waiting => try waitingMode(init.io, arena, out, args),
+     }
+ }
+ 
+@@ -1310,10 +1314,98 @@ fn bestMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+     try out.print("  the rule and the model                kappa {d:6.3}  ({d:.1}% agree)\n", .{ hb.kappa().?, 100 * hb.rate() });
+ }
+ 
++// The model behind an HTTP server, one word at a time.
++fn listenMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []const []const u8) !void {
++    const port = if (args.len > 2) try std.fmt.parseInt(u16, args[2], 10) else 8099;
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    var seeds: std.atomic.Value(u64) = .init(1);
++    const shared: serve.Shared = .{
++        .net = &teller.state.net,
++        .tokenizer = teller.tokenizer,
++        .step = teller.step,
++        .seeds = &seeds,
++    };
++
++    var listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", port)).listen(io, .{ .reuse_address = true });
++    defer listener.deinit(io);
++    try out.print("the model at step {d}, {d} weights, on http://127.0.0.1:{d}/\n", .{
++        teller.step, weights(teller.state.net), port,
++    });
++    try out.writeAll("one model in memory; every request brings its own cache. ctrl-c to stop.\n");
++    try out.flush();
++
++    // Each connection is served on its own, so a slow reader never holds up the next request.
++    var clients: std.Io.Group = .init;
++    defer clients.cancel(io);
++    while (true) {
++        const stream = listener.accept(io) catch continue;
++        // Not the process arena: this loop never ends, and freeing to an arena frees nothing, so every request
++        // would leave its cache behind for as long as the server ran. A thread-safe general-purpose allocator
++        // gives each request's memory back when it finishes. The weights stay on the arena, allocated once.
++        clients.concurrent(io, serve.handle, .{ io, std.heap.smp_allocator, &shared, stream, std.Io.Duration.fromSeconds(30) }) catch {
++            stream.close(io);
++        };
++    }
++}
++
++// What streaming buys, and what happens when several people ask at once.
++fn waitingMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []const []const u8) !void {
++    const words = if (args.len > 2) try std.fmt.parseInt(usize, args[2], 10) else 60;
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    const start = try teller.tokenizer.encode(arena, opening);
++
++    try out.print("the model at step {d}, asked for {d} words\n\n", .{ teller.step, words });
++
++    // One request, timed word by word: when the first word is ready, and when the last one is.
++    var scratch: std.heap.ArenaAllocator = .init(arena);
++    defer scratch.deinit();
++    var kept: cache.Cache = try .init(
++        arena,
++        run.options.depth * run.options.heads,
++        run.length,
++        run.options.size / run.options.heads,
++    );
++    var rolls: std.Random.DefaultPrng = .init(11);
++    var stream = try streams.Stream.init(arena, &scratch, &teller.state.net, &kept, rolls.random(), .{ .top = 40 }, start);
++
++    var clock: std.Io.Timestamp = .now(io, .awake);
++    var first: f64 = 0;
++    const ns = std.time.ns_per_ms;
++    // What the model actually wrote, which is fewer than asked for once the story fills the room the model has:
++    // dividing by the number asked for would report a speed it never reached.
++    var said: usize = 0;
++    for (0..words) |at| {
++        _ = (try stream.word()) orelse break;
++        if (at == 0) first = @as(f64, @floatFromInt(clock.untilNow(io, .awake).toNanoseconds())) / ns;
++        said += 1;
++    }
++    const ms = @as(f64, @floatFromInt(clock.untilNow(io, .awake).toNanoseconds())) / ns;
++    const firstMs = first;
++    try out.writeAll("  what the reader waits for\n");
++    try out.print("    the first word          {d:8.1} ms\n", .{firstMs});
++    try out.print("    the whole story         {d:8.1} ms\n", .{ms});
++    try out.print("    sent all at once, the first word arrives after {d:.1} ms instead of {d:.1}\n", .{ ms, firstMs });
++    try out.print("    {d:.1} words a second\n\n", .{@as(f64, @floatFromInt(said)) * 1000 / ms});
++
++    // The weights are shared; a cache is not. The cache is the part that can be counted from here: a reader also
++    // brings a sampling buffer and a scratch arena for the graph it builds word by word, and neither is in this
++    // number. What a reader really costs is measured from outside, by watching the server with readers mid-story.
++    const held = kept.numbers() * @sizeOf(f64);
++    try out.print("  one model  {d:9} weights  {d:9} bytes\n", .{ weights(teller.state.net), weights(teller.state.net) * @sizeOf(f64) });
++    try out.print("  one reader {d:9} numbers  {d:9} bytes of cache\n", .{ kept.numbers(), held });
++    try out.print("  the cache alone is {d:.1}% of the model; the whole reader is more, and only a running\n", .{
++        100 * @as(f64, @floatFromInt(held)) / @as(f64, @floatFromInt(weights(teller.state.net) * @sizeOf(f64))),
++    });
++    try out.writeAll("  server with several readers at once will say how much\n");
++    try out.flush();
++}
++
+ test {
+     _ = @import("adjectives.zig");
+     _ = @import("quant.zig");
+     _ = @import("judge.zig");
++    _ = @import("stream.zig");
++    _ = @import("serve.zig");
+     _ = @import("run.zig");
+     _ = @import("kernels.zig");
+     _ = @import("speed.zig");
+diff --git src/serve.zig src/serve.zig
+new file mode 100644
+--- /dev/null
++++ src/serve.zig
+@@ -0,0 +1,296 @@
++//! The model behind an HTTP server, sending each word as it is written.
++//!
++//! Two things make this more than "call the model in a handler".
++//!
++//! The first is **streaming**. A story of sixty words takes about as long as sixty words take; a reply that waits
++//! for all of them shows nothing for that whole time. Sent one at a time, the first word arrives after one word's
++//! work. The total is the same and the waiting is not, which is why every assistant you have used streams.
++//!
++//! The second is **sharing**. The weights are read and never written, so every request can use the same ones. What
++//! a request cannot share is its cache and its scratch arena, because those hold where *it* has got to. One model
++//! in memory, one cache per request.
++//!
++//! Server-sent events carry the words: a long-lived response of `data: ...` lines, which is what a browser's
++//! `EventSource` reads and what real assistant APIs send.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const Gpt = @import("gpt.zig").Gpt;
++const cache = @import("cache.zig");
++const choose = @import("choose.zig");
++const run = @import("run.zig");
++const streams = @import("stream.zig");
++const tokens = @import("tokens.zig");
++
++const net = std.Io.net;
++
++/// What every request shares: the weights, and the tokenizer. Read, never written.
++pub const Shared = struct {
++    net: *const Gpt,
++    tokenizer: tokens.Tokenizer,
++    step: usize,
++    /// Where a story's seed comes from when the request does not give one. A counter rather than a clock, so the
++    /// server's stories are different from each other and the whole run is still repeatable from its first seed.
++    seeds: *std.atomic.Value(u64),
++};
++
++/// What one request asked for.
++pub const Asked = struct {
++    start: []const u8 = "Once upon a time",
++    words: usize = 60,
++    how: choose.How = .{ .top = 40 },
++    /// Null when the request did not ask for one. `seed=0` is a seed like any other, so it cannot be the way
++    /// "no seed" is written: someone who sends it twice should get the same story twice.
++    seed: ?u64 = null,
++
++    /// Reads `/write?start=Once+upon&words=40&heat=0.8`.
++    ///
++    /// Everything is clamped rather than refused: a request asking for 10,000 words is a request from someone who
++    /// did not read the limits, not an attack, and a story of `run.length` is a fine answer to it.
++    pub fn parse(arena: Allocator, target: []const u8) !Asked {
++        var asked: Asked = .{};
++        const q = std.mem.indexOfScalar(u8, target, '?') orelse return asked;
++        var pairs = std.mem.splitScalar(u8, target[q + 1 ..], '&');
++        while (pairs.next()) |pair| {
++            const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
++            const key = pair[0..eq];
++            const raw = pair[eq + 1 ..];
++            if (std.mem.eql(u8, key, "start")) {
++                asked.start = try unescape(arena, raw);
++            } else if (std.mem.eql(u8, key, "words")) {
++                asked.words = std.math.clamp(std.fmt.parseInt(usize, raw, 10) catch 60, 1, run.length - 1);
++            } else if (std.mem.eql(u8, key, "heat")) {
++                const heat = std.fmt.parseFloat(f64, raw) catch 0;
++                if (heat > 0) asked.how = .{ .heat = std.math.clamp(heat, 0.1, 2.0) };
++            } else if (std.mem.eql(u8, key, "seed")) {
++                asked.seed = std.fmt.parseInt(u64, raw, 10) catch null;
++            }
++        }
++        return asked;
++    }
++};
++
++/// `Once+upon+a+time` and `%2C` back into text.
++pub fn unescape(arena: Allocator, raw: []const u8) ![]const u8 {
++    var out: std.ArrayList(u8) = .empty;
++    var at: usize = 0;
++    while (at < raw.len) : (at += 1) {
++        switch (raw[at]) {
++            '+' => try out.append(arena, ' '),
++            '%' => {
++                // A '%' that is not followed by two hex digits is just a '%': "100%" means a hundred per cent, and
++                // dropping it would quietly change what someone typed.
++                if (at + 2 >= raw.len) {
++                    try out.append(arena, '%');
++                    continue;
++                }
++                const byte = std.fmt.parseInt(u8, raw[at + 1 .. at + 3], 16) catch {
++                    try out.append(arena, '%');
++                    continue;
++                };
++                try out.append(arena, byte);
++                at += 2;
++            },
++            else => try out.append(arena, raw[at]),
++        }
++    }
++    return out.items;
++}
++
++/// One `data:` line. A word can hold a newline, which would end the event early, so each line of it is sent as its
++/// own `data:` — which is exactly what the event stream format says to do. A reader joins consecutive `data:`
++/// fields back together with a newline between them, so the lines go out as they are: an extra empty field here
++/// would put a second newline in the story.
++pub fn event(w: *std.Io.Writer, word: []const u8) !void {
++    var lines = std.mem.splitScalar(u8, word, '\n');
++    while (lines.next()) |line| try w.print("data: {s}\n", .{line});
++    try w.writeAll("\n");
++}
++
++/// Serves one connection: a page, or a story.
++pub fn handle(io: std.Io, gpa: Allocator, shared: *const Shared, stream: net.Stream, idle: std.Io.Duration) void {
++    defer stream.close(io);
++    var read_buf: [4096]u8 = undefined;
++    var write_buf: [4096]u8 = undefined;
++    var reader = stream.reader(io, &read_buf);
++    var writer = stream.writer(io, &write_buf);
++    var http: std.http.Server = .init(&reader.interface, &writer.interface);
++
++    var request = receive(io, &http, idle) catch return;
++    reply(gpa, shared, &request) catch {};
++    writer.interface.flush() catch {};
++}
++
++fn receive(io: std.Io, http: *std.http.Server, idle: std.Io.Duration) !std.http.Server.Request {
++    // A connection that opens and says nothing holds a slot for ever; this gives it a deadline instead.
++    const Race = union(enum) {
++        head: std.http.Server.ReceiveHeadError!std.http.Server.Request,
++        timeout: std.Io.Cancelable!void,
++    };
++    var buf: [2]Race = undefined;
++    var race: std.Io.Select(Race) = .init(io, &buf);
++    defer while (race.cancel()) |_| {};
++    try race.concurrent(.head, std.http.Server.receiveHead, .{http});
++    try race.concurrent(.timeout, std.Io.sleep, .{ io, idle, .awake });
++    return switch (try race.await()) {
++        .head => |head| head,
++        .timeout => error.Idle,
++    };
++}
++
++fn reply(gpa: Allocator, shared: *const Shared, request: *std.http.Server.Request) !void {
++    const target = request.head.target;
++    if (std.mem.startsWith(u8, target, "/write")) return write(gpa, shared, request, target);
++    if (std.mem.eql(u8, target, "/") or std.mem.startsWith(u8, target, "/?"))
++        return request.respond(page, .{ .extra_headers = &.{.{ .name = "content-type", .value = "text/html; charset=utf-8" }} });
++    return request.respond("not here\n", .{ .status = .not_found });
++}
++
++/// The story, as server-sent events: one word per event, then `done`.
++fn write(gpa: Allocator, shared: *const Shared, request: *std.http.Server.Request, target: []const u8) !void {
++    // Everything this request allocates, freed together when it ends. The weights are not in here.
++    var arena: std.heap.ArenaAllocator = .init(gpa);
++    defer arena.deinit();
++    const allocator = arena.allocator();
++
++    const asked = try Asked.parse(allocator, target);
++    const start = shared.tokenizer.encode(allocator, asked.start) catch &.{};
++    if (start.len == 0 or start.len >= run.length) return request.respond("nothing to write from\n", .{ .status = .bad_request });
++
++    var send_buf: [1024]u8 = undefined;
++    var body = try request.respondStreaming(&send_buf, .{ .respond_options = .{ .extra_headers = &.{
++        .{ .name = "content-type", .value = "text/event-stream" },
++        .{ .name = "cache-control", .value = "no-cache" },
++    } } });
++    const w = &body.writer;
++
++    // This request's own place in the story: a cache and a scratch arena nobody else touches.
++    var scratch: std.heap.ArenaAllocator = .init(gpa);
++    defer scratch.deinit();
++    var kept: cache.Cache = try .init(
++        allocator,
++        run.options.depth * run.options.heads,
++        run.length,
++        run.options.size / run.options.heads,
++    );
++    // A seed in the query makes a story repeatable, which is what the tests and the page's examples want; without
++    // one, two people asking the same thing should not get the same story.
++    const seed = asked.seed orelse shared.seeds.fetchAdd(1, .monotonic);
++    var rolls: std.Random.DefaultPrng = .init(seed);
++    var stream = try streams.Stream.init(allocator, &scratch, shared.net, &kept, rolls.random(), asked.how, start);
++
++    // One piece's text. A piece is a few characters; this is generous, and a piece too long for it is skipped
++    // rather than allowed to cut the stream short.
++    var word_buf: [256]u8 = undefined;
++    for (0..asked.words) |_| {
++        const piece = (try stream.word()) orelse break;
++        var into: std.Io.Writer = .fixed(&word_buf);
++        shared.tokenizer.decode(&into, &.{piece}) catch continue;
++        try event(w, into.buffered());
++        // Two buffers sit between a word and the socket, and both have to be emptied or the words arrive together
++        // at the end — which is exactly the thing this step is about. `w.flush()` pushes the word through the
++        // chunked framing into the connection's writer; `body.flush()` pushes that out to the socket. Flushing
++        // only the second leaves the word sitting in the first, and the stream looks like it is not streaming.
++        try w.flush();
++        try body.flush();
++    }
++    try w.writeAll("event: done\ndata: \n\n");
++    try body.end();
++}
++
++/// A page to try it from: a box, a button, and an EventSource that writes words as they come.
++const page =
++    \\<!doctype html><meta charset="utf-8"><title>A model, over HTTP</title>
++    \\<meta name="viewport" content="width=device-width,initial-scale=1">
++    \\<style>
++    \\ body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;color:#172137}
++    \\ h1{font-size:1.3rem} input,button{font:inherit;padding:.5rem}
++    \\ input{width:60%;border:1px solid #c9d4e8;border-radius:6px}
++    \\ button{background:#2f6fe0;color:#fff;border:0;border-radius:6px;cursor:pointer}
++    \\ #out{margin-top:1.5rem;white-space:pre-wrap;min-height:6rem;border-left:3px solid #ff6a2b;padding-left:1rem}
++    \\ #how{color:#5a6b86;font-size:.9rem}
++    \\ @media(prefers-color-scheme:dark){body{background:#0c1221;color:#e7edf0}}
++    \\</style>
++    \\<h1>A model, over HTTP</h1>
++    \\<form id="f"><input id="q" value="Once upon a time" aria-label="How the story starts">
++    \\<button>Write</button></form>
++    \\<p id="how"></p><div id="out"></div>
++    \\<script>
++    \\const out=document.getElementById('out'),how=document.getElementById('how')
++    \\let es
++    \\document.getElementById('f').onsubmit=e=>{
++    \\  e.preventDefault(); if(es)es.close()
++    \\  out.textContent=''; how.textContent='waiting…'
++    \\  const began=performance.now(); let first=null, words=0
++    \\  es=new EventSource('/write?words=60&start='+encodeURIComponent(document.getElementById('q').value))
++    \\  es.onmessage=m=>{
++    \\    if(first===null)first=performance.now()-began
++    \\    words++; out.textContent+=m.data
++    \\    how.textContent=`first word ${first.toFixed(0)} ms · ${words} words · ${(performance.now()-began).toFixed(0)} ms`
++    \\  }
++    \\  es.addEventListener('done',()=>es.close())
++    \\  es.onerror=()=>{es.close(); how.textContent+=' (stopped)'}
++    \\}
++    \\</script>
++;
++
++test "a query says what to write" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const asked = try Asked.parse(arena.allocator(), "/write?start=Once+upon+a+time&words=12&seed=7");
++    try std.testing.expectEqualStrings("Once upon a time", asked.start);
++    try std.testing.expectEqual(@as(usize, 12), asked.words);
++    try std.testing.expectEqual(@as(?u64, 7), asked.seed);
++}
++
++test "an empty query still writes something" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const asked = try Asked.parse(arena.allocator(), "/write");
++    try std.testing.expectEqualStrings("Once upon a time", asked.start);
++    try std.testing.expectEqual(@as(usize, 60), asked.words);
++}
++
++test "seed zero is a seed, not the absence of one" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const zero = try Asked.parse(arena.allocator(), "/write?seed=0");
++    const none = try Asked.parse(arena.allocator(), "/write");
++    try std.testing.expectEqual(@as(?u64, 0), zero.seed);
++    try std.testing.expectEqual(@as(?u64, null), none.seed);
++}
++
++test "a request for more words than the model holds is cut down, not refused" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const asked = try Asked.parse(arena.allocator(), "/write?words=100000");
++    try std.testing.expectEqual(run.length - 1, asked.words);
++    const none = try Asked.parse(arena.allocator(), "/write?words=0");
++    try std.testing.expectEqual(@as(usize, 1), none.words);
++}
++
++test "escapes come back as the text they stand for" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    try std.testing.expectEqualStrings("a b", try unescape(a, "a+b"));
++    try std.testing.expectEqualStrings("a,b", try unescape(a, "a%2Cb"));
++    try std.testing.expectEqualStrings("100%", try unescape(a, "100%"));
++    try std.testing.expectEqualStrings("héllo", try unescape(a, "h%C3%A9llo"));
++}
++
++test "a word with a newline stays one event" {
++    var buf: [64]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try event(&w, "a\nb");
++    // Two data lines, which a reader joins with one newline between them, giving back "a\nb"; one blank line, so
++    // it is one event and not two.
++    try std.testing.expectEqualStrings("data: a\ndata: b\n\n", w.buffered());
++}
++
++test "an ordinary word is one data line" {
++    var buf: [64]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    try event(&w, " cat");
++    try std.testing.expectEqualStrings("data:  cat\n\n", w.buffered());
++}
+diff --git src/stream.zig src/stream.zig
+new file mode 100644
+--- /dev/null
++++ src/stream.zig
+@@ -0,0 +1,136 @@
++//! Writing a story one word at a time, so each word can be sent the moment it exists.
++//!
++//! `tell.fast` writes the whole story and then returns it. For a file on disk that is the right shape; for someone
++//! waiting at the other end of a connection it is the wrong one, because they see nothing for the length of the
++//! whole story and then everything at once. The arithmetic is identical either way — the only difference is who
++//! holds the loop.
++//!
++//! The weights are not touched here. One `Stream` per request holds a cache and a scratch arena of its own, which
++//! is what lets many requests share one model.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const Graph = @import("graph.zig").Graph;
++const Gpt = @import("gpt.zig").Gpt;
++const cache = @import("cache.zig");
++const choose = @import("choose.zig");
++const run = @import("run.zig");
++const sentences = @import("sentences.zig");
++
++pub const Stream = struct {
++    net: *const Gpt,
++    scratch: *std.heap.ArenaAllocator,
++    kept: *cache.Cache,
++    random: std.Random,
++    how: choose.How,
++    /// Room for the chances, and for putting them in order. Allocated once, not per word.
++    room: []f64,
++    /// The piece the next word will be written from.
++    last: usize,
++    /// How many words have been written, so a stream knows when it has reached its limit.
++    said: usize = 0,
++    /// How many the model can still take: it reads at most `run.length` pieces in all.
++    room_left: usize,
++
++    /// Reads the opening, leaving the model ready to write the word after it.
++    ///
++    /// Every piece but the last goes through the model to fill the cache; the last one is kept back, because it is
++    /// the piece the first new word is written from.
++    pub fn init(
++        arena: Allocator,
++        scratch: *std.heap.ArenaAllocator,
++        net: *const Gpt,
++        kept: *cache.Cache,
++        random: std.Random,
++        how: choose.How,
++        start: []const u16,
++    ) !Stream {
++        std.debug.assert(start.len > 0);
++        std.debug.assert(start.len <= run.length);
++        kept.clear();
++        for (start[0 .. start.len - 1]) |piece| {
++            defer _ = scratch.reset(.retain_capacity);
++            var graph: Graph = .{ .arena = scratch.allocator() };
++            _ = try net.scoresOne(&graph, try sentences.leaves(&graph, net.params), piece, kept);
++        }
++        return .{
++            .net = net,
++            .scratch = scratch,
++            .kept = kept,
++            .random = random,
++            .how = how,
++            .room = try arena.alloc(f64, 2 * run.options.words),
++            .last = start[start.len - 1],
++            .room_left = run.length - start.len,
++        };
++    }
++
++    /// The next piece, or null when the model has no room left for one.
++    pub fn word(self: *Stream) !?u16 {
++        if (self.room_left == 0) return null;
++        defer _ = self.scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = self.scratch.allocator() };
++        const own = try sentences.leaves(&graph, self.net.params);
++        const scores = graph.at(try self.net.scoresOne(&graph, own, self.last, self.kept));
++        self.last = choose.pick(scores.values[0..scores.cols], self.how, self.random, self.room);
++        self.said += 1;
++        self.room_left -= 1;
++        return @intCast(self.last);
++    }
++};
++
++test "a stream writes the same story as tell.fast, word by word" {
++    const tell = @import("tell.zig");
++    const gpts = @import("gpt.zig");
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const allocator = arena.allocator();
++
++    // A model small enough to run in a test, with weights that are the same both times.
++    const options: gpts.Gpt.Options = .{ .words = 64, .size = 16, .heads = 2, .depth = 2 };
++    var rolls: std.Random.DefaultPrng = .init(7);
++    const net: gpts.Gpt = try .init(allocator, rolls.random(), options);
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var kept: cache.Cache = try .init(allocator, options.depth * options.heads, run.length, options.size / options.heads);
++
++    const start = [_]u16{ 1, 2, 3 };
++    const how: choose.How = .{ .top = 8 };
++
++    // The whole story at once, from a known seed.
++    var one: std.Random.DefaultPrng = .init(99);
++    const whole = try tell.fast(allocator, &scratch, &net, one.random(), .{ .how = how, .pieces = 6, .start = &start }, &kept);
++
++    // The same story, a word at a time, from the same seed.
++    var two: std.Random.DefaultPrng = .init(99);
++    var stream = try Stream.init(allocator, &scratch, &net, &kept, two.random(), how, &start);
++    var said: std.ArrayList(u16) = .empty;
++    try said.appendSlice(allocator, &start);
++    for (0..6) |_| try said.append(allocator, (try stream.word()).?);
++
++    // Streaming is a different shape, not different arithmetic: the two stories have to be the same story.
++    try std.testing.expectEqualSlices(u16, whole, said.items);
++}
++
++test "a stream stops when the model has no room left" {
++    const gpts = @import("gpt.zig");
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const allocator = arena.allocator();
++    const options: gpts.Gpt.Options = .{ .words = 32, .size = 16, .heads = 2, .depth = 1 };
++    var rolls: std.Random.DefaultPrng = .init(3);
++    const net: gpts.Gpt = try .init(allocator, rolls.random(), options);
++    var scratch: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer scratch.deinit();
++    var kept: cache.Cache = try .init(allocator, options.depth * options.heads, run.length, options.size / options.heads);
++
++    // An opening that leaves room for exactly two more pieces.
++    const start = try allocator.alloc(u16, run.length - 2);
++    @memset(start, 1);
++    var rng: std.Random.DefaultPrng = .init(5);
++    var stream = try Stream.init(allocator, &scratch, &net, &kept, rng.random(), .plain, start);
++    try std.testing.expect(try stream.word() != null);
++    try std.testing.expect(try stream.word() != null);
++    // A third would read past what the model can hold, so the stream says it is finished instead.
++    try std.testing.expectEqual(@as(?u16, null), try stream.word());
++}

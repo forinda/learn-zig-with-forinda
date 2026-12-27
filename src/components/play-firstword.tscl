@@ -1,0 +1,73 @@
+{{-- When the first word arrives against when the last one does, before and after the flush (Serving over HTTP).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { overTheWire } from '~/serving.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let fixed = state(true)
+  let running = state(false)
+
+  const most = 76
+  const x = (ms: number) => 6 + (Math.min(ms, most) / most) * 50
+  const y = (i: number) => 8 + i * 6
+  const timing = (row: (typeof overTheWire)[number]) => (fixed ? row.flushed : row.buffered)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    fixed = !fixed
+    timer = setTimeout(tick, 1800)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    running = true
+    timer = setTimeout(tick, 400)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 32" role="img" aria-label="When the first word of a story arrives against when the last one does, at three story lengths">
+    @for (row of overTheWire; track row.words; let i = $index) {
+      {{-- The whole story: from the request to the last word. --}}
+      <path class="grid" [d]="'M' + x(0) + ' ' + y(i) + 'H' + x(timing(row).last)" />
+      <circle class="cost" [cx]="x(timing(row).last)" [cy]="y(i)" r="0.8" />
+      {{-- Where the reader stops staring at nothing. --}}
+      <circle class="rider" [cx]="x(timing(row).first)" [cy]="y(i)" r="1" />
+      <text class="tick" x="0.6" [y]="y(i) + 0.8">{{ row.words }}</text>
+      <text
+        class="tick"
+        [x]="timing(row).last > 55 ? x(timing(row).last) - 1.4 : x(timing(row).last) + 1.4"
+        [y]="y(i) + 0.8"
+        [text-anchor]="timing(row).last > 55 ? 'end' : 'start'"
+      >{{ timing(row).first.toFixed(1) }} / {{ timing(row).last.toFixed(1) }} ms</text>
+    }
+    <text class="tick" x="0.6" y="3.4">orange: first word. grey: last. left: words asked for</text>
+    <text class="tick" x="0.6" y="29">
+      @if (fixed) {both buffers flushed: the first word lands in about 2 ms however long the story is}
+      @else {only the outer one: nothing arrives until the inner buffer fills}
+    </text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="fixed = true">Both flushed</button>
+    <button type="button" (click)="fixed = false">The bug</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    measured from another program on the same machine, by when each `data:` line arrived
+  </p>
+  <figcaption>
+    Grey is when the last word lands, orange when the first one does &mdash; when the reader stops looking at
+    nothing. With both buffers flushed the orange dot sits at about 2 ms whatever the length, because one word's
+    work is one word's work. With only the outer one flushed it slides right as the story grows: at 127 words
+    nothing at all arrives until 45.6 ms, by which time most of the story is written. Two runs of the same server,
+    each with its own pair of numbers.
+  </figcaption>
+</figure>

@@ -1,0 +1,837 @@
+diff --git src/block.zig src/block.zig
+--- src/block.zig
++++ src/block.zig
+@@ -3,6 +3,7 @@
+ const std = @import("std");
+ const Allocator = std.mem.Allocator;
+ const attention = @import("attention.zig");
++const cache = @import("cache.zig");
+ const graphs = @import("graph.zig");
+ const places = @import("places.zig");
+ const recall = @import("recall.zig");
+@@ -66,6 +67,24 @@ pub const Block = struct {
+         return .{ .shares = shares, .words = try block.added(graph, looked, try graph.dot(inside, rest[5])) };
+     }
+ 
++    /// One word through the block, looking back at a store instead of at a text. `at` is where the word stands.
++    pub fn passOne(block: Block, graph: *Graph, own: []const Id, word: Id, heads: []const cache.Head, at: usize) !Id {
++        const many = block.options.heads;
++        const rest = own[3 * many ..];
++
++        const before = try block.levelled(graph, word, rest[1]);
++        var all: Id = undefined;
++        for (heads, 0..) |head, i| {
++            const found = try cache.look(graph, own[3 * i ..][0..3], before, head, at, true);
++            all = if (i == 0) found else try graph.join(all, found);
++        }
++        const looked = try block.added(graph, word, try graph.dot(all, rest[0]));
++        if (!block.options.think) return looked;
++
++        const inside = try graph.relu(try graph.add(try graph.dot(try block.levelled(graph, looked, rest[2]), rest[3]), rest[4]));
++        return block.added(graph, looked, try graph.dot(inside, rest[5]));
++    }
++
+     fn levelled(block: Block, graph: *Graph, words: Id, stretch: Id) !Id {
+         return if (block.options.level) graph.times(try graph.level(words), stretch) else words;
+     }
+diff --git src/cache.zig src/cache.zig
+new file mode 100644
+--- /dev/null
++++ src/cache.zig
+@@ -0,0 +1,198 @@
++//! A KV cache: the labels and values of the words already written, kept so they are not worked out again.
++//!
++//! Writing a story a word at a time, the model reads the whole text back every time: at word 200 it works out a
++//! label and a value for all 200, having worked out 199 of them a moment ago and thrown them away. They cannot have
++//! changed. The weights are fixed and a word only ever looks back, so word 7's label is the same whether the text is
++//! 8 words long or 200.
++//!
++//! So keep them. Each new word adds one row to each head's store and asks its question against everything in there.
++//! The work for one word stops growing with the length of the text.
++//!
++//! The one thing to be careful about is where a word stands. The labels are turned by their place before they go in
++//! (`graph.spinFrom`), so a row that went in as the 37th word stays turned as the 37th word for ever after.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const graphs = @import("graph.zig");
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++
++/// What one head has already worked out. `room` rows are set aside; `used` of them are filled.
++pub const Head = struct {
++    labels: []f64,
++    values: []f64,
++    cols: usize,
++
++    pub fn init(allocator: Allocator, room: usize, cols: usize) !Head {
++        const both = try allocator.alloc(f64, 2 * room * cols);
++        @memset(both, 0);
++        return .{ .labels = both[0 .. room * cols], .values = both[room * cols ..], .cols = cols };
++    }
++
++    /// The row this head worked out for the word at `at`, kept for every word after it.
++    pub fn put(head: Head, at: usize, label: []const f64, value: []const f64) void {
++        @memcpy(head.labels[at * head.cols ..][0..head.cols], label);
++        @memcpy(head.values[at * head.cols ..][0..head.cols], value);
++    }
++
++    /// The `used` rows that are filled, as a grid the graph can read. No slopes: nothing here is learned.
++    pub fn grids(head: Head, used: usize) struct { labels: Grid, values: Grid } {
++        return .{
++            .labels = .{ .rows = used, .cols = head.cols, .values = head.labels[0 .. used * head.cols], .slopes = &.{} },
++            .values = .{ .rows = used, .cols = head.cols, .values = head.values[0 .. used * head.cols], .slopes = &.{} },
++        };
++    }
++};
++
++/// One head's store for every head of every block, and how many words are in them.
++pub const Cache = struct {
++    heads: []Head,
++    room: usize,
++    used: usize = 0,
++
++    pub fn init(allocator: Allocator, many: usize, room: usize, cols: usize) !Cache {
++        const heads = try allocator.alloc(Head, many);
++        for (heads) |*head| head.* = try .init(allocator, room, cols);
++        return .{ .heads = heads, .room = room };
++    }
++
++    /// Start again, without giving the memory back: the next story reuses it.
++    pub fn clear(cache: *Cache) void {
++        cache.used = 0;
++    }
++
++    /// How many numbers it holds: two for each place, each head, each number across a head.
++    pub fn numbers(cache: Cache) usize {
++        return 2 * cache.heads.len * cache.room * cache.heads[0].cols;
++    }
++};
++
++/// One word looking back at every word in the store, and joining it.
++///
++/// `own` is the head's three grids, `word` is one row, and `at` is where that word stands in the text. The question
++/// and the label are turned by `at` rather than by 0, which is the whole reason a row can be kept: it was turned by
++/// where it was, and that does not change.
++pub fn look(graph: *Graph, own: []const Id, word: Id, head: Head, at: usize, turned: bool) !Id {
++    std.debug.assert(graph.at(word).rows == 1);
++    var question = try graph.dot(word, own[0]);
++    var label = try graph.dot(word, own[1]);
++    if (turned) {
++        question = try graph.spinFrom(question, at);
++        label = try graph.spinFrom(label, at);
++    }
++    const value = try graph.dot(word, own[2]);
++    head.put(at, graph.at(label).values, graph.at(value).values);
++
++    const kept = head.grids(at + 1);
++    const labels = try graph.leaf(kept.labels);
++    const values = try graph.leaf(kept.values);
++
++    // The same two lines as `attention.Head.weigh`, with one difference: the mask. This row is the word at `at`, not
++    // the first word, so it may look at all `at + 1` rows in the store. `soft` alone would show it only the first.
++    const fits = try graph.dot(question, try graph.turn(labels));
++    const size: f64 = @floatFromInt(graph.at(labels).cols);
++    const shares = try graph.softFrom(try shrink(graph, fits, size), at);
++    return graph.dot(shares, values);
++}
++
++/// Divides all numbers by the root of `size`, as attention.zig does.
++fn shrink(graph: *Graph, a: Id, size: f64) !Id {
++    const factors: Grid = try .fixed(graph.arena, 1, graph.at(a).cols);
++    @memset(factors.values, 1 / @sqrt(size));
++    return graph.times(a, try graph.leaf(factors));
++}
++
++const expect = std.testing.expect;
++
++test "a kept row is turned by where it was, not by where it is read" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++
++    // One row of four numbers, turned as the 5th word two ways: on its own, and as the last of six.
++    const alone: Grid = try .fixed(arena.allocator(), 1, 4);
++    for (alone.values, 0..) |*v, i| v.* = @floatFromInt(i + 1);
++    const one = try graph.spinFrom(try graph.leaf(alone), 5);
++
++    const six: Grid = try .fixed(arena.allocator(), 6, 4);
++    for (0..4) |c| six.values[5 * 4 + c] = @floatFromInt(c + 1);
++    const many = try graph.spin(try graph.leaf(six));
++
++    for (0..4) |c| {
++        const gap = @abs(graph.at(one).values[c] - graph.at(many).values[5 * 4 + c]);
++        try expect(gap < 1e-12);
++    }
++}
++
++test "spin with no offset is the spin we had" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const grid: Grid = try .fixed(arena.allocator(), 3, 4);
++    for (grid.values, 0..) |*v, i| v.* = @floatFromInt(i % 7);
++    const plain = try graph.spin(try graph.leaf(grid));
++    const from0 = try graph.spinFrom(try graph.leaf(grid), 0);
++    for (graph.at(plain).values, graph.at(from0).values) |a, b| try expect(a == b);
++}
++
++test "a word on its own still looks back at everything behind it" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++
++    // Six scores for one word. Read as the first row, a word may see only the first of them; read as the word at 5,
++    // it may see all six. This is the bug the first cache had: one row saw one word, and the stories were nonsense.
++    const grid: Grid = try .fixed(arena.allocator(), 1, 6);
++    for (grid.values, 0..) |*v, i| v.* = @floatFromInt(i % 3);
++    const first = graph.at(try graph.soft(try graph.leaf(grid)));
++    const sixth = graph.at(try graph.softFrom(try graph.leaf(grid), 5));
++
++    try expect(first.values[0] == 1);
++    for (first.values[1..]) |share| try expect(share == 0);
++    var spread: usize = 0;
++    var total: f64 = 0;
++    for (sixth.values) |share| {
++        if (share > 0) spread += 1;
++        total += share;
++    }
++    try expect(spread == 6);
++    try expect(@abs(total - 1) < 1e-12);
++}
++
++test "softFrom with no offset is the soft we had" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    var graph: Graph = .{ .arena = arena.allocator() };
++    const grid: Grid = try .fixed(arena.allocator(), 4, 4);
++    for (grid.values, 0..) |*v, i| v.* = @floatFromInt(i % 5);
++    const plain = graph.at(try graph.soft(try graph.leaf(grid)));
++    const from0 = graph.at(try graph.softFrom(try graph.leaf(grid), 0));
++    for (plain.values, from0.values) |a, b| try expect(a == b);
++}
++
++test "a store keeps what was put in it, and clearing it does not give the memory back" {
++    var cache: Cache = try .init(std.testing.allocator, 2, 8, 4);
++    defer {
++        for (cache.heads) |head| std.testing.allocator.free(head.labels.ptr[0 .. 2 * 8 * 4]);
++        std.testing.allocator.free(cache.heads);
++    }
++    const label = [_]f64{ 1, 2, 3, 4 };
++    const value = [_]f64{ 5, 6, 7, 8 };
++    cache.heads[0].put(3, &label, &value);
++    cache.used = 4;
++    const kept = cache.heads[0].grids(cache.used);
++    try expect(kept.labels.rows == 4);
++    for (label, 0..) |want, c| try expect(kept.labels.values[3 * 4 + c] == want);
++    for (value, 0..) |want, c| try expect(kept.values.values[3 * 4 + c] == want);
++    const held = cache.numbers();
++    cache.clear();
++    try expect(cache.used == 0);
++    try expect(cache.numbers() == held);
++}
+diff --git src/choose.zig src/choose.zig
+--- src/choose.zig
++++ src/choose.zig
+@@ -29,7 +29,8 @@ pub const How = union(enum) {
+ /// The index of the next word. `room` is working space, as long as `scores`; nothing is allocated here.
+ pub fn pick(scores: []const f64, how: How, random: std.Random, room: []f64) usize {
+-    std.debug.assert(room.len >= scores.len);
++    // Twice the scores: the chances, and room for `keepMass` to put them in order.
++    std.debug.assert(room.len >= 2 * scores.len);
+     const chances = room[0..scores.len];
+ 
+     switch (how) {
+@@ -46,7 +47,7 @@ pub fn pick(scores: []const f64, how: How, random: std.Random, room: []f64) usiz
+         },
+         .nucleus => |mass| {
+             graphs.shares(scores, chances);
+-            keepMass(chances, mass);
++            keepMass(chances, mass, room[scores.len..]);
+         },
+     }
+     return roll(chances, random);
+@@ -97,21 +98,29 @@ fn keepTop(chances: []f64, k: usize) void {
+ }
+ 
+ /// Zeroes every chance outside the smallest group reaching `mass`, then shares out what is left.
+-fn keepMass(chances: []f64, mass: f64) void {
++fn keepMass(chances: []f64, mass: f64, scratch: []f64) void {
+     if (mass >= 1) return;
+     // Walk down from the highest, adding up, until the total reaches `mass`. The chance that took it over is kept:
+     // the group is the *smallest* that reaches it, so it has to include the one that got there.
+-    var cut: f64 = 1;
++    //
++    // This used to call `nth` once for each piece it kept, which reads the whole row each time. Step 40 measured it:
++    // at a place where the model was unsure, top-p kept 185 pieces and that cost about 35 million comparisons for
++    // one word. Putting the row in order once costs about 22 thousand, and the pieces come out in the order this
++    // walk wants them anyway.
++    const sorted = scratch[0..chances.len];
++    @memcpy(sorted, chances);
++    std.mem.sort(f64, sorted, {}, std.sort.desc(f64));
++    var cut: f64 = sorted[0];
+     var sum: f64 = 0;
+-    var seen: usize = 0;
+-    while (seen < chances.len) : (seen += 1) {
+-        cut = nth(chances, seen);
+-        sum += cut;
++    var want: usize = 0; // how many the walk took: the smallest group that reaches `mass`
++    for (sorted) |one| {
++        cut = one;
++        sum += one;
++        want += 1;
+         if (sum >= mass) break;
+     }
+-    const want = seen + 1; // how many the walk took: the smallest group that reaches `mass`
+-    // `>= cut` alone would keep every word tied at the cut, which can be far more than the walk took, and the
+-    // group would no longer be the smallest one reaching the mass.
++    // As in `keepTop`: `>= cut` alone would keep every word tied at the cut, which can be far more than the walk
++    // took, and the group would no longer be the smallest one reaching the mass.
+     var above: usize = 0;
+     for (chances) |chance| {
+         if (chance > cut) above += 1;
+@@ -159,10 +168,39 @@ const expect = std.testing.expect;
+ const expectEqual = std.testing.expectEqual;
+ const expectApproxEqAbs = std.testing.expectApproxEqAbs;
+ 
++test "tied chances do not push a higher word out" {
++    // Scores [0, 1, 1, 2] with top-3: the two middle words tie. Counting from the front used to fill all three
++    // places before reaching the highest word, which then got no chance at all.
++    var chances = [_]f64{ 0.072, 0.197, 0.197, 0.535 };
++    keepTop(&chances, 3);
++    try std.testing.expect(chances[3] > 0); // the highest word, kept
++    try std.testing.expectEqual(0, chances[0]); // the lowest, dropped
++    var sum: f64 = 0;
++    for (chances) |chance| sum += chance;
++    try std.testing.expectApproxEqRel(1, sum, 1e-12);
++
++    // The nth largest counts duplicates: with [0.5, 0.5, 0.9] the second largest is 0.5, not something below it.
++    try std.testing.expectEqual(0.5, nth(&[_]f64{ 0.5, 0.5, 0.9 }, 1));
++    try std.testing.expectEqual(0.9, nth(&[_]f64{ 0.5, 0.5, 0.9 }, 0));
++}
++
++test "a tied nucleus keeps the smallest group, not everything equal to the cut" {
++    // Four words of equal chance with half the mass wanted: two reach it, so two is the answer. Keeping every
++    // word equal to the cut would keep all four and leave the choice no narrower than before.
++    var chances = [_]f64{ 0.25, 0.25, 0.25, 0.25 };
++    var scratch: [4]f64 = undefined;
++    keepMass(&chances, 0.5, &scratch);
++    var kept: usize = 0;
++    for (chances) |chance| {
++        if (chance > 0) kept += 1;
++    }
++    try std.testing.expectEqual(2, kept);
++}
++
+ test "plain picking matches the shares it was given" {
+     var prng: std.Random.DefaultPrng = .init(7);
+     const scores = [_]f64{ 2, 1, 0 };
+-    var room: [3]f64 = undefined;
++    var room: [12]f64 = undefined; // twice the scores: pick puts them in order in the second half
+     var counts: [3]f64 = @splat(0);
+     const rounds = 200_000;
+     for (0..rounds) |_| counts[pick(&scores, .plain, prng.random(), &room)] += 1;
+@@ -175,7 +213,7 @@ test "plain picking matches the shares it was given" {
+ test "heat near 0 always gives the highest score, whatever the roll" {
+     var prng: std.Random.DefaultPrng = .init(8);
+     const scores = [_]f64{ 0.5, 3, 2.9, -1 };
+-    var room: [4]f64 = undefined;
++    var room: [8]f64 = undefined;
+     for (0..1000) |_| try expectEqual(@as(usize, 1), pick(&scores, .{ .heat = 0.01 }, prng.random(), &room));
+     // And 0 itself, which cannot be divided by, takes the same path.
+     for (0..100) |_| try expectEqual(@as(usize, 1), pick(&scores, .{ .heat = 0 }, prng.random(), &room));
+@@ -207,7 +245,7 @@ test "high heat flattens: every word moves towards the same chance" {
+ test "top-k keeps k words and nothing else" {
+     var prng: std.Random.DefaultPrng = .init(9);
+     const scores = [_]f64{ 3, 2.5, 2, 1, 0, -5 };
+-    var room: [6]f64 = undefined;
++    var room: [12]f64 = undefined;
+     var seen: [6]bool = @splat(false);
+     for (0..20_000) |_| seen[pick(&scores, .{ .top = 3 }, prng.random(), &room)] = true;
+     try expectEqual([_]bool{ true, true, true, false, false, false }, seen);
+@@ -230,8 +268,9 @@ test "top-p takes more words where the model is unsure" {
+     var unsure: [4]f64 = undefined;
+     graphs.shares(&[_]f64{ 8, 0, 0, 0 }, &sure); // one word holds nearly everything
+     graphs.shares(&[_]f64{ 0.1, 0, -0.1, -0.2 }, &unsure); // four words, much alike
+-    keepMass(&sure, 0.9);
+-    keepMass(&unsure, 0.9);
++    var scratch: [4]f64 = undefined;
++    keepMass(&sure, 0.9, &scratch);
++    keepMass(&unsure, 0.9, &scratch);
+     var sure_kept: usize = 0;
+     var unsure_kept: usize = 0;
+     for (sure) |c| sure_kept += @intFromBool(c > 0);
+@@ -240,11 +279,51 @@ test "top-p takes more words where the model is unsure" {
+     try expectEqual(@as(usize, 4), unsure_kept);
+ }
+ 
++test "sorting once keeps the same group as walking down one at a time" {
++    // The slow walk step 39 shipped, kept here only to check the fast one against it.
++    var slow: [64]f64 = undefined;
++    var fast: [64]f64 = undefined;
++    var scratch: [64]f64 = undefined;
++    var prng: std.Random.DefaultPrng = .init(11);
++    for (0..40) |_| {
++        var scores: [64]f64 = undefined;
++        for (&scores) |*score| score.* = prng.random().floatNorm(f64) * 3;
++        graphs.shares(&scores, &slow);
++        graphs.shares(&scores, &fast);
++        for ([_]f64{ 0.3, 0.5, 0.9, 0.99 }) |mass| {
++            var one = slow;
++            var two = fast;
++            slowMass(&one, mass);
++            keepMass(&two, mass, &scratch);
++            for (one, two) |a, b| try expectApproxEqAbs(a, b, 1e-12);
++        }
++    }
++}
++
++/// `keepMass` as step 39 wrote it, for the test above and nothing else.
++fn slowMass(chances: []f64, mass: f64) void {
++    if (mass >= 1) return;
++    var cut: f64 = 1;
++    var sum: f64 = 0;
++    var seen: usize = 0;
++    while (seen < chances.len) : (seen += 1) {
++        cut = nth(chances, seen);
++        sum += cut;
++        if (sum >= mass) break;
++    }
++    var kept: f64 = 0;
++    for (chances) |*chance| {
++        if (chance.* >= cut) kept += chance.* else chance.* = 0;
++    }
++    for (chances) |*chance| chance.* /= kept;
++}
++
+ test "top-p keeps the smallest group that reaches the mass" {
+     // Shares of about 0.644, 0.237, 0.087, 0.032: the first two reach 0.88, so 0.8 needs exactly those two.
+     var chances: [4]f64 = undefined;
+     graphs.shares(&[_]f64{ 3, 2, 1, 0 }, &chances);
+-    keepMass(&chances, 0.8);
++    var scratch: [4]f64 = undefined;
++    keepMass(&chances, 0.8, &scratch);
+     try expect(chances[0] > 0 and chances[1] > 0);
+     try expectEqual(@as(f64, 0), chances[2]);
+     try expectApproxEqAbs(1, chances[0] + chances[1], 1e-12);
+@@ -254,11 +333,12 @@ test "every way still adds up to one" {
+     var prng: std.Random.DefaultPrng = .init(10);
+     var scores: [64]f64 = undefined;
+     for (&scores) |*score| score.* = 6 * (prng.random().float(f64) - 0.5);
+-    var room: [64]f64 = undefined;
++    var room: [128]f64 = undefined;
+     for ([_]How{ .plain, .{ .heat = 0.7 }, .{ .heat = 1.8 }, .{ .top = 8 }, .{ .nucleus = 0.9 } }) |how| {
+         _ = pick(&scores, how, prng.random(), &room);
+         var sum: f64 = 0;
+-        for (room) |chance| sum += chance;
++        // The chances are the first half; the rest is room for putting them in order.
++        for (room[0..scores.len]) |chance| sum += chance;
+         try expectApproxEqAbs(1, sum, 1e-12);
+     }
+ }
+diff --git src/gpt.zig src/gpt.zig
+--- src/gpt.zig
++++ src/gpt.zig
+@@ -5,6 +5,7 @@ const Allocator = std.mem.Allocator;
+ const attention = @import("attention.zig");
+ const corpus = @import("corpus.zig");
+ const blocks = @import("block.zig");
++const cache = @import("cache.zig");
+ const graphs = @import("graph.zig");
+ const sentences = @import("sentences.zig");
+ const Block = blocks.Block;
+@@ -57,6 +58,33 @@ pub const Gpt = struct {
+     pub fn scores(gpt: *const Gpt, graph: *Graph, own: []const Id, text: anytype) !Id {
+         return (try gpt.read(graph, own, text)).scores;
+     }
++
++    /// The scores for one word, with every word before it read from the store rather than worked out again.
++    /// `store.used` says where this word stands, and it goes up by one.
++    pub fn scoresOne(gpt: *const Gpt, graph: *Graph, own: []const Id, word: usize, kept: *cache.Cache) !Id {
++        const at = kept.used;
++        std.debug.assert(at < kept.room);
++        const one = [_]u16{@intCast(word)};
++        var words = try graph.dot(try attention.oneHot(graph, &one, gpt.params[0].rows), own[0]);
++        var from: usize = 1;
++        var head: usize = 0;
++        for (gpt.blocks) |block| {
++            words = try block.passOne(graph, own[from..][0..block.params.len], words, kept.heads[head..][0..block.options.heads], at);
++            from += block.params.len;
++            head += block.options.heads;
++        }
++        kept.used = at + 1;
++        const levelled = try graph.times(try graph.level(words), own[from]);
++        return graph.dot(levelled, own[from + 1]);
++    }
++
++    /// A store big enough for this model: one head's worth for every head of every block.
++    pub fn store(gpt: *const Gpt, allocator: std.mem.Allocator, room: usize) !cache.Cache {
++        var many: usize = 0;
++        for (gpt.blocks) |block| many += block.options.heads;
++        const size = gpt.blocks[0].options.size / gpt.blocks[0].options.heads;
++        return cache.Cache.init(allocator, many, room, size);
++    }
+ };
+ 
+diff --git src/graph.zig src/graph.zig
+--- src/graph.zig
++++ src/graph.zig
+@@ -60,7 +60,7 @@ const Op = union(enum) {
+     turn: Id,
+     soft: Id,
+     join: [2]Id,
+-    spin: Id,
++    spin: struct { of: Id, from: usize },
+     cost: struct { scores: Id, answers: []const usize, chances: []f64 },
+ };
+ 
+@@ -236,10 +236,17 @@ pub const Graph = struct {
+     /// Softmax for each row: shares that add up to 1. Row 0 may only use the first score, row 1 the first two, and so on. The
+     /// others get 0, so no word can look at a later one.
+     pub fn soft(graph: *Graph, a: Id) !Id {
++        return graph.softFrom(a, 0);
++    }
++
++    /// The same, for rows that do not start at the beginning. A word only ever looks back, and which words are
++    /// behind it depends on where it stands: row `r` here is the word at `from + r`, so it sees that many and itself.
++    /// A cache needs this for the same reason it needs `spinFrom`: one row on its own still knows its place.
++    pub fn softFrom(graph: *Graph, a: Id, from: usize) !Id {
+         const x = graph.at(a);
+         const id = try graph.new(x.rows, x.cols, .{ .soft = a });
+         for (0..x.rows) |r| {
+-            const seen = x.values[r * x.cols ..][0..@min(r + 1, x.cols)];
++            const seen = x.values[r * x.cols ..][0..@min(from + r + 1, x.cols)];
+             const most = std.mem.max(f64, seen); // so that no power gets too large
+             var sum: f64 = 0;
+             for (seen) |score| sum += @exp(score - most);
+@@ -268,9 +275,15 @@ pub const Graph = struct {
+     /// Takes the numbers of a row in pairs, as arrows, and turns them. The further down the row, the further it's turned.
+     pub fn spin(graph: *Graph, a: Id) !Id {
++        return graph.spinFrom(a, 0);
++    }
++
++    /// The same, for rows that do not start at the beginning. A cache holds words already turned by where they were,
++    /// so when the next word arrives on its own it still has to be turned by `from`, not by 0.
++    pub fn spinFrom(graph: *Graph, a: Id, from: usize) !Id {
+         const x = graph.at(a);
+-        const id = try graph.new(x.rows, x.cols, .{ .spin = a });
+-        turnPairs(x, x.values, graph.at(id).values, 1);
++        const id = try graph.new(x.rows, x.cols, .{ .spin = .{ .of = a, .from = from } });
++        turnPairs(x, x.values, graph.at(id).values, 1, from);
+         return id;
+     }
+ 
+@@ -280,12 +293,12 @@ pub const Graph = struct {
+         return slower * @as(f64, @floatFromInt(row));
+     }
+ 
+-    fn turnPairs(shape: Grid, from: []const f64, to: []f64, way: f64) void {
++    fn turnPairs(shape: Grid, values: []const f64, to: []f64, way: f64, from: usize) void {
+         for (0..shape.rows) |r| for (0..shape.cols / 2) |pair| {
+-            const by = way * angle(r, pair, shape.cols / 2);
++            const by = way * angle(from + r, pair, shape.cols / 2);
+             const first = r * shape.cols + 2 * pair;
+-            to[first] += @cos(by) * from[first] - @sin(by) * from[first + 1];
+-            to[first + 1] += @sin(by) * from[first] + @cos(by) * from[first + 1];
++            to[first] += @cos(by) * values[first] - @sin(by) * values[first + 1];
++            to[first + 1] += @sin(by) * values[first] + @cos(by) * values[first + 1];
+         };
+     }
+@@ -428,7 +441,7 @@ pub const Graph = struct {
+                         for (y.slopes[r * y.cols ..][0..y.cols], row[x.cols..]) |*a, s| a.* += s;
+                     }
+                 },
+-                .spin => |of| turnPairs(out, out.slopes, graph.at(of).slopes, -1), // the slopes are turned back
++                .spin => |it| turnPairs(out, out.slopes, graph.at(it.of).slopes, -1, it.from), // the slopes are turned back
+                 .cost => |of| {
+                     const x = graph.at(of.scores);
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -9,6 +9,7 @@ const stories = @import("stories.zig");
+ const choose = @import("choose.zig");
+ const tell = @import("tell.zig");
+ const tokens = @import("tokens.zig");
++const speed = @import("speed.zig");
+ const sentences = @import("sentences.zig");
+ const Graph = @import("graph.zig").Graph;
+ const Gpt = @import("gpt.zig").Gpt;
+@@ -21,9 +22,9 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady, row };
++    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady, row, kept, speed, grow };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("time, rate, same, train, resume, jolt, check, write, heat, field, steady or row\n");
++        return out.writeAll("time, rate, same, train, resume, jolt, check, write, heat, field, steady, row, kept, speed or grow\n");
+     switch (mode) {
+         .all => try all(init.io, arena, out),
+         .time => try timeMode(init.io, arena, out),
+@@ -38,6 +39,9 @@ pub fn main(init: std.process.Init) !void {
+         .field => try fieldMode(init.io, arena, out),
+         .steady => try steadyMode(init.io, arena, out),
+         .row => try rowMode(init.io, arena, out),
++        .kept => try keptMode(init.io, arena, out),
++        .speed => try speedMode(init.io, arena, out),
++        .grow => try growMode(init.io, arena, out),
+     }
+ }
+ 
+@@ -315,6 +319,8 @@ fn fieldMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+     });
+ 
+     // Walk the finished story again and measure the field the model offered at each place.
++    // One chance for each word: `shares` writes as many as it is given scores, and walks the two together, so a
++    // row twice the size is a length it refuses. Only `choose.pick` needs the doubled workspace.
+     const room = try arena.alloc(f64, run.options.words);
+     try out.print("the model at step {d}, over {d} places\n\n", .{ teller.step, story.len - teller.start.len });
+     try out.writeAll("  place  top word   top-p 0.9 keeps   the tail (2,048 - 40) holds\n");
+@@ -428,6 +434,173 @@ fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+     try out.print("{d:.4} bits a character, at 3.92 bytes a piece\n", .{run.bitsPerCharacter(loss, 3.92)});
+ }
+ 
++/// The check from the plan: the store must give back the very same story, or it is not a cache but a different model.
++fn keptMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    var store = try teller.state.net.store(arena, run.length);
++    try out.print("the model at step {d}: the same seed, told both ways\n\n", .{teller.step});
++
++    var all_same = true;
++    for ([_]choose.How{ .plain, .{ .heat = 0.8 }, .{ .top = 40 }, .{ .nucleus = 0.9 } }) |how| {
++        var slow_rolls: std.Random.DefaultPrng = .init(7);
++        const slow = try tell.tell(arena, &teller.scratch, &teller.state.net, slow_rolls.random(), .{
++            .how = how, .pieces = 50, .start = teller.start,
++        });
++        var fast_rolls: std.Random.DefaultPrng = .init(7);
++        const fast = try tell.fast(arena, &teller.scratch, &teller.state.net, fast_rolls.random(), .{
++            .how = how, .pieces = 50, .start = teller.start,
++        }, &store);
++        const match = tell.same(slow, fast);
++        all_same = all_same and match;
++        try out.print("  {s:<14} {s}\n", .{ name(how), if (match) "the same, piece for piece" else "DIFFERENT" });
++    }
++    try out.print("\nevery way the same: {}\n\n", .{all_same});
++
++    var rolls: std.Random.DefaultPrng = .init(7);
++    const story = try tell.fast(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
++        .how = .{ .nucleus = 0.9 }, .pieces = 50, .start = teller.start,
++    }, &store);
++    try out.print("{s}\n", .{try tell.text(arena, teller.tokenizer, story)});
++}
++
++/// The same story both ways, timed.
++fn speedMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    var store = try teller.state.net.store(arena, run.length);
++    try out.print("the model at step {d}: {d} pieces, nucleus 0.9, the same seed\n\n", .{ teller.step, 50 });
++
++    // A warm-up, so the first story timed is not also the first one read.
++    {
++        var warm: std.Random.DefaultPrng = .init(1);
++        _ = try tell.fast(arena, &teller.scratch, &teller.state.net, warm.random(), .{
++            .how = .{ .nucleus = 0.9 }, .pieces = 10, .start = teller.start,
++        }, &store);
++    }
++
++    var slow_rolls: std.Random.DefaultPrng = .init(7);
++    var clock: std.Io.Timestamp = .now(io, .awake);
++    const slow = try tell.tell(arena, &teller.scratch, &teller.state.net, slow_rolls.random(), .{
++        .how = .{ .nucleus = 0.9 }, .pieces = 50, .start = teller.start,
++    });
++    const without = speed.since(io, clock);
++
++    var fast_rolls: std.Random.DefaultPrng = .init(7);
++    clock = .now(io, .awake);
++    const fast = try tell.fast(arena, &teller.scratch, &teller.state.net, fast_rolls.random(), .{
++        .how = .{ .nucleus = 0.9 }, .pieces = 50, .start = teller.start,
++    }, &store);
++    const with = speed.since(io, clock);
++
++    try out.print("  reading it all again   {d:>8.1} ms\n", .{without});
++    try out.print("  from the store         {d:>8.1} ms\n", .{with});
++    try out.print("  faster by              {d:>8.2}x\n\n", .{without / with});
++    try out.print("  the same story: {}\n", .{tell.same(slow, fast)});
++    const held = store.numbers();
++    try out.print("  the store holds {d} numbers, {d:.1} KB\n\n", .{ held, @as(f64, @floatFromInt(held * @sizeOf(f64))) / 1024 });
++
++    // A whole story gains less than one piece does, so where does the rest of the time go? Measured, not guessed.
++    var leaves: f64 = 0;
++    var model: f64 = 0;
++    var picking: f64 = 0;
++    {
++        store.clear();
++        var rolls: std.Random.DefaultPrng = .init(7);
++        const room = try arena.alloc(f64, 2 * run.options.words); // the chances, and room to put them in order
++        var next: usize = teller.start[teller.start.len - 1];
++        for (teller.start[0 .. teller.start.len - 1]) |piece| {
++            defer _ = teller.scratch.reset(.retain_capacity);
++            var graph: graphs.Graph = .{ .arena = teller.scratch.allocator() };
++            _ = try teller.state.net.scoresOne(&graph, try sentences.leaves(&graph, teller.state.net.params), piece, &store);
++        }
++        for (0..50) |_| {
++            defer _ = teller.scratch.reset(.retain_capacity);
++            var graph: graphs.Graph = .{ .arena = teller.scratch.allocator() };
++
++            var part: std.Io.Timestamp = .now(io, .awake);
++            const own = try sentences.leaves(&graph, teller.state.net.params);
++            leaves += speed.since(io, part);
++
++            part = .now(io, .awake);
++            const scores = graph.at(try teller.state.net.scoresOne(&graph, own, next, &store));
++            model += speed.since(io, part);
++
++            part = .now(io, .awake);
++            next = choose.pick(scores.values[0..scores.cols], .{ .nucleus = 0.9 }, rolls.random(), room);
++            picking += speed.since(io, part);
++        }
++    }
++    try out.writeAll("  where the 50 pieces from the store went:\n");
++    try out.print("    wrapping the weights   {d:>8.1} ms\n", .{leaves});
++    try out.print("    the model itself       {d:>8.1} ms\n", .{model});
++    try out.print("    choosing the piece     {d:>8.1} ms\n", .{picking});
++}
++
++/// Where the saving comes from: the cost of one more piece, as the story gets longer.
++///
++/// One measurement of this is worth nothing: the first is always slow, and any of them can be interrupted. So each
++/// length is measured `tries` times and the fastest is kept, which is the one least disturbed by everything else on
++/// the machine.
++fn growMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    var store = try teller.state.net.store(arena, run.length);
++    const tries = 5;
++    try out.print("the model at step {d}: how long one more piece takes, best of {d}\n\n", .{ teller.step, tries });
++
++    // A warm-up, so the first length measured is not also the first time anything is read.
++    {
++        var rolls: std.Random.DefaultPrng = .init(7);
++        _ = try tell.fast(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
++            .how = .{ .nucleus = 0.9 }, .pieces = 10, .start = teller.start,
++        }, &store);
++    }
++
++    try out.writeAll("  story so far   reading it all again   from the store   faster by\n");
++    for ([_]usize{ 10, 20, 40, 80, 120 }) |sofar| {
++        var rolls: std.Random.DefaultPrng = .init(7);
++        const built = try tell.fast(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
++            .how = .{ .nucleus = 0.9 }, .pieces = sofar - teller.start.len, .start = teller.start,
++        }, &store);
++
++        var again: f64 = std.math.inf(f64);
++        var one: f64 = std.math.inf(f64);
++        for (0..tries) |_| {
++            // One more piece the old way: the whole story read again.
++            var clock: std.Io.Timestamp = .now(io, .awake);
++            {
++                defer _ = teller.scratch.reset(.retain_capacity);
++                var graph: graphs.Graph = .{ .arena = teller.scratch.allocator() };
++                const own = try sentences.leaves(&graph, teller.state.net.params);
++                _ = try teller.state.net.scores(&graph, own, built);
++            }
++            again = @min(again, speed.since(io, clock));
++
++            // One more piece from the store, which already holds the story. `used` goes back, so each try is the same.
++            const was = store.used;
++            clock = .now(io, .awake);
++            {
++                defer _ = teller.scratch.reset(.retain_capacity);
++                var graph: graphs.Graph = .{ .arena = teller.scratch.allocator() };
++                const own = try sentences.leaves(&graph, teller.state.net.params);
++                _ = try teller.state.net.scoresOne(&graph, own, built[built.len - 1], &store);
++            }
++            one = @min(one, speed.since(io, clock));
++            store.used = was;
++        }
++        try out.print("  {d:>10}   {d:>18.2} ms   {d:>12.2} ms   {d:>8.1}x\n", .{ sofar, again, one, again / one });
++    }
++    try out.writeAll("\n  the left column grows with the story; the right one barely moves\n");
++}
++
++/// What a way of choosing is called, for a table.
++fn name(how: choose.How) []const u8 {
++    return switch (how) {
++        .plain => "every word",
++        .heat => "heat 0.8",
++        .top => "top-k 40",
++        .nucleus => "top-p 0.9",
++    };
++}
++
+ test {
+     _ = @import("adjectives.zig");
+     _ = @import("run.zig");
+@@ -435,6 +608,7 @@ test {
+     _ = @import("speed.zig");
+     _ = @import("order.zig");
+     _ = @import("stories.zig");
++    _ = @import("cache.zig");
+     _ = @import("choose.zig");
+     _ = @import("tell.zig");
+     _ = @import("gpt.zig");
+diff --git src/tell.zig src/tell.zig
+--- src/tell.zig
++++ src/tell.zig
+@@ -4,6 +4,7 @@ const std = @import("std");
+ const Allocator = std.mem.Allocator;
+ const Graph = @import("graph.zig").Graph;
+ const Gpt = @import("gpt.zig").Gpt;
++const cache = @import("cache.zig");
+ const choose = @import("choose.zig");
+ const run = @import("run.zig");
+ const sentences = @import("sentences.zig");
+@@ -25,7 +26,7 @@ pub fn tell(arena: Allocator, scratch: *std.heap.ArenaAllocator, net: *const Gpt
+     var story: std.ArrayList(u16) = .empty;
+     try story.appendSlice(arena, options.start);
+ 
+-    const room = try arena.alloc(f64, run.options.words);
++    const room = try arena.alloc(f64, 2 * run.options.words); // the chances, and room to put them in order
+     for (0..options.pieces) |_| {
+         defer _ = scratch.reset(.retain_capacity);
+         var graph: Graph = .{ .arena = scratch.allocator() };
+@@ -42,6 +43,48 @@ pub fn tell(arena: Allocator, scratch: *std.heap.ArenaAllocator, net: *const Gpt
+ }
+ 
++/// The same story, with every word before this one read from the store instead of worked out again.
++///
++/// The store holds one row for each place the model can see, so a story told this way stops at `run.length` pieces.
++/// That is not a new limit: the model never saw more than that in training either. What changes is the work. Without
++/// the store, the nth piece reads n pieces; with it, the nth piece reads one and looks at n rows that are already
++/// there.
++pub fn fast(
++    arena: Allocator,
++    scratch: *std.heap.ArenaAllocator,
++    net: *const Gpt,
++    random: std.Random,
++    options: Options,
++    kept: *cache.Cache,
++) ![]const u16 {
++    std.debug.assert(options.start.len + options.pieces <= run.length);
++    kept.clear();
++
++    var story: std.ArrayList(u16) = .empty;
++    try story.appendSlice(arena, options.start);
++
++    const room = try arena.alloc(f64, 2 * run.options.words); // the chances, and room to put them in order
++    // The opening goes in first, a piece at a time, so the store knows every word before the one being written.
++    var next: usize = options.start[options.start.len - 1];
++    for (options.start[0 .. options.start.len - 1]) |piece| {
++        defer _ = scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        _ = try net.scoresOne(&graph, try sentences.leaves(&graph, net.params), piece, kept);
++    }
++
++    for (0..options.pieces) |_| {
++        defer _ = scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const own = try sentences.leaves(&graph, net.params);
++        const scores = graph.at(try net.scoresOne(&graph, own, next, kept));
++        next = choose.pick(scores.values[0..scores.cols], options.how, random, room);
++        try story.append(arena, @intCast(next));
++    }
++    return story.items;
++}
++
+ /// The story as text, for printing.
+ pub fn text(arena: Allocator, tokenizer: tokens.Tokenizer, pieces: []const u16) ![]const u8 {
