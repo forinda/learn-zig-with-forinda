@@ -1,0 +1,74 @@
+{{-- The measured cost of one more piece, as the story gets longer, both ways (the A KV cache page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { grow } from '~/kv.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let shown = state(grow.length)
+  let running = state(false)
+
+  const most = Math.max(...grow.map((one) => one.again))
+  const high = (ms: number) => (ms / most) * 20
+  const x = (i: number) => 7 + i * 12
+  const seen = () => grow.slice(0, shown)
+  const last = () => grow[Math.max(shown - 1, 0)]!
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    shown = shown >= grow.length ? 1 : shown + 1
+    timer = setTimeout(tick, shown === grow.length ? 1500 : 800)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown = grow.length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 500)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 34" role="img" aria-label="The time for one more piece against the length of the story, both ways">
+    <path class="grid" [d]="'M0 26h60M0 21h60M0 16h60M0 11h60M0 6h60'" />
+    @for (one of seen(); track one.sofar) {
+      <rect class="bar" [x]="x($index) - 4" [y]="26 - high(one.again)" width="3.4" [height]="high(one.again)" />
+      <rect class="bar grew" [x]="x($index) - 0.2" [y]="26 - high(one.store)" width="3.4" [height]="high(one.store)" />
+      <text class="tick" [x]="x($index) - 0.6" y="29.4" text-anchor="middle">{{ one.sofar }}</text>
+    }
+    <text class="tick" x="0.6" y="33.2">pieces of story already written</text>
+    <text class="tick" x="0.6" y="4">
+      blue: the whole story read again &middot; orange: from the store
+    </text>
+  </svg>
+  <div class="play-controls">
+    @for (one of grow; track one.sofar) {
+      <button
+        type="button"
+        [aria-pressed]="shown === $index + 1 ? 'true' : 'false'"
+        (click)="shown = $index + 1"
+      >
+        {{ one.sofar }}
+      </button>
+    }
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    at {{ last().sofar }} pieces: {{ last().again.toFixed(2) }} ms against {{ last().store.toFixed(2) }} ms,
+    {{ (last().again / last().store).toFixed(1) }}&times; faster
+  </p>
+  <figcaption>
+    Measured on an AMD Ryzen 5 5600G, best of five after a warm-up, with the step-25,000 checkpoint: how long one more
+    piece takes when the story is already that long. The blue bars grow with the story because the model reads all of
+    it again. The orange ones barely move: the store already holds every piece but the new one.
+  </figcaption>
+</figure>
