@@ -1,0 +1,126 @@
+---
+title: "Serving it over HTTP"
+description: "Check your understanding of streaming a model's words over HTTP: what streaming changes and what it does not, the two buffers, one cache per reader, and reading a saturation curve."
+group: "Engineer"
+order: 1
+layout: /src/layouts/lesson-layout.tscl
+steps: true
+minutes: 35
+step: 46-serving
+competency: "I can serve a model over HTTP, stream its words, and say how many readers one machine holds"
+---
+
+# Serving it over HTTP
+
+Read [the step](/ai/engineer/46-serving) first. These questions are about what streaming changes, the buffering
+that defeats it, and what a second reader actually costs.
+
+## Recall
+
+::: quiz Streaming the words instead of sending the finished story changes which of these?
+- [x] When the first word arrives — about 2 ms instead of after the whole story — and nothing else: the total time and the story itself are identical
+- [ ] The total time, which falls because the words overlap
+- [ ] The story, which differs because the model sees its own output sooner
+- [ ] The memory one reader needs
+
+A test pins this down by writing the same story both ways from the same seed and comparing the pieces. Streaming
+is a different shape, not different arithmetic.
+:::
+
+::: quiz The server flushed after every word and still did not stream. Why?
+- [x] There are two buffers between a word and the socket; `body.flush()` empties the outer one, and the word was still in the `BodyWriter`'s own buffer waiting for that to fill
+- [ ] Nagle's algorithm held the small writes back until an acknowledgement
+- [ ] `EventSource` collects events and delivers them together
+- [ ] The chunked encoding requires a minimum chunk size
+
+Flushing the outer buffer while the word sits in the inner one does nothing at all. Both have to be emptied.
+:::
+
+::: quiz In the program the first word was ready 0.2 ms after the request. Why did that number not find the bug?
+- [x] It measured the model, not the server — the bug only existed on the other side of a connection, so only a reader there could see it
+- [ ] 0.2 ms is too small to measure reliably
+- [ ] The in-process path uses a different writer with no buffering
+- [ ] It was measured in a debug build
+
+A true number about the wrong thing. The same shape as the judge's thresholds in step 45: measured carefully, and
+describing something other than the question being asked.
+:::
+
+::: quiz A second reader costs 655,360 bytes while the model is 4,079,104. What does that mean for serving?
+- [x] Readers share the weights and bring only a cache, so another reader is about a sixth of a model — real, not free, and ten of them is another two models' worth
+- [ ] Each reader needs its own copy of the model
+- [ ] Readers cost nothing, since the weights are shared
+- [ ] The cache grows with the number of readers squared
+
+The weights are read and never written, which is what makes sharing them safe. The cache holds where one reader
+has got to, which is exactly what cannot be shared.
+:::
+
+## Predict
+
+::: quiz Throughput rises to 13,679 words a second at eight readers and falls to 11,554 at sixteen, on six cores. What is happening, and what is the right number to pick?
+- [x] Past the machine's capacity everybody waits longer and less gets done in total, so the number to pick is the largest count whose waiting is still acceptable — a decision about readers, not about the model
+- [ ] The model becomes less accurate under load
+- [ ] The cache starts missing, so each word costs more
+- [ ] Sixteen readers exceed the socket backlog and some are dropped
+
+Choosing the peak of the throughput curve gives everyone the slowest acceptable experience. The curve tells you
+where the ceiling is; what to do about it is a product decision.
+:::
+
+## Fix it
+
+A handler writes each word and flushes:
+
+```zig
+for (0..asked.words) |_| {
+    const piece = (try stream.word()) orelse break;
+    try event(w, word);
+    try w.flush();
+    try body.flush();
+}
+try body.end();
+```
+
+::: quiz The cache and scratch arena are created outside this loop, one per request. What breaks if they are shared between requests instead, to save memory?
+- [x] The cache holds where one story has got to, so two readers sharing it would write into each other's stories — and the words each receives would depend on what the other asked for
+- [ ] Nothing: the cache is read-only, like the weights
+- [ ] The second reader would get the first reader's story exactly
+- [ ] It would work but be slower, because of contention
+
+The weights can be shared precisely because nothing writes to them. The cache is the opposite: it is written on
+every word, and it is the reader's own position in its own story.
+:::
+
+## Build it
+
+### Exercise
+
+Build the step: the streaming type, the server, and the two measurements.
+
+Write the test that compares streaming against the whole-story path *first*. It is the one that tells you whether
+you have changed the shape or the arithmetic, and it is cheap: same seed, same model, compare the pieces.
+
+Then measure from outside the program. A number taken in-process will tell you the model is fast and nothing about
+whether the server streams.
+
+```sh
+zig build test --summary all
+zig build run -Doptimize=ReleaseFast -- waiting 60
+zig build run -Doptimize=ReleaseFast -- listen 8123
+```
+
+## Stretch
+
+The server handles each connection on its own and the model is the bottleneck. Three things worth trying, in
+rising order of how much they change:
+
+- **Queue instead of thrash.** At sixteen readers throughput fell. Accept every connection but let only *n*
+  stories run at a time, and make the rest wait their turn. Does total throughput hold up, and what does it do to
+  the slowest reader's wait? Pick `n` from the curve before you run it, then check.
+- **Stop when the reader leaves.** A reader who closes the tab halfway leaves the server writing words nobody will
+  read. Notice the closed connection and stop the stream. Measure what that saves when half the readers leave
+  early.
+- **Serve the four-bit model.** [Step 44](/ai/assistant/44-quantising) made the weights 12.8 times smaller for
+  0.286 nats. Serve those instead and measure both: how many more readers fit, and whether anyone can tell from
+  the stories. Say in advance what difference in the text would make you refuse the trade.

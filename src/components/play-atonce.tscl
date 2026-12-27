@@ -1,0 +1,68 @@
+{{-- Throughput and waiting as more people ask at once (Serving over HTTP). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { atOnce, box } from '~/serving.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let at = state(atOnce.length)
+  let running = state(false)
+
+  const shown = () => atOnce.slice(0, at)
+  const rate = (r: { wordsASecond: number }) => 21 - (r.wordsASecond / 14000) * 15
+  const wait = (r: { story: number }) => 21 - (r.story / 55) * 15
+  const x = (i: number) => 8 + i * 11
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = at >= atOnce.length ? 0 : at + 1
+    timer = setTimeout(tick, at === atOnce.length ? 1700 : 700)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = atOnce.length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 350)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 32" role="img" aria-label="Words a second and how long one story takes, as more readers ask at once">
+    <path class="grid" [d]="'M0 21h60M0 13.5h60M0 6h60'" />
+    @for (row of shown(); track row.readers; let i = $index) {
+      @if (i > 0) {
+        <path class="path" [d]="'M' + x(i - 1) + ' ' + rate(shown()[i - 1]) + 'L' + x(i) + ' ' + rate(row)" />
+        <path class="cost-line" [d]="'M' + x(i - 1) + ' ' + wait(shown()[i - 1]) + 'L' + x(i) + ' ' + wait(row)" />
+      }
+      <circle class="rider" [cx]="x(i)" [cy]="rate(row)" r="0.9" />
+      <circle class="cost" [cx]="x(i)" [cy]="wait(row)" r="0.9" />
+      <text class="tick" [x]="x(i)" y="24" text-anchor="middle">{{ row.readers }}</text>
+    }
+    <text class="tick" x="0.6" y="3">orange: words a second. grey: one story's wait</text>
+    <text class="tick" x="0.6" y="27.4">
+      @for (row of shown().slice(-1); track row.readers) {
+        {{ row.readers }} at once: {{ row.wordsASecond.toFixed(0) }} words a second, each waiting
+        {{ row.story.toFixed(1) }} ms
+      }
+    </text>
+    <text class="tick" x="0.6" y="30.6">readers at once, on {{ box.cores }} cores and {{ box.threads }} threads</text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    Up to eight, every extra reader buys more words a second: the cores were not all busy. At sixteen the orange
+    line turns down and the grey one keeps climbing &mdash; the work no longer fits, so everybody waits longer and
+    the server gets less done in total. The useful number is not the largest throughput but the point where
+    waiting is still acceptable, and that is a choice about readers rather than about the model.
+  </figcaption>
+</figure>

@@ -504,6 +504,17 @@ export const ai: Project[] = [
       'I can write a scoring guide, build a judge against it, and report what the judge is worth without flattering it',
     ],
   },
+  {
+    slug: 'engineer',
+    code: 'ai',
+    title: 'Engineer',
+    summary:
+      'A model nobody can reach is not a product. Putting it behind a server, sending each word as it is written, sharing one set of weights between readers, and finding out how many of them one machine holds.',
+    buildsOn: ['memory', 'networking'],
+    competencies: [
+      'I can serve a model over HTTP, stream its words, and say how many readers one machine holds',
+    ],
+  },
 ]
 
 /** The sections whose units have steps in code/projects. */
