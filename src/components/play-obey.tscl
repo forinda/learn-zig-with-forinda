@@ -1,0 +1,83 @@
+{{-- Asked for a thing, did the story contain it: before and after tuning, thing by thing (the Fine-tuning page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { things, tries } from '~/tuning.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let after = state(true)
+  let running = state(false)
+
+  const sorted = [...things].sort((a, b) => b.after - b.before - (a.after - a.before))
+  const high = (n: number) => (n / tries) * 18
+  const total = (which: 'before' | 'after') => things.reduce((sum, one) => sum + one[which], 0)
+  const share = (which: 'before' | 'after') => total(which) / (things.length * tries)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    after = !after
+    timer = setTimeout(tick, 1400)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      after = true
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 500)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 32" role="img" aria-label="How often each asked-for thing appeared, before and after tuning">
+    <path class="grid" [d]="'M0 22h60M0 17.5h60M0 13h60M0 8.5h60'" />
+    @for (one of sorted; track one.word) {
+      <rect
+        class="bar"
+        [class.grew]="after"
+        [x]="1 + $index * 3.28"
+        [y]="22 - high(after ? one.after : one.before)"
+        width="2.6"
+        [height]="high(after ? one.after : one.before)"
+      />
+      {{-- The other run's level, marked across the bar, so a rise and a fall both read. --}}
+      <path
+        class="was"
+        [d]="'M' + (1 + $index * 3.28) + ' ' + (22 - high(after ? one.before : one.after)) + 'h2.6'"
+      />
+      <text
+        class="tick turned"
+        [x]="2.3 + $index * 3.28"
+        y="23.2"
+        [transform]="'rotate(-90 ' + (2.3 + $index * 3.28) + ' 23.2)'"
+      >
+        {{ one.word }}
+      </text>
+    }
+    <text class="tick" x="0.6" y="4.4">{{ after ? 'after tuning' : 'before tuning' }}, of {{ tries }} tries each</text>
+    <text class="tick" x="0.6" y="31.4">sorted by how much each one gained</text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="after ? 'false' : 'true'" (click)="after = false">before</button>
+    <button type="button" [aria-pressed]="after ? 'true' : 'false'" (click)="after = true">after</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ after ? 'after' : 'before' }}: {{ total(after ? 'after' : 'before') }} of
+    {{ things.length * tries }} stories contained the thing asked for, {{ (share(after ? 'after' : 'before') * 100).toFixed(1) }}%
+  </p>
+  <figcaption>
+    Each bar is one thing, asked for {{ tries }} times with the same seeds for both models, at the step-25,000
+    checkpoint after 1,500 tuning steps. Four of the eighteen got worse and three did not move. How many examples a
+    thing had does not explain which ones improved: <em>car</em> had 657 examples and gained 7, <em>fish</em> had 233
+    and gained 17, <em>bird</em> had 597 and lost one.
+  </figcaption>
+</figure>

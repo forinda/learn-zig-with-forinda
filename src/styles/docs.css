@@ -989,3 +989,26 @@ figure.diagram svg {
   font-size: 14.5px;
   font-weight: 600;
 }
+
+/* The slope coming back from a scored word, and the line between instruction and answer (play-scored). */
+.play .slope {
+  fill: none;
+  stroke: var(--brand-ink, #b83b07);
+  stroke-width: 0.5;
+  stroke-linecap: round;
+}
+.play .divide {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 0.25;
+  stroke-dasharray: 0.9 0.7;
+}
+
+/* The other run's level, marked across a bar so a rise and a fall both read (play-obey). */
+.play .was {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.55;
+}

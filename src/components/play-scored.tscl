@@ -1,0 +1,86 @@
+{{-- Which words are scored: the instruction read, the answer scored, and where the slopes come back from
+     (the Fine-tuning page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const READ = ['Tell', ' me', ' about', ' a', ' fish', '.', '\\n']
+  const ANSWER = ['One', ' day', ',', ' a', ' little', ' fish', ' named', ' Fin']
+  const ALL = [...READ, ...ANSWER]
+  let at = state(ALL.length) // how far the pass has got
+  let running = state(false)
+  let masked = state(true) // whether the instruction is left out of the score
+
+  const from = READ.length
+  const scored = (i: number) => (masked ? i >= from : true) && i < at
+  const read = (i: number) => i < at
+  const counted = () => ALL.filter((_, i) => scored(i)).length
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = at >= ALL.length ? 1 : at + 1
+    timer = setTimeout(tick, at === ALL.length ? 1500 : 450)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = ALL.length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 400)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 26" role="img" aria-label="One example, with the instruction read and the answer scored">
+    <text class="tick" x="0.6" y="3">one example, read left to right</text>
+    @for (word of ALL; track $index) {
+      <rect
+        class="piece"
+        [class.worked]="scored($index)"
+        [class.kept]="read($index) && !scored($index)"
+        [class.empty]="!read($index)"
+        [x]="1 + $index * 3.9"
+        y="6"
+        width="3.3"
+        height="3.3"
+      />
+      {{-- A slope only comes back from a word that was scored. --}}
+      @if (scored($index)) {
+        <path class="slope" [d]="'M' + (2.6 + $index * 3.9) + ' 13.4V10'" />
+      }
+    }
+    <path class="divide" [d]="'M' + (0.4 + from * 3.9) + ' 4.6V14.4'" />
+    <text class="tick" [x]="1" y="17.6">{{ masked ? 'read, not scored' : 'scored too' }}</text>
+    <text class="tick" [x]="1.4 + from * 3.9" y="17.6">scored: the answer</text>
+    <text class="tick" x="0.6" y="22">a mark below a box is its slope</text>
+    <text class="tick" x="0.6" y="25.4">
+      {{ counted() }} of {{ ALL.length }} words counted
+    </text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="masked ? 'true' : 'false'" (click)="masked = true">score the answer</button>
+    <button type="button" [aria-pressed]="masked ? 'false' : 'true'" (click)="masked = false">score everything</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    @if (masked) {
+      the instruction is read and not scored, so the model is never asked to invent one
+    } @else {
+      scoring the instruction too teaches the model to write instructions, which is not the job
+    }
+  </p>
+  <figcaption>
+    A box is one piece of a real example. Faint blue is read but not scored; orange is scored. Every box is read
+    whatever the setting &mdash; a word in the answer can look back at every word of the instruction. What changes is
+    which ones count towards the loss, and so which ones send a slope back through the model.
+  </figcaption>
+</figure>

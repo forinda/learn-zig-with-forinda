@@ -488,6 +488,17 @@ export const ai: Project[] = [
       'I can keep work a program would otherwise repeat, and prove the answer did not change',
     ],
   },
+  {
+    slug: 'assistant',
+    code: 'ai',
+    title: 'Assistant',
+    summary:
+      'A model that writes stories does not do what it is told. Going on training with instructions and answers, scoring only the answer, and measuring whether obedience really went up.',
+    buildsOn: ['basics', 'structure', 'memory'],
+    competencies: [
+      'I can go on training a model for a new job, and measure whether it actually got better at it',
+    ],
+  },
 ]
 
 /** The sections whose units have steps in code/projects. */
