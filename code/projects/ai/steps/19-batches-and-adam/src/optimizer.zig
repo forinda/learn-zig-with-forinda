@@ -24,7 +24,13 @@ pub const Batches = struct {
     /// Fills `inputs` and `answers` with the next batch.
     pub fn next(batches: *Batches, random: std.Random, inputs: Grid, answers: []const usize) void {
         if (batches.at + batches.answers.len > batches.order.len) {
-            random.shuffle(usize, batches.order);
+            // Fewer rows are left than fill a batch. Shuffling the whole order here would throw those rows away
+            // and deal them no part in the round, which is not what dealing out all rows means: 10 rows in
+            // batches of 4 dealt 8 and dropped 2, every round. They move to the front instead, the rest is
+            // shuffled behind them, and the next batch finishes them off before any row comes round again.
+            const left = batches.order.len - batches.at;
+            std.mem.rotate(usize, batches.order, batches.at);
+            random.shuffle(usize, batches.order[left..]);
             batches.at = 0;
         }
         for (batches.order[batches.at..][0..batches.answers.len], batches.answers, 0..) |row, *answer, i| {

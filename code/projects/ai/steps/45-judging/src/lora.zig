@@ -272,6 +272,7 @@ pub fn check(arena: Allocator, net: *const Gpt, lora: Lora, pairs: []const instr
     var sum: f64 = 0;
     const count = @min(most, pairs.len);
     for (pairs[0..count]) |pair| {
+        defer _ = scratch.reset(.retain_capacity); // one graph at a time, not one per example
         var graph: Graph = .{ .arena = scratch.allocator() };
         const scores = try net.scores(&graph, try lora.leaves(&graph, net.*), pair.text);
         sum += graph.at(try graph.costFrom(scores, pair.answers, pair.from)).values[0];

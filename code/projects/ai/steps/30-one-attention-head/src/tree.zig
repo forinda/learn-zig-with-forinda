@@ -35,7 +35,12 @@ pub fn best(rows: []const Row, chosen: []usize, only: ?usize) ?Question {
             const n: f64 = @floatFromInt(chosen.len);
             const k: f64 = @floatFromInt(count);
             const left = (k * mixed(below, count) + (n - k) * mixed(all - below, chosen.len - count)) / n;
-            if (found == null or left < found.?.left) found = .{ .input = input, .edge = (a + b) / 2, .left = left };
+            // Halfway between the two, except where the two are so close that halfway rounds onto the lower
+            // one: `grow` asks "below the edge?", so an edge equal to `a` leaves both rows on the same side and
+            // the split separates nothing. `b` always separates them, so it is the fallback.
+            const half = (a + b) / 2;
+            const edge = if (half > a) half else b;
+            if (found == null or left < found.?.left) found = .{ .input = input, .edge = edge, .left = left };
         }
     }
     return found;
@@ -148,6 +153,20 @@ test "it finds the question that separates best" {
     const same = [_]Row{ rows[0], .{ .x = rows[0].x, .yes = true } };
     var both = [_]usize{ 0, 1 };
     try std.testing.expectEqual(null, best(&same, &both, null));
+}
+
+test "two rows a hair apart are still separated" {
+    // The gap here is one step of what an f64 can hold, so halfway between them rounds back onto the lower one.
+    // The question that comes back has to put them on different sides anyway, or `grow` splits for ever without
+    // telling them apart.
+    const rows = [_]Row{
+        .{ .x = .{ 1, 0 }, .yes = false },
+        .{ .x = .{ 1.0000000000000002, 0 }, .yes = true },
+    };
+    var chosen = [_]usize{ 0, 1 };
+    const question = best(&rows, &chosen, null).?;
+    try std.testing.expect(rows[0].x[question.input] < question.edge);
+    try std.testing.expect(question.edge <= rows[1].x[question.input]);
 }
 
 test "a full tree is right about everything it learned" {

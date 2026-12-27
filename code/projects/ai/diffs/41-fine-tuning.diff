@@ -399,7 +399,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -601,6 +607,188 @@ fn name(how: choose.How) []const u8 {
+@@ -607,6 +613,191 @@ fn name(how: choose.How) []const u8 {
      };
  }
  
@@ -526,7 +526,10 @@ diff --git src/main.zig src/main.zig
 +        };
 +        _ = run.load(io, arena, file, &state.net, .everything) catch |err| {
 +            if (err == error.FileNotFound) {
-+                try out.print("{s} isn't here: run `tune` first.\n", .{file});
++                // Each checkpoint has its own command: saying `tune` for all three sent people to one that
++                // cannot write the file they are missing.
++                const writes = if (std.mem.eql(u8, file, "run.net")) "train" else if (std.mem.eql(u8, file, "tuned.net")) "tune" else "teach";
++                try out.print("{s} isn't here: run `{s}` first.\n", .{ file, writes });
 +                return;
 +            }
 +            return err;
@@ -588,7 +591,7 @@ diff --git src/main.zig src/main.zig
  test {
      _ = @import("adjectives.zig");
      _ = @import("run.zig");
-@@ -609,6 +797,7 @@ test {
+@@ -615,6 +806,7 @@ test {
      _ = @import("order.zig");
      _ = @import("stories.zig");
      _ = @import("cache.zig");
