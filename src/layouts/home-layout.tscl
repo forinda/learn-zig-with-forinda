@@ -338,14 +338,10 @@
     <div class="wrap">
       <h2 id="free-title">It&rsquo;s free, and it stays free.</h2>
       <p>
-        No account, no paywall, no course to upsell you at step 40. The site is
-        <a href="https://github.com/forinda/tutme">open source</a>: the code under the AGPL, the writing under
-        CC&nbsp;BY-SA. If it is useful, the thing that helps most is telling someone it exists.
+        No account, no paywall, no course to upsell you at step 40. Every page, every step&rsquo;s code and every
+        drawing is <a href="https://github.com/forinda/tutme">open source</a>, under the licences at the foot of this
+        page. If it is useful, the thing that helps most is telling someone it exists.
       </p>
-      <div class="actions">
-        <a class="button primary" href="/start/set-up">Set up Zig</a>
-        <a class="button" href="/start/how-it-works">How the course works</a>
-      </div>
     </div>
   </section>
 
