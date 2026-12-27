@@ -1,7 +1,7 @@
 ---
 title: "AI from scratch in Zig"
-description: "Eight stages from a first formula to a language model that writes stories: the maths for AI, a neuron, a network that learns, convolutions, images, words, attention, and a GPT trained on TinyStories."
-hidden: true
+description: "Nine stages from a first formula to a model that writes stories and follows instructions: the maths, a neuron, a network that learns, images, words, attention, and a GPT trained on TinyStories."
+sidebar: "false"
 ---
 
 # AI from scratch in Zig

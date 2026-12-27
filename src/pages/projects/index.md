@@ -1,7 +1,7 @@
 ---
 title: "Zig projects from scratch"
 description: "Six programs most people treat as black boxes, built in Zig: a key-value database, a Redis-compatible server, an interpreter, version control, an emulator and kernel, and a neural network."
-hidden: true
+sidebar: "false"
 ---
 
 # Zig projects from scratch
