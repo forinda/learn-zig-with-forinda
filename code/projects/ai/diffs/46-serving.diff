@@ -113,7 +113,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -1310,10 +1314,95 @@ fn bestMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -1310,10 +1314,98 @@ fn bestMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      try out.print("  the rule and the model                kappa {d:6.3}  ({d:.1}% agree)\n", .{ hb.kappa().?, 100 * hb.rate() });
  }
  
@@ -190,13 +190,16 @@ diff --git src/main.zig src/main.zig
 +    try out.print("    sent all at once, the first word arrives after {d:.1} ms instead of {d:.1}\n", .{ ms, firstMs });
 +    try out.print("    {d:.1} words a second\n\n", .{@as(f64, @floatFromInt(said)) * 1000 / ms});
 +
-+    // The weights are shared; a cache is not. This is what a second reader actually costs in memory.
++    // The weights are shared; a cache is not. The cache is the part that can be counted from here: a reader also
++    // brings a sampling buffer and a scratch arena for the graph it builds word by word, and neither is in this
++    // number. What a reader really costs is measured from outside, by watching the server with readers mid-story.
 +    const held = kept.numbers() * @sizeOf(f64);
 +    try out.print("  one model  {d:9} weights  {d:9} bytes\n", .{ weights(teller.state.net), weights(teller.state.net) * @sizeOf(f64) });
 +    try out.print("  one reader {d:9} numbers  {d:9} bytes of cache\n", .{ kept.numbers(), held });
-+    try out.print("  so a second reader costs {d:.1}% of the model, not another model\n", .{
++    try out.print("  the cache alone is {d:.1}% of the model; the whole reader is more, and only a running\n", .{
 +        100 * @as(f64, @floatFromInt(held)) / @as(f64, @floatFromInt(weights(teller.state.net) * @sizeOf(f64))),
 +    });
++    try out.writeAll("  server with several readers at once will say how much\n");
 +    try out.flush();
 +}
 +

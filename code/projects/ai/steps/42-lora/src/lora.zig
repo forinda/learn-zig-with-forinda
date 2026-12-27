@@ -218,7 +218,7 @@ pub const Share = struct {
     pairs: []const instruct.Pair,
 
     pub fn rows(job: Share) usize {
-        return job.which.len;
+        return job.pairs.len; // what `run` divides by: the examples, not the adapted grids
     }
 
     pub fn run(job: Share, graph: *Graph, params: []Grid) !Id {

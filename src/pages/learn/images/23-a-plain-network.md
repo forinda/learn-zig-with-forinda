@@ -97,7 +97,7 @@ Build the step: batches of pictures, a round, the judge, and the file for the we
 
 Then find the best plain network that you can. You may change the number of neurons, the layers, the rate, [dropout](/ai/deeper-networks/20-dropout-and-normalising) and the number of rounds. But keep to the rules: take the last 10,000 of the 60,000 for choosing, and use the 10,000 others only once, at the very end.
 
-Tests first: the pictures for choosing never get into a batch. And a network that's kept and restored gives the same answers. Write down each try in a table, with its number of weights. How much better than 97.71% do you get? And how large is the difference between two runs with the same settings and different seeds?
+Tests first: the pictures for choosing never get into a batch. And a network that's kept and restored gives the same answers. Write down each try in a table, with its number of weights. How much better than 97.78% do you get? And how large is the difference between two runs with the same settings and different seeds?
 
 If you'd like more: the network always answers, even if it's shown nonsense. Teach it to say "I don't know": if the highest probability is below some limit, it doesn't answer. Draw a line for all limits from 0 to 1: how many of the 10,000 does it still answer, and how many of these are right? Where would you put the limit for sorting letters, if a person can look at the rest?
 
