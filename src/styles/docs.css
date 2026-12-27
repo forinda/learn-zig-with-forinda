@@ -654,6 +654,46 @@ figure.diagram svg {
   vector-effect: non-scaling-stroke;
   opacity: 0.16;
 }
+/* Bars, for the three figures on Choosing words well: one bar is one piece the model offers. `ghost` is the share
+   before a cut and `grew` the same piece after it; `outside` and `tail` are pieces a cut leaves out. */
+.play .bar {
+  fill: var(--accent);
+}
+.play .bar.tail,
+.play .bar.outside {
+  fill: var(--muted);
+  opacity: 0.45;
+}
+.play .bar.ghost {
+  fill: var(--accent);
+  opacity: 0.2;
+}
+.play .bar.grew {
+  fill: var(--brand);
+}
+.play .run {
+  fill: var(--fg);
+}
+.play .cut {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 1.4;
+  stroke-dasharray: 2 1.6;
+  vector-effect: non-scaling-stroke;
+}
+.play .tick {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 1.7px;
+  fill: var(--muted);
+}
+.play .cut-label {
+  fill: var(--brand-ink);
+}
+/* A label standing on end, so fifteen of them fit under fifteen bars without touching. */
+.play .tick.turned {
+  text-anchor: end;
+}
+
 /* A picture whose pixels stay squares, in a figure's <foreignObject>. */
 .play .pixels {
   display: block;

@@ -1,0 +1,76 @@
+{{-- Top-k: the field cut to the k highest pieces, and what the ones left take instead (the Choosing words well
+     page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { atHeat, row, topK } from '~/choose.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const KS = [1, 2, 3, 5, 8, 14]
+  const BARS = 15 // the 14 pieces and the tail
+  const plain = atHeat(1)
+  let at = state(3) // k = 5
+  let running = state(false)
+
+  const k = () => KS[at]!
+  // The 15th bar stands for everything below the top 14: top-k never keeps it, since k is far under 2,048.
+  const chances = () => topK(plain, k())
+  const tallest = () => Math.max(...chances())
+  const height = (i: number) => (chances()[i]! / tallest()) * 26
+  const grew = (i: number) => chances()[i]! > plain[i]!
+  const label = (i: number) => (i < row.length ? row[i]!.piece : 'the rest')
+  // What the cut pieces were holding, which is exactly what the kept ones share out between them.
+  const cutAway = () => 1 - plain.filter((_, i) => chances()[i]! > 0).reduce((a, b) => a + b, 0)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = (at + 1) % KS.length
+    timer = setTimeout(tick, at === 0 ? 1600 : 900)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = KS.length - 1
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 600)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 44" role="img" aria-label="The same bars with everything below the k highest taken away">
+    <path class="grid" [d]="'M0 30h60M0 23.5h60M0 17h60M0 10.5h60M0 4h60'" />
+    @for (i of Array.from({ length: 15 }, (_, n) => n); track i) {
+      <rect class="bar ghost" [x]="1 + i * 3.9" [y]="30 - (plain[i]! / plain[0]!) * 26" width="3" [height]="(plain[i]! / plain[0]!) * 26" />
+      @if (chances()[i]! > 0) {
+        <rect class="bar" [class.grew]="grew(i)" [x]="1 + i * 3.9" [y]="30 - height(i)" width="3" [height]="height(i)" />
+      }
+      <text class="tick turned" [x]="2.5 + i * 3.9" y="31.2" [transform]="'rotate(-90 ' + (2.5 + i * 3.9) + ' 31.2)'">{{ label(i) }}</text>
+    }
+    <text class="tick" x="0.6" y="2.6">faint: before the cut &middot; solid: after it</text>
+  </svg>
+  <div class="play-controls">
+    @for (one of KS; track one) {
+      <button type="button" [aria-pressed]="one === k() ? 'true' : 'false'" (click)="at = KS.indexOf(one)">
+        k = {{ one }}
+      </button>
+    }
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    k = {{ k() }}: the {{ k() }} highest keep the roll, and the {{ (cutAway() * 100).toFixed(1) }}% that was spread
+    over everything else is shared out among them
+  </p>
+  <figcaption>
+    A bar is one piece, from the model's real scores at step 25,000 after "Once upon a time there was a little". A
+    line is a quarter of the tallest bar. The faint bars are the shares before the cut: nothing is thrown away, it is
+    handed to the pieces that are left, which is why every solid bar is taller than its ghost.
+  </figcaption>
+</figure>

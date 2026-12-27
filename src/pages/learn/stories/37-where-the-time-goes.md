@@ -129,7 +129,7 @@ batches running one after the other give the same answer as one (which is what c
 zig build test --summary all
 ```
 
-## Stretch
+### Going further
 
 The step claims the threads stopped because of memory, and rules out the merge by measuring it. Finish the argument
 with a number. Write a small program that measures what your machine can actually move: a loop that reads and writes
