@@ -1031,3 +1031,16 @@ figure.diagram svg {
   stroke-width: 1.6;
   vector-effect: non-scaling-stroke;
 }
+
+/* Judging: a ring around an answer this judge got wrong, drawn hollow so the dot inside stays readable. */
+.play circle.ring {
+  fill: none;
+  stroke: var(--brand-ink, #b83b07);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+/* The answers scored bad, which need to be visible rather than merely faint. */
+.play circle.scored-bad {
+  fill: var(--muted);
+  opacity: 0.45;
+}

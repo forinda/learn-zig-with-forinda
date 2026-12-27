@@ -111,7 +111,7 @@ zig build run -Doptimize=ReleaseFast -- squash 60
 zig build run -Doptimize=ReleaseFast -- parts
 ```
 
-## Stretch
+### Going further
 
 The step squashes a trained model and measures the damage. The obvious next question is whether the model can be
 told in advance that this is coming.
