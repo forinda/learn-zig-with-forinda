@@ -1,0 +1,89 @@
+{{-- Writing a story a piece at a time, both ways: the rows the model reads for each new piece (the A KV cache page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const MOST = 12
+  let at = state(4) // how many pieces are written
+  let running = state(false)
+  let store = state(true) // whether the store is in use
+
+  const written = () => at
+  // Reading it all again, the new piece reads every row. From the store, it reads one and looks at the kept rows.
+  const worked = (i: number) => (store ? i === at - 1 : i < at)
+  const kept = (i: number) => store && i < at - 1
+  const sofar = () => (store ? at : (at * (at + 1)) / 2)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = at >= MOST ? 1 : at + 1
+    timer = setTimeout(tick, at === 1 ? 1300 : 700)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = MOST
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 500)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 30" role="img" aria-label="The rows the model reads to write one more piece, with and without a store">
+    <path class="grid" [d]="'M0 22h60'" />
+    <text class="tick" x="0.6" y="3.4">the story so far, one box a piece</text>
+    @for (i of Array.from({ length: MOST }, (_, n) => n); track i) {
+      @if (i < written()) {
+        <rect
+          class="piece"
+          [class.worked]="worked(i)"
+          [class.kept]="kept(i)"
+          [x]="1 + i * 4.8"
+          y="6"
+          width="4"
+          height="4"
+        />
+      } @else {
+        <rect class="piece empty" [x]="1 + i * 4.8" y="6" width="4" height="4" />
+      }
+    }
+    {{-- The one being written now. --}}
+    @if (written() <= MOST) {
+      <text class="tick" [x]="1 + (written() - 1) * 4.8" y="13.4">now</text>
+    }
+    <text class="tick" x="0.6" y="19">
+      @if (store) {
+        one piece worked out, {{ Math.max(written() - 1, 0) }} read from the store
+      } @else {
+        all {{ written() }} worked out again
+      }
+    </text>
+    {{-- What the whole story has cost so far. --}}
+    <rect class="cost" x="1" y="24" [width]="Math.min(sofar() * 0.72, 58)" height="3" />
+    <text class="tick" x="0.6" y="29.4">{{ sofar() }} rows of work for the story so far</text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="store ? 'false' : 'true'" (click)="store = false">read it all again</button>
+    <button type="button" [aria-pressed]="store ? 'true' : 'false'" (click)="store = true">from the store</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ written() }} pieces written:
+    {{ store ? written() + ' rows of work' : (written() * (written() + 1)) / 2 + ' rows of work' }}
+  </p>
+  <figcaption>
+    A box is one piece of the story. Orange is a piece the model works out now; faint blue is one read from the store,
+    already worked out. Without the store the whole story is done again for every new piece, so the work for a story
+    of n pieces is 1 + 2 + &hellip; + n. With it, each piece is worked out once.
+  </figcaption>
+</figure>

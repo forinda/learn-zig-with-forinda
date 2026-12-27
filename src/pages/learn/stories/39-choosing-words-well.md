@@ -119,7 +119,7 @@ zig build test --summary all
 zig build run -Doptimize=ReleaseFast -- steady
 ```
 
-## Stretch
+### Going further
 
 The step measured one number that decides everything: the tail held 0.098, so about one pick in ten was coming from
 pieces ranked below the top 40. That was measured on a model two-fifths of the way through its training.

@@ -478,13 +478,14 @@ export const ai: Project[] = [
     slug: 'stories',
     code: 'ai',
     title: 'Stories',
-    summary: 'Two million short stories made plain, a grammar rule a network finds for itself, a training batch 78 times faster, and how a trained model picks its next word.',
+    summary: 'Two million short stories made plain, a grammar rule a network finds for itself, a training batch 78 times faster, how a trained model picks its next word, and a cache that stops it reading the whole story again.',
     buildsOn: ['basics', 'structure', 'memory'],
     competencies: [
       'I can take a large text apart, make it plain, and turn it into pieces fast enough to use',
       'I can tell whether a network learned a rule or learned the examples, by holding a pair back',
       'I can find what a program is actually waiting for, and make that faster instead of what looks slow',
       'I can choose how a model picks its next word, and say what each setting costs',
+      'I can keep work a program would otherwise repeat, and prove the answer did not change',
     ],
   },
 ]

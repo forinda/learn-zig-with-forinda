@@ -689,6 +689,30 @@ figure.diagram svg {
 .play .cut-label {
   fill: var(--brand-ink);
 }
+/* The boxes on A KV cache: one piece of a story. `worked` is done now, `kept` was done once and read since. */
+.play .piece {
+  fill: var(--accent);
+  opacity: 0.25;
+}
+.play .piece.kept {
+  fill: var(--accent);
+  opacity: 0.4;
+}
+.play .piece.worked {
+  fill: var(--brand);
+  opacity: 1;
+}
+.play .piece.empty {
+  fill: none;
+  stroke: var(--rule);
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+.play .cost {
+  fill: var(--brand);
+  opacity: 0.8;
+}
+
 /* A label standing on end, so fifteen of them fit under fifteen bars without touching. */
 .play .tick.turned {
   text-anchor: end;
