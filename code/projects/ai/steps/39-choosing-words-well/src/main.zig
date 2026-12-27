@@ -21,9 +21,9 @@ pub fn main(init: std.process.Init) !void {
 
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
-    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady };
+    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady, row };
     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
-        return out.writeAll("time, rate, same, train, resume, jolt, check, write, heat, field or steady\n");
+        return out.writeAll("time, rate, same, train, resume, jolt, check, write, heat, field, steady or row\n");
     switch (mode) {
         .all => try all(init.io, arena, out),
         .time => try timeMode(init.io, arena, out),
@@ -37,6 +37,7 @@ pub fn main(init: std.process.Init) !void {
         .heat => try heatMode(init.io, arena, out),
         .field => try fieldMode(init.io, arena, out),
         .steady => try steadyMode(init.io, arena, out),
+        .row => try rowMode(init.io, arena, out),
     }
 }
 
@@ -378,6 +379,36 @@ fn steadyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
         if (seed == 1) warm_first = story else differ += @intFromBool(!tell.same(warm_first, story));
     }
     try out.print("  {d} of the other 5 differ from the first\n", .{differ});
+}
+
+/// One place's scores: the pieces the model offers after "Once upon a time there was a little", for the drawings.
+fn rowMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var teller = (try Teller.init(io, arena, out, "Once upon a time there was a little")) orelse return;
+    var graph: Graph = .{ .arena = teller.scratch.allocator() };
+    const own = try sentences.leaves(&graph, teller.state.net.params);
+    const row = graph.at(try teller.state.net.scores(&graph, own, teller.start));
+    const last = row.values[(teller.start.len - 1) * row.cols ..][0..row.cols];
+
+    const chances = try arena.alloc(f64, last.len);
+    graphs.shares(last, chances);
+    const order = try arena.alloc(usize, last.len);
+    for (order, 0..) |*at, i| at.* = i;
+    const By = struct {
+        fn less(c: []const f64, a: usize, b: usize) bool { return c[a] > c[b]; }
+    };
+    std.mem.sort(usize, order, @as([]const f64, chances), By.less);
+
+    try out.print("after \"Once upon a time there was a little\", at step {d}\n\n", .{teller.step});
+    try out.writeAll("  piece                 score     share\n");
+    var running: f64 = 0;
+    for (order[0..14]) |at| {
+        running += chances[at];
+        const word = try tell.text(arena, teller.tokenizer, &.{@intCast(at)});
+        try out.print("  {s:<20} {d:7.3}   {d:.4}   (running {d:.4})\n", .{ word, last[at], chances[at], running });
+    }
+    var tail: f64 = 0;
+    for (order[40..]) |at| tail += chances[at];
+    try out.print("\n  the 2,008 pieces past the top 40 hold {d:.4} between them\n", .{tail});
 }
 
 fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
