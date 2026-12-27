@@ -858,3 +858,70 @@ figure.diagram svg {
 .td-content math .tml-jot > mtr > mtd {
   padding-block: 0.7ex;
 }
+
+/* The Course's own page (/learn): 36 courses, so they are cards in a grid rather than 36 numbered entries down a
+   column. The counts in them come from the pages themselves, through course-list.tscl. */
+.course-total {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.course-list .track-block {
+  margin-top: 36px;
+}
+.course-list .track-block h2 {
+  margin-bottom: 4px;
+}
+.course-list .track-note {
+  margin: 0 0 18px;
+  color: var(--muted);
+}
+.course-units {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+.course-units .unit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.course-units .unit::before {
+  content: none; /* the theme numbers list items; these are cards */
+}
+.unit-head h3 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+.unit-count {
+  margin: 2px 0 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--brand-ink);
+}
+.unit-count.coming {
+  color: var(--muted);
+}
+.unit-summary {
+  flex: 1;
+  margin: 4px 0 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.unit-go {
+  margin: 8px 0 0;
+}
+.unit-go a {
+  font-size: 14.5px;
+  font-weight: 600;
+}

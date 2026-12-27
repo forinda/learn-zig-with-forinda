@@ -1,0 +1,15 @@
+---
+title: "The Course"
+description: "Every course in one place: 190 lessons across the language, six projects, the maths behind graphics and AI from scratch. Pick the one you want and start."
+hidden: true
+---
+
+# The Course
+
+The Guide teaches; the Course checks you understood it. Every lesson is a handful of questions and exercises on one
+Guide page, with the code for that step beside them.
+
+Pick a course below, or [see where you are](/learn/progress). Nothing is locked: start anywhere, and each course says
+what it assumes.
+
+<course-list />

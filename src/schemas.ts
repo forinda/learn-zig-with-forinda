@@ -73,6 +73,15 @@ const aiPage = (d: Data, issues: Issue[]) => {
   stepName(d, issues)
 }
 
+/** The Course's own page: a listing, not a lesson, so it has no group, order or step. */
+const coursePick = (d: Data, issues: Issue[]) => {
+  text(d, 'title', issues)
+  text(d, 'description', issues)
+  if (typeof d.description === 'string' && d.description.length > longest)
+    issues.push({ message: `${d.description.length} characters: keep it under ${longest}`, path: ['description'] })
+  if (d.hidden !== true) issues.push({ message: 'Expected true: the header links it, the sidebar lists lessons', path: ['hidden'] })
+}
+
 /** A lesson: checks understanding, in the lesson layout, one `##` step at a time, paired with a code step. */
 const lesson = (d: Data, issues: Issue[]) => {
   coursePage(d, issues)
@@ -91,6 +100,7 @@ export const schemas = {
   'projects/**/*.md': schema(projectPage),
   'maths/**/*.md': schema(mathsPage),
   'ai/**/*.md': schema(aiPage),
+  'learn/index.md': schema(coursePick), // before the lessons: the first match wins
   'learn/**/*.md': schema(lesson),
   'start/**/*.md': schema(startPage),
   'index.md': schema(startPage),
