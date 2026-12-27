@@ -109,7 +109,7 @@ zig build run -Doptimize=ReleaseFast -- teach 400 1e-4 0.1
 zig build run -Doptimize=ReleaseFast -- obey
 ```
 
-## Stretch
+### Going further
 
 The step found no setting where the preference rose and the writing held still, over seven runs. That is a search,
 not a proof.
