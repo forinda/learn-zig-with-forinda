@@ -50,6 +50,23 @@ export default defineConfig({
           ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
           ['meta', { name: 'theme-color', content: '#f8fafe', media: '(prefers-color-scheme: light)' }],
           ['meta', { name: 'theme-color', content: '#0c1221', media: '(prefers-color-scheme: dark)' }],
+          // The share card. The theme writes og:title, og:description, og:url and og:image for every page; these say
+          // what the image is. LinkedIn in particular wants the size up front: without it, its first scrape of a new
+          // link often renders the card with no picture at all, and it caches that for days. The file is one card for
+          // the whole site (scripts/og.py renders it from the real build), 1200 x 630, under the 5 MB both LinkedIn
+          // and X allow.
+          ['meta', { property: 'og:image:width', content: '1200' }],
+          ['meta', { property: 'og:image:height', content: '630' }],
+          ['meta', { property: 'og:image:type', content: 'image/png' }],
+          [
+            'meta',
+            {
+              property: 'og:image:alt',
+              content: 'Tutme: master software engineering, from scratch in Zig',
+            },
+          ],
+          // X reads the og: tags for everything but the picture, which it wants under its own name.
+          ['meta', { name: 'twitter:image', content: 'https://tutme.forinda.org/og.png' }],
           // ```mermaid blocks become diagrams in the browser (public/diagrams.js); output blocks that hold a compiler
           // error are marked as one (public/code-output.js).
           ['script', { type: 'module', src: '/diagrams.js' }],
