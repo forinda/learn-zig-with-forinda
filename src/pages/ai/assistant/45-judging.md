@@ -140,6 +140,10 @@ zig build run -Doptimize=ReleaseFast -- best      # tuned, and then leaving each
 <<< @/code/projects/ai/steps/45-judging/src/main.zig [main.zig]
 :::
 
+Stage 9 ends here. [What the training taught](/ai/assistant/notes) puts the findings from the whole run in one
+place: the ten hours of training, the four ways of making the model an assistant, and the measurement mistakes
+that each took a day to find.
+
 ::: tip Check your understanding
 Done reading? [Take the lesson →](/learn/assistant/45-judging) Quizzes on what you just read, a snippet to predict,
 a bug to fix, and this step to build yourself.

@@ -13,15 +13,16 @@ export const MIN_QUIZZES = 3
 export const MAX_ZIG_LINES = 15
 
 /**
- * Every .md file under `dir`, as absolute paths, except an `index.md`: a section's index is a listing of what is in
- * it (/learn lists the 36 courses), not a step or a lesson, so it is not counted as one or held to their rules.
+ * Every .md file under `dir`, as absolute paths, except an `index.md` or a `notes.md`: a section's index is a
+ * listing of what is in it (/learn lists the 36 courses) and a notes page is a retrospective across a whole stage.
+ * Neither is a step or a lesson, so neither is counted as one or held to their rules.
  */
 export function mdUnder(dir: string): string[] {
   if (!existsSync(dir)) return []
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) return mdUnder(path)
-    return name.endsWith('.md') && name !== 'index.md' ? [path] : []
+    return name.endsWith('.md') && name !== 'index.md' && name !== 'notes.md' ? [path] : []
   })
 }
 

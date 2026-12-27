@@ -55,6 +55,19 @@ const guidePage = (d: Data, issues: Issue[]) => {
   stepName(d, issues)
 }
 
+/**
+ * A notes page: a retrospective across a whole stage. It names no code step and has no lesson, and it carries no
+ * `group`, because the theme pairs every grouped page with a lesson at the same path under `learn/`. It is linked
+ * from the pages it draws on instead. `tests/rules.ts` leaves `notes.md` out of the page checks for the same
+ * reason it leaves out `index.md` — neither is a step.
+ */
+const notesPage = (d: Data, issues: Issue[]) => {
+  text(d, 'title', issues)
+  text(d, 'description', issues)
+  if (d.sidebar !== 'false')
+    issues.push({ message: 'Expected "false": a notes page is not a step in the sidebar', path: ['sidebar'] })
+}
+
 /** A project page: like a guide page, in the Projects section, paired with a step of its project. */
 const projectPage = (d: Data, issues: Issue[]) => {
   page(groups.projects.map((g) => g.title))(d, issues)
@@ -108,6 +121,7 @@ export const schemas = {
   'guide/**/*.md': schema(guidePage),
   'projects/**/*.md': schema(projectPage),
   'maths/**/*.md': schema(mathsPage),
+  'ai/**/notes.md': schema(notesPage), // before the steps: the first match wins
   'ai/**/*.md': schema(aiPage),
   'learn/index.md': schema(coursePick), // before the lessons: the first match wins
   'learn/**/*.md': schema(lesson),
