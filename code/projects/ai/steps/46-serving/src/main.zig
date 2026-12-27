@@ -344,7 +344,9 @@ fn fieldMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
     });
 
     // Walk the finished story again and measure the field the model offered at each place.
-    const room = try arena.alloc(f64, 2 * run.options.words); // the chances, and room to put them in order
+    // One chance for each word: `shares` writes as many as it is given scores, and walks the two together, so a
+    // row twice the size is a length it refuses. Only `choose.pick` needs the doubled workspace.
+    const room = try arena.alloc(f64, run.options.words);
     try out.print("the model at step {d}, over {d} places\n\n", .{ teller.step, story.len - teller.start.len });
     try out.writeAll("  place  top word   top-p 0.9 keeps   the tail (2,048 - 40) holds\n");
     var tail_total: f64 = 0;
@@ -1352,7 +1354,7 @@ fn waitingMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: 
     var teller = (try Teller.init(io, arena, out, opening)) orelse return;
     const start = try teller.tokenizer.encode(arena, opening);
 
-    try out.print("the model at step {d}, writing {d} words\n\n", .{ teller.step, words });
+    try out.print("the model at step {d}, asked for {d} words\n\n", .{ teller.step, words });
 
     // One request, timed word by word: when the first word is ready, and when the last one is.
     var scratch: std.heap.ArenaAllocator = .init(arena);
@@ -1369,9 +1371,13 @@ fn waitingMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: 
     var clock: std.Io.Timestamp = .now(io, .awake);
     var first: f64 = 0;
     const ns = std.time.ns_per_ms;
+    // What the model actually wrote, which is fewer than asked for once the story fills the room the model has:
+    // dividing by the number asked for would report a speed it never reached.
+    var said: usize = 0;
     for (0..words) |at| {
         _ = (try stream.word()) orelse break;
         if (at == 0) first = @as(f64, @floatFromInt(clock.untilNow(io, .awake).toNanoseconds())) / ns;
+        said += 1;
     }
     const ms = @as(f64, @floatFromInt(clock.untilNow(io, .awake).toNanoseconds())) / ns;
     const firstMs = first;
@@ -1379,7 +1385,7 @@ fn waitingMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: 
     try out.print("    the first word          {d:8.1} ms\n", .{firstMs});
     try out.print("    the whole story         {d:8.1} ms\n", .{ms});
     try out.print("    sent all at once, the first word arrives after {d:.1} ms instead of {d:.1}\n", .{ ms, firstMs });
-    try out.print("    {d:.1} words a second\n\n", .{@as(f64, @floatFromInt(words)) * 1000 / ms});
+    try out.print("    {d:.1} words a second\n\n", .{@as(f64, @floatFromInt(said)) * 1000 / ms});
 
     // The weights are shared; a cache is not. This is what a second reader actually costs in memory.
     const held = kept.numbers() * @sizeOf(f64);

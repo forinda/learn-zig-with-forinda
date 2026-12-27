@@ -328,7 +328,9 @@ fn fieldMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
     });
 
     // Walk the finished story again and measure the field the model offered at each place.
-    const room = try arena.alloc(f64, 2 * run.options.words); // the chances, and room to put them in order
+    // One chance for each word: `shares` writes as many as it is given scores, and walks the two together, so a
+    // row twice the size is a length it refuses. Only `choose.pick` needs the doubled workspace.
+    const room = try arena.alloc(f64, run.options.words);
     try out.print("the model at step {d}, over {d} places\n\n", .{ teller.step, story.len - teller.start.len });
     try out.writeAll("  place  top word   top-p 0.9 keeps   the tail (2,048 - 40) holds\n");
     var tail_total: f64 = 0;

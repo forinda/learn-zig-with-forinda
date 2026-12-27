@@ -113,7 +113,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -1308,10 +1312,91 @@ fn bestMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -1310,10 +1314,95 @@ fn bestMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      try out.print("  the rule and the model                kappa {d:6.3}  ({d:.1}% agree)\n", .{ hb.kappa().?, 100 * hb.rate() });
  }
  
@@ -157,7 +157,7 @@ diff --git src/main.zig src/main.zig
 +    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
 +    const start = try teller.tokenizer.encode(arena, opening);
 +
-+    try out.print("the model at step {d}, writing {d} words\n\n", .{ teller.step, words });
++    try out.print("the model at step {d}, asked for {d} words\n\n", .{ teller.step, words });
 +
 +    // One request, timed word by word: when the first word is ready, and when the last one is.
 +    var scratch: std.heap.ArenaAllocator = .init(arena);
@@ -174,9 +174,13 @@ diff --git src/main.zig src/main.zig
 +    var clock: std.Io.Timestamp = .now(io, .awake);
 +    var first: f64 = 0;
 +    const ns = std.time.ns_per_ms;
++    // What the model actually wrote, which is fewer than asked for once the story fills the room the model has:
++    // dividing by the number asked for would report a speed it never reached.
++    var said: usize = 0;
 +    for (0..words) |at| {
 +        _ = (try stream.word()) orelse break;
 +        if (at == 0) first = @as(f64, @floatFromInt(clock.untilNow(io, .awake).toNanoseconds())) / ns;
++        said += 1;
 +    }
 +    const ms = @as(f64, @floatFromInt(clock.untilNow(io, .awake).toNanoseconds())) / ns;
 +    const firstMs = first;
@@ -184,7 +188,7 @@ diff --git src/main.zig src/main.zig
 +    try out.print("    the first word          {d:8.1} ms\n", .{firstMs});
 +    try out.print("    the whole story         {d:8.1} ms\n", .{ms});
 +    try out.print("    sent all at once, the first word arrives after {d:.1} ms instead of {d:.1}\n", .{ ms, firstMs });
-+    try out.print("    {d:.1} words a second\n\n", .{@as(f64, @floatFromInt(words)) * 1000 / ms});
++    try out.print("    {d:.1} words a second\n\n", .{@as(f64, @floatFromInt(said)) * 1000 / ms});
 +
 +    // The weights are shared; a cache is not. This is what a second reader actually costs in memory.
 +    const held = kept.numbers() * @sizeOf(f64);

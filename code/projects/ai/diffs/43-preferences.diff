@@ -109,7 +109,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -694,6 +697,16 @@ fn tuneMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
+@@ -696,6 +699,16 @@ fn tuneMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
      for (0..steps) |at| {
          loss = try instruct.tune(arena, &state.net, crew, lessons.pairs, at, schedule.rate(at), 1);
          if (at % 25 == 0 or at + 1 == steps) try out.print("  step {d:>4}  {d:.4}\n", .{ at, loss });
@@ -126,7 +126,7 @@ diff --git src/main.zig src/main.zig
          try out.flush();
      }
  
-@@ -723,7 +736,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -725,7 +738,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      const tries = 50;
  
      var nets: [3]Gpt = undefined;
@@ -135,7 +135,7 @@ diff --git src/main.zig src/main.zig
      for (&nets, names) |*net, file| {
          var state = Run.init(io, arena, 6, 1) catch |err| {
              if (try missing(out, err)) return;
-@@ -751,7 +764,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -753,7 +766,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      var differences: std.ArrayList(f64) = .empty;
      var againstFull: std.ArrayList(f64) = .empty;
      try out.print("asked for each of {d} things, {d} times each, the same seeds for both\n\n", .{ instruct.things.len, tries });
@@ -144,7 +144,7 @@ diff --git src/main.zig src/main.zig
  
      for (instruct.things, lessons.wanted) |thing, piece| {
          const start = try lessons.tokenizer.encode(arena, try instruct.ask(arena, thing));
-@@ -789,10 +802,10 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -791,10 +804,10 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
  
      var rolls: std.Random.DefaultPrng = .init(20_261_227);
      try out.writeAll("\nif that pair were equally good, a difference this big or bigger would happen:\n");
@@ -157,7 +157,7 @@ diff --git src/main.zig src/main.zig
          confidence.luck(rolls.random(), againstFull.items, 20_000),
      });
  }
-@@ -894,6 +907,128 @@ fn liftMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
+@@ -896,6 +909,128 @@ fn liftMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
  }
  
  
@@ -286,7 +286,7 @@ diff --git src/main.zig src/main.zig
  test {
      _ = @import("adjectives.zig");
      _ = @import("run.zig");
-@@ -904,6 +1039,7 @@ test {
+@@ -906,6 +1041,7 @@ test {
      _ = @import("cache.zig");
      _ = @import("instruct.zig");
      _ = @import("lora.zig");

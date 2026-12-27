@@ -347,7 +347,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -719,8 +722,8 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -721,8 +724,8 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      const lessons = (try Lessons.init(io, arena, out, 2_000)) orelse return;
      const tries = 50;
  
@@ -358,7 +358,7 @@ diff --git src/main.zig src/main.zig
      for (&nets, names) |*net, file| {
          var state = Run.init(io, arena, 6, 1) catch |err| {
              if (try missing(out, err)) return;
-@@ -738,18 +741,23 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -740,18 +743,23 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
  
      var scratch: std.heap.ArenaAllocator = .init(arena);
      defer scratch.deinit();
@@ -387,7 +387,7 @@ diff --git src/main.zig src/main.zig
              for (&nets, &stores, 0..) |*net, *store, which| {
                  var rolls: std.Random.DefaultPrng = .init(@intCast(seed + 1));
                  const told = try tell.fast(arena, &scratch, net, rolls.random(), .{
-@@ -762,28 +770,127 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -764,28 +772,127 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
                      got[which] = 1;
                  }
              }
@@ -530,7 +530,7 @@ diff --git src/main.zig src/main.zig
  }
  
  
-@@ -796,6 +903,7 @@ test {
+@@ -798,6 +905,7 @@ test {
      _ = @import("stories.zig");
      _ = @import("cache.zig");
      _ = @import("instruct.zig");
