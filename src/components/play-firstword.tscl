@@ -42,7 +42,12 @@
       {{-- Where the reader stops staring at nothing. --}}
       <circle class="rider" [cx]="x(timing(row).first)" [cy]="y(i)" r="1" />
       <text class="tick" x="0.6" [y]="y(i) + 0.8">{{ row.words }}</text>
-      <text class="tick" [x]="x(timing(row).last) + 1.4" [y]="y(i) + 0.8">{{ timing(row).first.toFixed(1) }} / {{ timing(row).last.toFixed(1) }} ms</text>
+      <text
+        class="tick"
+        [x]="timing(row).last > 55 ? x(timing(row).last) - 1.4 : x(timing(row).last) + 1.4"
+        [y]="y(i) + 0.8"
+        [text-anchor]="timing(row).last > 55 ? 'end' : 'start'"
+      >{{ timing(row).first.toFixed(1) }} / {{ timing(row).last.toFixed(1) }} ms</text>
     }
     <text class="tick" x="0.6" y="3.4">orange: first word. grey: last. left: words asked for</text>
     <text class="tick" x="0.6" y="29">
@@ -59,10 +64,10 @@
     measured from another program on the same machine, by when each `data:` line arrived
   </p>
   <figcaption>
-    The grey line is how long the whole story takes, which streaming does not change. The orange dot is when the
-    reader stops looking at nothing. With both buffers flushed it sits at about 2 ms whatever the length, because
-    one word's work is one word's work. With only the outer buffer flushed it slides right as the story grows, and
-    at 127 words it arrives at 45.6 ms — by which time most of the story is written, and the streaming was for
-    nothing.
+    Grey is when the last word lands, orange when the first one does &mdash; when the reader stops looking at
+    nothing. With both buffers flushed the orange dot sits at about 2 ms whatever the length, because one word's
+    work is one word's work. With only the outer one flushed it slides right as the story grows: at 127 words
+    nothing at all arrives until 45.6 ms, by which time most of the story is written. Two runs of the same server,
+    each with its own pair of numbers.
   </figcaption>
 </figure>

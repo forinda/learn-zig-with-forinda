@@ -39,7 +39,9 @@ pub const Asked = struct {
     start: []const u8 = "Once upon a time",
     words: usize = 60,
     how: choose.How = .{ .top = 40 },
-    seed: u64 = 0,
+    /// Null when the request did not ask for one. `seed=0` is a seed like any other, so it cannot be the way
+    /// "no seed" is written: someone who sends it twice should get the same story twice.
+    seed: ?u64 = null,
 
     /// Reads `/write?start=Once+upon&words=40&heat=0.8`.
     ///
@@ -61,7 +63,7 @@ pub const Asked = struct {
                 const heat = std.fmt.parseFloat(f64, raw) catch 0;
                 if (heat > 0) asked.how = .{ .heat = std.math.clamp(heat, 0.1, 2.0) };
             } else if (std.mem.eql(u8, key, "seed")) {
-                asked.seed = std.fmt.parseInt(u64, raw, 10) catch 0;
+                asked.seed = std.fmt.parseInt(u64, raw, 10) catch null;
             }
         }
         return asked;
@@ -96,14 +98,12 @@ pub fn unescape(arena: Allocator, raw: []const u8) ![]const u8 {
 }
 
 /// One `data:` line. A word can hold a newline, which would end the event early, so each line of it is sent as its
-/// own `data:` — which is exactly what the event stream format says to do, and what a browser joins back together.
+/// own `data:` — which is exactly what the event stream format says to do. A reader joins consecutive `data:`
+/// fields back together with a newline between them, so the lines go out as they are: an extra empty field here
+/// would put a second newline in the story.
 pub fn event(w: *std.Io.Writer, word: []const u8) !void {
     var lines = std.mem.splitScalar(u8, word, '\n');
-    var first = true;
-    while (lines.next()) |line| : (first = false) {
-        if (!first) try w.writeAll("data: \n"); // a newline in the word itself
-        try w.print("data: {s}\n", .{line});
-    }
+    while (lines.next()) |line| try w.print("data: {s}\n", .{line});
     try w.writeAll("\n");
 }
 
@@ -175,7 +175,7 @@ fn write(gpa: Allocator, shared: *const Shared, request: *std.http.Server.Reques
     );
     // A seed in the query makes a story repeatable, which is what the tests and the page's examples want; without
     // one, two people asking the same thing should not get the same story.
-    const seed = if (asked.seed != 0) asked.seed else shared.seeds.fetchAdd(1, .monotonic);
+    const seed = asked.seed orelse shared.seeds.fetchAdd(1, .monotonic);
     var rolls: std.Random.DefaultPrng = .init(seed);
     var stream = try streams.Stream.init(allocator, &scratch, shared.net, &kept, rolls.random(), asked.how, start);
 
@@ -209,7 +209,7 @@ const page =
     \\ button{background:#2f6fe0;color:#fff;border:0;border-radius:6px;cursor:pointer}
     \\ #out{margin-top:1.5rem;white-space:pre-wrap;min-height:6rem;border-left:3px solid #ff6a2b;padding-left:1rem}
     \\ #how{color:#5a6b86;font-size:.9rem}
-    \\ @media(prefers-color-scheme:dark){body{background:#0c1221;color:#e7edf008}}
+    \\ @media(prefers-color-scheme:dark){body{background:#0c1221;color:#e7edf0}}
     \\</style>
     \\<h1>A model, over HTTP</h1>
     \\<form id="f"><input id="q" value="Once upon a time" aria-label="How the story starts">
@@ -240,7 +240,7 @@ test "a query says what to write" {
     const asked = try Asked.parse(arena.allocator(), "/write?start=Once+upon+a+time&words=12&seed=7");
     try std.testing.expectEqualStrings("Once upon a time", asked.start);
     try std.testing.expectEqual(@as(usize, 12), asked.words);
-    try std.testing.expectEqual(@as(u64, 7), asked.seed);
+    try std.testing.expectEqual(@as(?u64, 7), asked.seed);
 }
 
 test "an empty query still writes something" {
@@ -249,6 +249,15 @@ test "an empty query still writes something" {
     const asked = try Asked.parse(arena.allocator(), "/write");
     try std.testing.expectEqualStrings("Once upon a time", asked.start);
     try std.testing.expectEqual(@as(usize, 60), asked.words);
+}
+
+test "seed zero is a seed, not the absence of one" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const zero = try Asked.parse(arena.allocator(), "/write?seed=0");
+    const none = try Asked.parse(arena.allocator(), "/write");
+    try std.testing.expectEqual(@as(?u64, 0), zero.seed);
+    try std.testing.expectEqual(@as(?u64, null), none.seed);
 }
 
 test "a request for more words than the model holds is cut down, not refused" {
@@ -274,8 +283,9 @@ test "a word with a newline stays one event" {
     var buf: [64]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
     try event(&w, "a\nb");
-    // Two data lines, so the newline survives; one blank line, so it is one event and not two.
-    try std.testing.expectEqualStrings("data: a\ndata: \ndata: b\n\n", w.buffered());
+    // Two data lines, which a reader joins with one newline between them, giving back "a\nb"; one blank line, so
+    // it is one event and not two.
+    try std.testing.expectEqualStrings("data: a\ndata: b\n\n", w.buffered());
 }
 
 test "an ordinary word is one data line" {

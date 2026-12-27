@@ -8,8 +8,20 @@
 
 export const model = { step: 25000, weights: 509888, bytes: 4079104 }
 
-/** One reader's cache: what a second person asking costs, beside the weights they share. */
+/**
+ * What a second person asking costs, beside the weights they share. The cache is the part that is easy to count;
+ * it is not the whole cost. `perReader` is measured instead: the server's own memory with that many readers
+ * mid-story, less its idle memory, divided by the readers.
+ */
 export const cache = { numbers: 81920, bytes: 655360, shareOfModel: 0.161 }
+export const perReader: { readers: number; peakKb: number; eachKb: number }[] = [
+  { readers: 1, peakKb: 2684, eachKb: 2684 },
+  { readers: 4, peakKb: 10344, eachKb: 2586 },
+  { readers: 8, peakKb: 16304, eachKb: 2038 },
+  { readers: 16, peakKb: 29740, eachKb: 1859 },
+]
+/** The measured marginal reader, as a share of the model's 4,079,104 bytes. */
+export const readerShareOfModel = 0.47
 
 /** In the program, with no network in the way: when the first word exists, and when the last one does. */
 export const inProcess = { firstMs: 0.2, wholeMs: 14.5, wordsASecond: 4138.8 }

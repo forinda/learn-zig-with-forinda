@@ -46,14 +46,15 @@ A true number about the wrong thing. The same shape as the judge's thresholds in
 describing something other than the question being asked.
 :::
 
-::: quiz A second reader costs 655,360 bytes while the model is 4,079,104. What does that mean for serving?
-- [x] Readers share the weights and bring only a cache, so another reader is about a sixth of a model — real, not free, and ten of them is another two models' worth
-- [ ] Each reader needs its own copy of the model
-- [ ] Readers cost nothing, since the weights are shared
-- [ ] The cache grows with the number of readers squared
+::: quiz One reader's cache is 655,360 bytes against a model of 4,079,104. Why is "a reader costs a sixth of a model" the wrong thing to tell someone sizing a machine?
+- [x] The cache is only the part that is easy to count; measured with readers mid-story, each costs 1.8 to 2.6 MB — nearer half a model than a sixth
+- [ ] It is right, but the weights also have to be copied per reader
+- [ ] The cache is shared between readers, so the real cost is lower
+- [ ] Sizing should use the idle memory instead
 
-The weights are read and never written, which is what makes sharing them safe. The cache holds where one reader
-has got to, which is exactly what cannot be shared.
+A reader also brings a sampling buffer and a scratch arena for the graph it builds word by word. The cache is the
+number you can reach from the code, which is what makes quoting it alone the comfortable mistake: it is about
+three times too small, and it is the figure that decides how many people a machine holds.
 :::
 
 ## Predict
@@ -73,9 +74,12 @@ where the ceiling is; what to do about it is a product decision.
 A handler writes each word and flushes:
 
 ```zig
+var word_buf: [256]u8 = undefined;
 for (0..asked.words) |_| {
     const piece = (try stream.word()) orelse break;
-    try event(w, word);
+    var into: std.Io.Writer = .fixed(&word_buf);
+    shared.tokenizer.decode(&into, &.{piece}) catch continue;
+    try event(w, into.buffered());
     try w.flush();
     try body.flush();
 }

@@ -86,11 +86,28 @@ cache and its scratch arena, because those hold where *it* has got to.
 
 ```text
   one model   509,888 weights   4,079,104 bytes
-  one reader   81,920 numbers     655,360 bytes of cache
+  one reader's cache               655,360 bytes
 ```
 
-A second reader costs **16.1% of the model**, not another model. That is the number that decides how many people a
-box can serve, and it is worth knowing it is not negligible: ten readers is another two models' worth of memory.
+It is tempting to stop there and say a reader costs a sixth of a model. That number is the easy one to count, and
+it is wrong — it is the cache alone. A reader also brings a sampling buffer and a scratch arena for the graph it
+builds word by word. The honest way to get the real figure is to hold several readers mid-story and watch the
+server:
+
+| readers at once | memory above idle | each |
+|---|---|---|
+| 1 | 2.6 MB | 2.6 MB |
+| 4 | 10.1 MB | 2.5 MB |
+| 8 | 15.9 MB | 2.0 MB |
+| 16 | 29.0 MB | 1.8 MB |
+
+About **1.8 to 2.6 MB a reader**, against a model of 3.9 MB. So a reader is nearer *half* a model than a sixth of
+one — roughly three times what counting the cache suggested. The per-reader figure falls as readers are added
+because some of it is the first request warming allocation that the rest reuse.
+
+That is the number for deciding how many people a machine holds, and it was only available by measuring. The
+cache is the part that is easy to reason about from the code, which is exactly why quoting it alone would have
+been the comfortable mistake.
 
 So what happens when several ask at once?
 
