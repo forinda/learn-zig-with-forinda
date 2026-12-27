@@ -14,11 +14,15 @@ reference for the site and for anything else that shows it: a README, slides, a 
 
 ## The mark
 
-<img src="/logo.svg" alt="The mark: Agama looking over the top of a terminal window, which shows a prompt and an orange cursor, on a cobalt tile" width="96" height="96" />
+<img src="/logo.svg" alt="The mark: Agama looking over the top of a terminal window, which shows a prompt and an orange cursor" width="96" height="96" />
 
 **Agama looking over a terminal**, which shows a prompt and an orange cursor. The two things the site is: work done at
 a command line, and the character who does it. It is drawn on a 64-unit grid. At 16 pixels the eyes and the prompt go,
 and what remains is the orange head above the dark window &mdash; enough to tell it apart from any other tab.
+
+It has no tile behind it, so it sits on whatever is already there. The window is near-black with a cobalt outline, and
+the outline is what does the work: without it the window would disappear into a dark page. `apple-touch-icon.png` is
+the one exception and keeps a solid cobalt field, because iOS composites a transparent icon onto black.
 
 The mark before this one was a Z drawn as a switchback road, with a dashed centre line and an orange dot for the rider.
 It fitted a site that was only the bike race. This one fits what the site became.
