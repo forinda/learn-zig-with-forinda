@@ -111,6 +111,36 @@ gets done.
 The useful number is not the largest throughput. It is the point where the waiting is still acceptable, and that
 is a decision about readers rather than about the model.
 
+## A server is not a program that ends
+
+Every other mode in this project runs once and exits, so they all allocate from one arena and let the process
+clean up. A server never exits, and that makes the same choice a leak.
+
+The first version handed each request an arena built on the process arena. The request's own arena was freed at
+the end — correctly, with a `defer` — but freeing to an arena frees nothing, so every story stayed in memory for
+as long as the server ran. Four hundred requests, watching the process:
+
+```text
+  on the process arena      1,989 MB  →  2,406 MB  →  2,820 MB
+  on a real allocator       1,989 MB  →  1,990 MB  →  1,990 MB
+```
+
+About 2 MB a request, for ever. The code looked right: the arena was the right shape, the `defer` was there, the
+comment said "freed together when it ends". What was wrong was underneath it.
+
+```zig
+clients.concurrent(io, serve.handle, .{ io, std.heap.smp_allocator, &shared, stream, idle });
+```
+
+The weights still live on the process arena, allocated once and never freed, which is exactly right for them.
+What changes is where a *request's* memory comes from.
+
+::: tip The shape of this mistake
+Nothing here was a bug in the usual sense: no wrong branch, no bad arithmetic, no failing test. An allocator that
+is right for a program that ends is wrong for one that does not, and the code reads the same either way. It
+showed up only by watching a running server's memory over hundreds of requests.
+:::
+
 ## What the server refuses to do
 
 A few decisions worth naming, because they are the ones that bite later:

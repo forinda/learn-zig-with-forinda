@@ -1337,7 +1337,10 @@ fn listenMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: [
     defer clients.cancel(io);
     while (true) {
         const stream = listener.accept(io) catch continue;
-        clients.concurrent(io, serve.handle, .{ io, arena, &shared, stream, std.Io.Duration.fromSeconds(30) }) catch {
+        // Not the process arena: this loop never ends, and freeing to an arena frees nothing, so every request
+        // would leave its cache behind for as long as the server ran. A thread-safe general-purpose allocator
+        // gives each request's memory back when it finishes. The weights stay on the arena, allocated once.
+        clients.concurrent(io, serve.handle, .{ io, std.heap.smp_allocator, &shared, stream, std.Io.Duration.fromSeconds(30) }) catch {
             stream.close(io);
         };
     }

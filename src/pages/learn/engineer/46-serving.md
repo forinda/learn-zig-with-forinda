@@ -92,6 +92,17 @@ The weights can be shared precisely because nothing writes to them. The cache is
 every word, and it is the reader's own position in its own story.
 :::
 
+::: quiz Each request builds its own arena and frees it with a `defer`. Memory still grew by about 2 MB a request, for ever. Why?
+- [x] The request's arena was built on the *process* arena, and freeing to an arena frees nothing — so the memory was returned to something that never gives it back
+- [ ] The `defer` ran before the response finished, so the arena was still in use
+- [ ] The cache was shared between requests and grew with each one
+- [ ] Server-sent events keep the connection open, so its memory cannot be freed
+
+Nothing here is a bug in the usual sense: no wrong branch, no bad arithmetic, no failing test. An allocator that
+is right for a program that ends is wrong for one that does not, and the code reads the same either way. Four
+hundred requests took the process from 1,989 MB to 2,820 MB; on a real allocator it ended at 1,990 MB.
+:::
+
 ## Build it
 
 ### Exercise
@@ -108,6 +119,14 @@ whether the server streams.
 zig build test --summary all
 zig build run -Doptimize=ReleaseFast -- waiting 60
 zig build run -Doptimize=ReleaseFast -- listen 8123
+```
+
+And once it is running, watch it while you use it. A few hundred requests and a look at the process's memory is
+the only thing that would have caught the allocator:
+
+```sh
+for i in $(seq 1 200); do curl -sN "http://127.0.0.1:8123/write?words=100&seed=$i" > /dev/null; done
+grep VmRSS /proc/$(pgrep -f 'ai listen')/status
 ```
 
 ## Stretch
