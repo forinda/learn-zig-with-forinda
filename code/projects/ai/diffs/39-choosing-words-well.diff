@@ -1,0 +1,577 @@
+diff --git src/choose.zig src/choose.zig
+new file mode 100644
+--- /dev/null
++++ src/choose.zig
+@@ -0,0 +1,272 @@
++//! Choosing the next word from the scores the model gives.
++//!
++//! Every step so far has picked a word in proportion to its share: a word the model gives 1 chance in 2,000 is picked
++//! about once in every 2,000 words. There are 2,048 pieces, and most of them are wrong in any given place, so those
++//! crumbs add up: roughly half the chance in a trained model sits in words that do not belong. Pick from all of them
++//! and a story goes wrong every few sentences, not because the model is wrong, but because we asked it to be.
++//!
++//! The three ways below all narrow the field before the roll. None of them changes a single weight.
++
++const std = @import("std");
++const graphs = @import("graph.zig");
++
++/// How to pick the next word from a row of scores.
++pub const How = union(enum) {
++    /// Every word, in proportion to its share. What stage 8 has done until now.
++    plain,
++    /// Scores divided by `heat` before the shares are worked out. Below 1 sharpens the model's opinion, above 1
++    /// flattens it. At 0 the highest score always wins.
++    heat: f64,
++    /// Only the `k` highest-scoring words, their shares worked out again among themselves.
++    top: usize,
++    /// The fewest words whose shares together reach `mass`, which is a different count in every place: one where the
++    /// model is sure, dozens where it is not (Holtzman and others, 2020, who called it nucleus sampling).
++    nucleus: f64,
++};
++
++/// The index of the next word. `room` is working space, as long as `scores`; nothing is allocated here.
++pub fn pick(scores: []const f64, how: How, random: std.Random, room: []f64) usize {
++    std.debug.assert(room.len >= scores.len);
++    const chances = room[0..scores.len];
++
++    switch (how) {
++        .plain => graphs.shares(scores, chances),
++        .heat => |heat| {
++            // At 0 there is nothing to divide by, and the sharpest the knob goes is one word: the highest score.
++            if (heat <= 0) return highest(scores);
++            for (scores, chances) |score, *warmed| warmed.* = score / heat;
++            graphs.shares(chances, chances);
++        },
++        .top => |k| {
++            graphs.shares(scores, chances);
++            keepTop(chances, k);
++        },
++        .nucleus => |mass| {
++            graphs.shares(scores, chances);
++            keepMass(chances, mass);
++        },
++    }
++    return roll(chances, random);
++}
++
++/// Which score is the highest. The first of them, if two are equal, so the answer never depends on the roll.
++pub fn highest(scores: []const f64) usize {
++    var best: usize = 0;
++    for (scores, 0..) |score, i| if (score > scores[best]) {
++        best = i;
++    };
++    return best;
++}
++
++/// Spins the wheel: a word's slice of the way from 0 to 1 is its chance.
++fn roll(chances: []const f64, random: std.Random) usize {
++    var left = random.float(f64);
++    for (chances, 0..) |chance, i| {
++        left -= chance;
++        if (left < 0) return i;
++    }
++    return chances.len - 1; // rounding can leave a crumb at the end
++}
++
++/// Zeroes every chance but the `k` highest, then shares out what is left so they add to 1 again.
++fn keepTop(chances: []f64, k: usize) void {
++    if (k == 0 or k >= chances.len) return;
++    const cut = nth(chances, k - 1); // the kth highest chance; anything below it goes
++    // Everything above the cut is kept outright; the ties at the cut fill whatever room is left. Counting from the
++    // front instead would let words equal to the cut use up the places and drop a higher word further along.
++    var above: usize = 0;
++    for (chances) |chance| {
++        if (chance > cut) above += 1;
++    }
++    var ties = k - above;
++    var kept: f64 = 0;
++    for (chances) |*chance| {
++        if (chance.* > cut) {
++            kept += chance.*;
++        } else if (chance.* == cut and ties > 0) {
++            ties -= 1;
++            kept += chance.*;
++        } else chance.* = 0;
++    }
++    for (chances) |*chance| chance.* /= kept;
++}
++
++/// Zeroes every chance outside the smallest group reaching `mass`, then shares out what is left.
++fn keepMass(chances: []f64, mass: f64) void {
++    if (mass >= 1) return;
++    // Walk down from the highest, adding up, until the total reaches `mass`. The chance that took it over is kept:
++    // the group is the *smallest* that reaches it, so it has to include the one that got there.
++    var cut: f64 = 1;
++    var sum: f64 = 0;
++    var seen: usize = 0;
++    while (seen < chances.len) : (seen += 1) {
++        cut = nth(chances, seen);
++        sum += cut;
++        if (sum >= mass) break;
++    }
++    const want = seen + 1; // how many the walk took: the smallest group that reaches `mass`
++    // `>= cut` alone would keep every word tied at the cut, which can be far more than the walk took, and the
++    // group would no longer be the smallest one reaching the mass.
++    var above: usize = 0;
++    for (chances) |chance| {
++        if (chance > cut) above += 1;
++    }
++    var ties = want - above;
++    var kept: f64 = 0;
++    for (chances) |*chance| {
++        if (chance.* > cut) {
++            kept += chance.*;
++        } else if (chance.* == cut and ties > 0) {
++            ties -= 1;
++            kept += chance.*;
++        } else chance.* = 0;
++    }
++    for (chances) |*chance| chance.* /= kept;
++}
++
++/// The `n`th largest value (0 is the largest), without sorting the row: 2,048 chances are picked over once per word,
++/// and a sort of all of them for a top-k of 40 is work thrown away.
++fn nth(values: []const f64, n: usize) f64 {
++    var cut = std.math.inf(f64);
++    var passed: usize = 0; // how many values are already above `cut`
++    while (true) {
++        // The next value down, and how many share it: equal values are equally the nth largest, and stepping over
++        // them one rank at a time would walk past the one actually being asked for.
++        var best = -std.math.inf(f64);
++        var same: usize = 0;
++        for (values) |value| {
++            if (value >= cut) continue;
++            if (value > best) {
++                best = value;
++                same = 1;
++            } else if (value == best) same += 1;
++        }
++        if (same == 0) return cut; // nothing smaller left
++        if (passed + same > n) return best;
++        passed += same;
++        cut = best;
++    }
++}
++
++const expect = std.testing.expect;
++const expectEqual = std.testing.expectEqual;
++const expectApproxEqAbs = std.testing.expectApproxEqAbs;
++
++test "plain picking matches the shares it was given" {
++    var prng: std.Random.DefaultPrng = .init(7);
++    const scores = [_]f64{ 2, 1, 0 };
++    var room: [3]f64 = undefined;
++    var counts: [3]f64 = @splat(0);
++    const rounds = 200_000;
++    for (0..rounds) |_| counts[pick(&scores, .plain, prng.random(), &room)] += 1;
++
++    var want: [3]f64 = undefined;
++    graphs.shares(&scores, &want);
++    for (counts, want) |count, chance| try expectApproxEqAbs(chance, count / rounds, 0.005);
++}
++
++test "heat near 0 always gives the highest score, whatever the roll" {
++    var prng: std.Random.DefaultPrng = .init(8);
++    const scores = [_]f64{ 0.5, 3, 2.9, -1 };
++    var room: [4]f64 = undefined;
++    for (0..1000) |_| try expectEqual(@as(usize, 1), pick(&scores, .{ .heat = 0.01 }, prng.random(), &room));
++    // And 0 itself, which cannot be divided by, takes the same path.
++    for (0..100) |_| try expectEqual(@as(usize, 1), pick(&scores, .{ .heat = 0 }, prng.random(), &room));
++}
++
++test "heat of 1 is plain picking" {
++    const scores = [_]f64{ 1.5, -0.5, 2, 0 };
++    var plain: [4]f64 = undefined;
++    var warm: [4]f64 = undefined;
++    graphs.shares(&scores, &plain);
++    for (scores, &warm) |score, *one| one.* = score / 1;
++    graphs.shares(&warm, &warm);
++    for (plain, warm) |a, b| try expectApproxEqAbs(a, b, 1e-12);
++}
++
++test "high heat flattens: every word moves towards the same chance" {
++    const scores = [_]f64{ 4, 1, 0, -2 };
++    var cold: [4]f64 = undefined;
++    var hot: [4]f64 = undefined;
++    for (scores, &cold) |score, *one| one.* = score / 0.5;
++    for (scores, &hot) |score, *one| one.* = score / 20;
++    graphs.shares(&cold, &cold);
++    graphs.shares(&hot, &hot);
++    // The gap between the best and the worst word shrinks as the heat rises.
++    try expect(hot[0] - hot[3] < cold[0] - cold[3]);
++    for (hot) |chance| try expectApproxEqAbs(0.25, chance, 0.06);
++}
++
++test "top-k keeps k words and nothing else" {
++    var prng: std.Random.DefaultPrng = .init(9);
++    const scores = [_]f64{ 3, 2.5, 2, 1, 0, -5 };
++    var room: [6]f64 = undefined;
++    var seen: [6]bool = @splat(false);
++    for (0..20_000) |_| seen[pick(&scores, .{ .top = 3 }, prng.random(), &room)] = true;
++    try expectEqual([_]bool{ true, true, true, false, false, false }, seen);
++}
++
++test "top-k leaves the kept words in their old proportions" {
++    const scores = [_]f64{ 3, 2, 1, -4 };
++    var all: [4]f64 = undefined;
++    var cut: [4]f64 = undefined;
++    graphs.shares(&scores, &all);
++    graphs.shares(&scores, &cut);
++    keepTop(&cut, 2);
++    try expectApproxEqAbs(all[0] / all[1], cut[0] / cut[1], 1e-12);
++    try expectApproxEqAbs(1, cut[0] + cut[1], 1e-12);
++    try expectEqual(@as(f64, 0), cut[2]);
++}
++
++test "top-p takes more words where the model is unsure" {
++    var sure: [4]f64 = undefined;
++    var unsure: [4]f64 = undefined;
++    graphs.shares(&[_]f64{ 8, 0, 0, 0 }, &sure); // one word holds nearly everything
++    graphs.shares(&[_]f64{ 0.1, 0, -0.1, -0.2 }, &unsure); // four words, much alike
++    keepMass(&sure, 0.9);
++    keepMass(&unsure, 0.9);
++    var sure_kept: usize = 0;
++    var unsure_kept: usize = 0;
++    for (sure) |c| sure_kept += @intFromBool(c > 0);
++    for (unsure) |c| unsure_kept += @intFromBool(c > 0);
++    try expectEqual(@as(usize, 1), sure_kept);
++    try expectEqual(@as(usize, 4), unsure_kept);
++}
++
++test "top-p keeps the smallest group that reaches the mass" {
++    // Shares of about 0.644, 0.237, 0.087, 0.032: the first two reach 0.88, so 0.8 needs exactly those two.
++    var chances: [4]f64 = undefined;
++    graphs.shares(&[_]f64{ 3, 2, 1, 0 }, &chances);
++    keepMass(&chances, 0.8);
++    try expect(chances[0] > 0 and chances[1] > 0);
++    try expectEqual(@as(f64, 0), chances[2]);
++    try expectApproxEqAbs(1, chances[0] + chances[1], 1e-12);
++}
++
++test "every way still adds up to one" {
++    var prng: std.Random.DefaultPrng = .init(10);
++    var scores: [64]f64 = undefined;
++    for (&scores) |*score| score.* = 6 * (prng.random().float(f64) - 0.5);
++    var room: [64]f64 = undefined;
++    for ([_]How{ .plain, .{ .heat = 0.7 }, .{ .heat = 1.8 }, .{ .top = 8 }, .{ .nucleus = 0.9 } }) |how| {
++        _ = pick(&scores, how, prng.random(), &room);
++        var sum: f64 = 0;
++        for (room) |chance| sum += chance;
++        try expectApproxEqAbs(1, sum, 1e-12);
++    }
++}
++
++test "nth finds the order statistics without sorting" {
++    const values = [_]f64{ 5, 1, 4, 1, 3 };
++    try expectEqual(@as(f64, 5), nth(&values, 0));
++    try expectEqual(@as(f64, 4), nth(&values, 1));
++    try expectEqual(@as(f64, 3), nth(&values, 2));
++}
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,4 +1,4 @@
+-//! ai: artificial intelligence from the ground up. Step 38: a training run that lasts hours. `zig build run` shows the
++//! ai: artificial intelligence from the ground up. Step 39: choosing the next word well. `zig build run` shows the
+ //! whole step. `rate`, `train` and `resume` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+@@ -6,6 +6,11 @@ const crews = @import("crew.zig");
+ const graphs = @import("graph.zig");
+ const run = @import("run.zig");
+ const stories = @import("stories.zig");
++const choose = @import("choose.zig");
++const tell = @import("tell.zig");
++const tokens = @import("tokens.zig");
++const sentences = @import("sentences.zig");
++const Graph = @import("graph.zig").Graph;
+ const Gpt = @import("gpt.zig").Gpt;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -16,9 +21,9 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check };
++    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady, row };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("time, rate, same, train, resume, jolt or check\n");
++        return out.writeAll("time, rate, same, train, resume, jolt, check, write, heat, field, steady or row\n");
+     switch (mode) {
+         .all => try all(init.io, arena, out),
+         .time => try timeMode(init.io, arena, out),
+@@ -28,6 +33,11 @@ pub fn main(init: std.process.Init) !void {
+         .@"resume" => try resumeMode(init.io, arena, out, args),
+         .jolt => try joltMode(init.io, arena, out),
+         .check => try checkMode(init.io, arena, out),
++        .write => try writeMode(init.io, arena, out),
++        .heat => try heatMode(init.io, arena, out),
++        .field => try fieldMode(init.io, arena, out),
++        .steady => try steadyMode(init.io, arena, out),
++        .row => try rowMode(init.io, arena, out),
+     }
+ }
+ 
+@@ -221,6 +231,186 @@ fn joltMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+     }
+ }
+ 
++/// The model and its tokenizer, loaded from the checkpoint: every writing mode below starts here.
++const Teller = struct {
++    state: Run,
++    tokenizer: tokens.Tokenizer,
++    scratch: std.heap.ArenaAllocator,
++    start: []const u16,
++    step: usize,
++
++    fn init(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, from: []const u8) !?Teller {
++        var state = Run.init(io, arena, 6, 1) catch |err| {
++            if (try missing(out, err)) return null;
++            return err;
++        };
++        const mark = run.load(io, arena, "run.net", &state.net, .everything) catch |err| {
++            if (err == error.FileNotFound) {
++                try out.writeAll("run.net isn't here: `train` writes it.\n");
++                return null;
++            }
++            return err;
++        };
++        const tokenizer = try stories.loadTokenizer(io, arena, "data/pieces.bin");
++        return .{
++            .state = state,
++            .tokenizer = tokenizer,
++            .scratch = .init(arena),
++            .start = try tokenizer.encode(arena, from),
++            .step = mark.step,
++        };
++    }
++
++    fn say(teller: *Teller, arena: std.mem.Allocator, out: *std.Io.Writer, seed: u64, how: choose.How, pieces: usize) ![]const u16 {
++        var rolls: std.Random.DefaultPrng = .init(seed);
++        const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
++            .how = how,
++            .pieces = pieces,
++            .start = teller.start,
++        });
++        try out.print("{s}\n", .{try tell.text(arena, teller.tokenizer, story)});
++        try out.flush();
++        return story;
++    }
++};
++
++const opening = "Once upon a time";
++
++/// One story each way, side by side.
++fn writeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    try out.print("the model at step {d}, writing from \"{s}\"\n\n", .{ teller.step, opening });
++    const ways = [_]struct { name: []const u8, how: choose.How }{
++        .{ .name = "every word (what we had)", .how = .plain },
++        .{ .name = "heat 0.8", .how = .{ .heat = 0.8 } },
++        .{ .name = "top-k, k = 40", .how = .{ .top = 40 } },
++        .{ .name = "top-p, p = 0.9", .how = .{ .nucleus = 0.9 } },
++    };
++    for (ways) |way| {
++        try out.print("--- {s}\n", .{way.name});
++        _ = try teller.say(arena, out, 11, way.how, 60);
++        try out.writeAll("\n");
++    }
++}
++
++/// The knob, turned from cold to hot.
++fn heatMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    try out.print("the model at step {d}: the same seed, the heat turned up\n\n", .{teller.step});
++    for ([_]f64{ 0.1, 0.5, 0.8, 1.0, 1.5, 2.0 }) |heat| {
++        try out.print("--- heat {d:.1}\n", .{heat});
++        _ = try teller.say(arena, out, 11, .{ .heat = heat }, 48);
++        try out.writeAll("\n");
++    }
++}
++
++/// How many words each way leaves standing, and how much of the chance the crumbs hold.
++fn fieldMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    var rolls: std.Random.DefaultPrng = .init(11);
++    const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
++        .how = .{ .nucleus = 0.9 },
++        .pieces = 40,
++        .start = teller.start,
++    });
++
++    // Walk the finished story again and measure the field the model offered at each place.
++    const room = try arena.alloc(f64, run.options.words);
++    try out.print("the model at step {d}, over {d} places\n\n", .{ teller.step, story.len - teller.start.len });
++    try out.writeAll("  place  top word   top-p 0.9 keeps   the tail (2,048 - 40) holds\n");
++    var tail_total: f64 = 0;
++    var kept_total: f64 = 0;
++    var places: f64 = 0;
++    for (teller.start.len..story.len) |at| {
++        defer _ = teller.scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = teller.scratch.allocator() };
++        const own = try sentences.leaves(&graph, teller.state.net.params);
++        const seen = story[0..at][story[0..at].len -| run.length ..];
++        const row = graph.at(try teller.state.net.scores(&graph, own, seen));
++        const last = row.values[(seen.len - 1) * row.cols ..][0..row.cols];
++
++        graphs.shares(last, room);
++        var sorted = try arena.dupe(f64, room);
++        std.mem.sort(f64, sorted, {}, std.sort.desc(f64));
++        var kept: usize = 0;
++        var mass: f64 = 0;
++        while (kept < sorted.len and mass < 0.9) : (kept += 1) mass += sorted[kept];
++        var tail: f64 = 0;
++        for (sorted[40..]) |chance| tail += chance;
++
++        if (places < 8) try out.print("  {d:5}  {d:.3}      {d:5} words      {d:.3}\n", .{ at, sorted[0], kept, tail });
++        tail_total += tail;
++        kept_total += @floatFromInt(kept);
++        places += 1;
++    }
++    try out.print("\nover all {d:.0} places: top-p 0.9 keeps {d:.1} words on average,\n", .{ places, kept_total / places });
++    try out.print("and the 2,008 words outside the top 40 hold {d:.3} of the chance between them\n", .{tail_total / places});
++}
++
++/// The check from the plan: heat near 0 writes the same story every time, whatever the roll.
++fn steadyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
++    try out.print("the model at step {d}: six seeds, heat 0.01\n\n", .{teller.step});
++    var first: []const u16 = &.{};
++    var all_same = true;
++    for ([_]u64{ 1, 2, 3, 4, 5, 6 }) |seed| {
++        var rolls: std.Random.DefaultPrng = .init(seed);
++        const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
++            .how = .{ .heat = 0.01 },
++            .pieces = 40,
++            .start = teller.start,
++        });
++        if (seed == 1) first = story else all_same = all_same and tell.same(first, story);
++        try out.print("  seed {d}: {s}\n", .{ seed, if (seed == 1) "the story below" else if (tell.same(first, story)) "the same, piece for piece" else "DIFFERENT" });
++    }
++    try out.print("\n{s}\n\n", .{try tell.text(arena, teller.tokenizer, first)});
++    try out.print("all six the same: {}\n\n", .{all_same});
++
++    try out.writeAll("and at heat 1, for contrast:\n");
++    var differ: usize = 0;
++    var warm_first: []const u16 = &.{};
++    for ([_]u64{ 1, 2, 3, 4, 5, 6 }) |seed| {
++        var rolls: std.Random.DefaultPrng = .init(seed);
++        const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
++            .how = .{ .heat = 1 },
++            .pieces = 40,
++            .start = teller.start,
++        });
++        if (seed == 1) warm_first = story else differ += @intFromBool(!tell.same(warm_first, story));
++    }
++    try out.print("  {d} of the other 5 differ from the first\n", .{differ});
++}
++
++/// One place's scores: the pieces the model offers after "Once upon a time there was a little", for the drawings.
++fn rowMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var teller = (try Teller.init(io, arena, out, "Once upon a time there was a little")) orelse return;
++    var graph: Graph = .{ .arena = teller.scratch.allocator() };
++    const own = try sentences.leaves(&graph, teller.state.net.params);
++    const row = graph.at(try teller.state.net.scores(&graph, own, teller.start));
++    const last = row.values[(teller.start.len - 1) * row.cols ..][0..row.cols];
++
++    const chances = try arena.alloc(f64, last.len);
++    graphs.shares(last, chances);
++    const order = try arena.alloc(usize, last.len);
++    for (order, 0..) |*at, i| at.* = i;
++    const By = struct {
++        fn less(c: []const f64, a: usize, b: usize) bool { return c[a] > c[b]; }
++    };
++    std.mem.sort(usize, order, @as([]const f64, chances), By.less);
++
++    try out.print("after \"Once upon a time there was a little\", at step {d}\n\n", .{teller.step});
++    try out.writeAll("  piece                 score     share\n");
++    var running: f64 = 0;
++    for (order[0..14]) |at| {
++        running += chances[at];
++        const word = try tell.text(arena, teller.tokenizer, &.{@intCast(at)});
++        try out.print("  {s:<20} {d:7.3}   {d:.4}   (running {d:.4})\n", .{ word, last[at], chances[at], running });
++    }
++    var tail: f64 = 0;
++    for (order[40..]) |at| tail += chances[at];
++    try out.print("\n  the 2,008 pieces past the top 40 hold {d:.4} between them\n", .{tail});
++}
++
+ fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+     var state = Run.init(io, arena, 6, 1) catch |err| {
+         if (try missing(out, err)) return;
+@@ -245,6 +435,8 @@ test {
+     _ = @import("speed.zig");
+     _ = @import("order.zig");
+     _ = @import("stories.zig");
++    _ = @import("choose.zig");
++    _ = @import("tell.zig");
+     _ = @import("gpt.zig");
+     _ = @import("block.zig");
+     _ = @import("places.zig");
+diff --git src/tell.zig src/tell.zig
+new file mode 100644
+--- /dev/null
++++ src/tell.zig
+@@ -0,0 +1,70 @@
++//! Writing a story: the model gives scores for the next piece, `choose` turns them into one piece, and round it goes.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const Graph = @import("graph.zig").Graph;
++const Gpt = @import("gpt.zig").Gpt;
++const choose = @import("choose.zig");
++const run = @import("run.zig");
++const sentences = @import("sentences.zig");
++const tokens = @import("tokens.zig");
++
++pub const Options = struct {
++    /// How to pick each piece.
++    how: choose.How = .plain,
++    /// How many pieces to write.
++    pieces: usize = 60,
++    /// The piece the story starts from, grown one piece at a time. The model reads at most `run.length` of them.
++    start: []const u16,
++};
++
++/// Writes `options.pieces` pieces, returning them. One pass of the model per piece: the whole story so far is read
++/// again every time, which is what step 40's cache is for.
++pub fn tell(arena: Allocator, scratch: *std.heap.ArenaAllocator, net: *const Gpt, random: std.Random, options: Options) ![]const u16 {
++    var story: std.ArrayList(u16) = .empty;
++    try story.appendSlice(arena, options.start);
++
++    const room = try arena.alloc(f64, run.options.words);
++    for (0..options.pieces) |_| {
++        defer _ = scratch.reset(.retain_capacity);
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const own = try sentences.leaves(&graph, net.params);
++
++        // The model reads a window: the last `run.length` pieces, since that is all it was trained to see.
++        const seen = story.items[story.items.len -| run.length ..];
++        const all = graph.at(try net.scores(&graph, own, seen));
++        const last = all.values[(seen.len - 1) * all.cols ..][0..all.cols];
++
++        try story.append(arena, @intCast(choose.pick(last, options.how, random, room)));
++    }
++    return story.items;
++}
++
++/// The story as text, for printing.
++pub fn text(arena: Allocator, tokenizer: tokens.Tokenizer, pieces: []const u16) ![]const u8 {
++    var back: std.Io.Writer.Allocating = .init(arena);
++    try tokenizer.decode(&back.writer, pieces);
++    return back.written();
++}
++
++/// Whether two stories are the same, piece for piece. The check behind "heat near 0 always gives the same story".
++pub fn same(a: []const u16, b: []const u16) bool {
++    return std.mem.eql(u16, a, b);
++}
++
++test "two stories from the same seed and the same way are the same" {
++    // No model here: `tell` needs trained weights, so this pins the piece of it that can be checked without them.
++    const a = [_]u16{ 1, 2, 3, 4 };
++    const b = [_]u16{ 1, 2, 3, 4 };
++    const c = [_]u16{ 1, 2, 3, 5 };
++    try std.testing.expect(same(&a, &b));
++    try std.testing.expect(!same(&a, &c));
++}

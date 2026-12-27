@@ -22,6 +22,10 @@ pub const Writing = struct {
     texts: []const []const u8,
     answers: []const []const usize,
 
+    pub fn rows(job: Writing) usize {
+        return job.texts.len;
+    }
+
     pub fn run(job: Writing, graph: *Graph, params: []Grid) !Id {
         const own = try sentences.leaves(graph, params);
         var sum = try graph.number(0);

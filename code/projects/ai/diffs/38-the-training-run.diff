@@ -1,0 +1,793 @@
+diff --git src/attention.zig src/attention.zig
+--- src/attention.zig
++++ src/attention.zig
+@@ -58,7 +58,9 @@ fn shrink(graph: *Graph, a: Id, size: f64) !Id {
+ 
+ /// A row for each word, with a single 1. Times the first grid of weights, that picks a vector for each.
+-pub fn oneHot(graph: *Graph, text: []const u8, words: usize) !Id {
++/// A row for each word, with a 1 in its own column. `text` is a list of word numbers, stored as bytes while the
++/// vocabulary is small and as 16-bit numbers once it isn't; nothing else about it changes.
++pub fn oneHot(graph: *Graph, text: anytype, words: usize) !Id {
+     const grid: Grid = try .fixed(graph.arena, text.len, words);
+     for (text, 0..) |word, t| grid.values[t * words + word] = 1;
+     return graph.leaf(grid);
+@@ -173,8 +175,10 @@ test "a later word changes nothing for the earlier ones" {
+     var prng: std.Random.DefaultPrng = .init(30);
+     const finder: Finder = try .init(arena.allocator(), prng.random());
+     var graph: Graph = .{ .arena = arena.allocator() };
+-    const one = graph.at((try finder.read(&graph, &.{ 2, 5, 4, 7, 8 })).scores);
+-    const other = graph.at((try finder.read(&graph, &.{ 2, 5, 4, 1, 8 })).scores);
++    const here: []const u8 = &.{ 2, 5, 4, 7, 8 };
++    const one = graph.at((try finder.read(&graph, here)).scores);
++    const there: []const u8 = &.{ 2, 5, 4, 1, 8 };
++    const other = graph.at((try finder.read(&graph, there)).scores);
+     const same = 3 * Finder.vocabulary;
+     try std.testing.expectEqualSlices(f64, one.values[0..same], other.values[0..same]);
+     try std.testing.expect(!std.mem.eql(f64, one.values[same..], other.values[same..]));
+diff --git src/block.zig src/block.zig
+--- src/block.zig
++++ src/block.zig
+@@ -277,8 +277,10 @@ test "it learns, and nobody looks ahead" {
+     try std.testing.expect(after < before);
+     var graph: Graph = .{ .arena = arena.allocator() };
+     const own = try sentences.leaves(&graph, net.params);
+-    const long = graph.at((try net.read(&graph, own, &.{ 0, 1, 7, 5 })).scores);
+-    const short = graph.at((try net.read(&graph, own, &.{ 0, 1, 7 })).scores);
++    const four: []const u8 = &.{ 0, 1, 7, 5 };
++    const long = graph.at((try net.read(&graph, own, four)).scores);
++    const three: []const u8 = &.{ 0, 1, 7 };
++    const short = graph.at((try net.read(&graph, own, three)).scores);
+     try std.testing.expectEqualSlices(f64, short.values, long.values[0..short.values.len]);
+ }
+diff --git src/gpt.zig src/gpt.zig
+--- src/gpt.zig
++++ src/gpt.zig
+@@ -40,7 +40,7 @@ pub const Gpt = struct {
+ 
+     pub const Read = struct { shares: [][]Id, scores: Id };
+ 
+-    pub fn read(gpt: *const Gpt, graph: *Graph, own: []const Id, text: []const u8) !Read {
++    pub fn read(gpt: *const Gpt, graph: *Graph, own: []const Id, text: anytype) !Read {
+         var words = try graph.dot(try attention.oneHot(graph, text, gpt.params[0].rows), own[0]);
+         const shares = try graph.arena.alloc([]Id, gpt.blocks.len);
+         var from: usize = 1;
+@@ -54,7 +54,7 @@ pub const Gpt = struct {
+         return .{ .shares = shares, .scores = try graph.dot(levelled, own[from + 1]) };
+     }
+ 
+-    pub fn scores(gpt: *const Gpt, graph: *Graph, own: []const Id, text: []const u8) !Id {
++    pub fn scores(gpt: *const Gpt, graph: *Graph, own: []const Id, text: anytype) !Id {
+         return (try gpt.read(graph, own, text)).scores;
+     }
+ };
+@@ -126,8 +126,10 @@ test "nobody looks ahead" {
+     gpt.params[gpt.params.len - 1] = try attention.scatter(arena.allocator(), prng.random(), 16, 24);
+     var graph: Graph = .{ .arena = arena.allocator() };
+     const own = try sentences.leaves(&graph, gpt.params);
+-    const one = graph.at(try gpt.scores(&graph, own, &.{ 0, 1, 8, 16, 2 }));
+-    const other = graph.at(try gpt.scores(&graph, own, &.{ 0, 1, 8, 20, 12 }));
++    const words: []const u8 = &.{ 0, 1, 8, 16, 2 };
++    const one = graph.at(try gpt.scores(&graph, own, words));
++    const changed: []const u8 = &.{ 0, 1, 8, 20, 12 };
++    const other = graph.at(try gpt.scores(&graph, own, changed));
+     try std.testing.expectEqualSlices(f64, one.values[0 .. 3 * 24], other.values[0 .. 3 * 24]);
+     try std.testing.expect(!std.mem.eql(f64, one.values[3 * 24 ..], other.values[3 * 24 ..]));
+ }
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,11 +1,11 @@
+-//! ai: artificial intelligence from the ground up. Step 37: where the training time goes, and what each way of going
+-//! faster gives back. `zig build run` measures it all. `time`, `wide` and `threads` move until you press Ctrl+C.
++//! ai: artificial intelligence from the ground up. Step 38: a training run that lasts hours. `zig build run` shows the
++//! whole step. `rate`, `train` and `resume` move until you press Ctrl+C.
+ 
+ const std = @import("std");
+ const crews = @import("crew.zig");
+ const graphs = @import("graph.zig");
+-const kernels = @import("kernels.zig");
+-const speed = @import("speed.zig");
++const run = @import("run.zig");
++const stories = @import("stories.zig");
+ const Gpt = @import("gpt.zig").Gpt;
+ 
+ pub fn main(init: std.process.Init) !void {
+@@ -16,14 +16,18 @@ pub fn main(init: std.process.Init) !void {
+ 
+     const arena = init.arena.allocator();
+     const args = try init.minimal.args.toSlice(arena);
+-    const Mode = enum { all, time, wide, threads };
++    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check };
+     const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+-        return out.writeAll("time, wide or threads\n");
++        return out.writeAll("time, rate, same, train, resume, jolt or check\n");
+     switch (mode) {
+         .all => try all(init.io, arena, out),
+         .time => try timeMode(init.io, arena, out),
+-        .wide => try wideMode(init.io, out),
+-        .threads => try threadsMode(init.io, arena, out),
++        .rate => try rateMode(init.io, out),
++        .same => try sameMode(init.io, out),
++        .train => try trainMode(init.io, arena, out, args),
++        .@"resume" => try resumeMode(init.io, arena, out, args),
++        .jolt => try joltMode(init.io, arena, out),
++        .check => try checkMode(init.io, arena, out),
+     }
+ }
+ 
+@@ -32,178 +36,211 @@ fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+     try io.sleep(.fromMilliseconds(milliseconds), .awake);
+ }
+ 
+-/// A network of the size stage 8 trains, and a batch of make-believe text to put through it.
+-const Bench = struct {
++/// The model, the stories, and a crew of helpers: everything a step needs.
++const Run = struct {
+     net: Gpt,
+-    texts: [][]const u8,
+-    answers: [][]const usize,
+-    scratch: std.heap.ArenaAllocator,
+-
+-    fn init(arena: std.mem.Allocator) !Bench {
+-        var prng: std.Random.DefaultPrng = .init(37);
+-        const net: Gpt = try .init(arena, prng.random(), speed.options);
+-        const texts, const answers = try speed.invent(arena, prng.random(), speed.batch);
+-        return .{ .net = net, .texts = texts, .answers = answers, .scratch = .init(std.heap.page_allocator) };
+-    }
++    train: []const u16,
++    valid: []const u16,
++    crew: crews.Crew(run.Share),
++    reader: run.Reader,
+ 
+-    /// One batch, with the fastest first one thrown away so the measurement isn't about cold memory.
+-    fn run(bench: *Bench, io: std.Io, rounds: usize) !speed.Split {
+-        _ = try speed.once(io, &bench.scratch, &bench.net, bench.texts, bench.answers);
+-        var total: speed.Split = .{ .forward = 0, .backward = 0, .step = 0 };
+-        for (0..rounds) |_| {
+-            const one = try speed.once(io, &bench.scratch, &bench.net, bench.texts, bench.answers);
+-            total.forward += one.forward;
+-            total.backward += one.backward;
+-            total.step += one.step;
+-        }
+-        const many: f64 = @floatFromInt(rounds);
+-        return .{ .forward = total.forward / many, .backward = total.backward / many, .step = total.step / many };
++    fn init(io: std.Io, arena: std.mem.Allocator, threads: usize, seed: u64) !Run {
++        var rolls: std.Random.DefaultPrng = .init(seed);
++        const net: Gpt = try .init(arena, rolls.random(), run.options);
++        const train = try stories.load(io, arena, "data/train.bin");
++        const valid = try stories.load(io, arena, "data/valid.bin");
++        return .{
++            .net = net,
++            .train = train,
++            .valid = valid,
++            .crew = try .init(arena, threads, net.params),
++            .reader = .init(train, seed),
++        };
+     }
+ };
+ 
++fn weights(net: Gpt) usize {
++    var sum: usize = 0;
++    for (net.params) |param| sum += param.values.len;
++    return sum;
++}
++
++fn missing(out: *std.Io.Writer, err: anyerror) !bool {
++    if (err != error.FileNotFound) return err;
++    try out.writeAll("data/train.bin isn't here. Run step 35's `prepare`, then link or copy train.bin,\n" ++
++        "valid.bin and pieces.bin into a folder called data next to build.zig.\n");
++    return true;
++}
++
+ fn all(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+-    var bench: Bench = try .init(arena);
+-    defer bench.scratch.deinit();
+-    var weights: usize = 0;
+-    for (bench.net.params) |param| weights += param.values.len;
+-    const adds = try speed.mulAdds(&bench.net, &bench.scratch, bench.texts, bench.answers);
+-    try out.print(
+-        "{d} words, {d} numbers a word, {d} blocks: {d} weights\na batch of {d} pieces of writing, {d} words each, asks for {d:.0} million multiply-adds\n\n",
+-        .{ speed.options.words, speed.options.size, speed.options.depth, weights, speed.batch, speed.length, @as(f64, @floatFromInt(adds)) / 1e6 },
+-    );
+-
+-    try out.writeAll("one batch, in one thread, in milliseconds\n\nsoftmax  inner loops  forward  backward   step   batch\n");
+-    for ([_]bool{ false, true }) |once| for ([_]@TypeOf(kernels.way){ .plain, .wide }) |way| {
+-        graphs.softmax_once = once;
+-        kernels.way = way;
+-        const split = try bench.run(io, if (once) 3 else 1);
+-        try out.print("{s:>7}  {t:>11} {d:>8.0} {d:>9.0} {d:>6.0} {d:>7.0}\n", .{
+-            if (once) "once" else "per word",
+-            way,
+-            split.forward,
+-            split.backward,
+-            split.step,
+-            split.forward + split.backward + split.step,
+-        });
++    try rateMode(io, out);
++    try out.writeAll("\n");
++    try timeMode(io, arena, out);
++}
++
++// One step, timed, so a run's length can be worked out before starting it.
++fn timeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var state = Run.init(io, arena, 6, 1) catch |err| {
++        if (try missing(out, err)) return;
++        return err;
+     };
+-    graphs.softmax_once = true;
+-    kernels.way = .wide;
+-
+-    const cores = std.Thread.getCpuCount() catch 1;
+-    const alone = try bench.run(io, 3);
+-    const one = alone.forward + alone.backward + alone.step;
+-    try out.print(
+-        "\nthe same batch over several threads, each with its own graph and its own slopes ({d} threads on this machine)\n\nthreads   batch   speed-up   per thread   spawning and adding up alone\n{d:>7} {d:>7.0} {d:>10.2} {d:>12.0}% {d:>29.1} ms\n",
+-        .{ cores, 1, one, 1.0, 100.0, try speed.overhead(io, arena, &bench.net, 1) },
+-    );
+-    for ([_]usize{ 2, 3, 4, 6, 12 }) |many| {
+-        if (many > cores or speed.batch % many != 0) continue;
+-        const crew: crews.Crew(speed.Writing) = try .init(arena, many, bench.net.params);
+-        defer crew.deinit();
+-        _ = try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
+-        var sum: f64 = 0;
+-        for (0..3) |_| sum += try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
+-        const took = sum / 3;
+-        try out.print("{d:>7} {d:>7.0} {d:>10.2} {d:>12.0}% {d:>29.1} ms\n", .{
+-            many,
+-            took,
+-            one / took,
+-            100 * (one / took) / @as(f64, @floatFromInt(many)),
+-            try speed.overhead(io, arena, &bench.net, many),
+-        });
++    try out.print("{d} weights, {d} pieces of training text, {d} to check against\n", .{
++        weights(state.net), state.train.len, state.valid.len,
++    });
++    try out.print("a step is {d} windows of {d} words: {d} words\n\n", .{ run.batch, run.length, run.batch * run.length });
++    const schedule: run.Schedule = .{ .steps = 1000 };
++    try out.writeAll(" step   loss     rate    slopes   seconds\n");
++    for (0..5) |at| {
++        const did = try run.step(io, arena, &state.net, state.crew, &state.reader, schedule, at, 1);
++        try out.print("{d:5}  {d:.3}  {e:.2}  {d:8.2}  {d:8.2}\n", .{ at, did.loss, did.rate, did.slopes, did.seconds });
++        try out.flush();
+     }
+ }
+ 
+-/// The three parts of a batch, as a bar each, with the two improvements switched on in turn.
+-fn timeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+-    var bench: Bench = try .init(arena);
+-    defer bench.scratch.deinit();
+-    const ways = [_]struct { once: bool, way: @TypeOf(kernels.way), name: []const u8 }{
+-        .{ .once = false, .way = .plain, .name = "as it was" },
+-        .{ .once = true, .way = .plain, .name = "softmax once a row" },
+-        .{ .once = true, .way = .wide, .name = "and four numbers at a time" },
++// The rate at every step of a 20,000-step run, as a drawing.
++fn rateMode(io: std.Io, out: *std.Io.Writer) !void {
++    const schedule: run.Schedule = .{ .steps = 20_000 };
++    try out.writeAll("the rate over a run of 20,000 steps\n\n");
++    const rows = 12;
++    const columns = 60;
++    var picture: [rows][columns]u8 = undefined;
++    for (&picture) |*row| @memset(row, ' ');
++    for (0..columns) |x| {
++        const at = x * schedule.steps / columns;
++        const rate = schedule.rate(at);
++        const y = rows - 1 - @as(usize, @intFromFloat(@round((rows - 1) * rate / schedule.top)));
++        picture[y][x] = '*';
++    }
++    for (picture, 0..) |row, y| {
++        const top = schedule.top * @as(f64, @floatFromInt(rows - 1 - y)) / (rows - 1);
++        try out.print("{e:8.1}  {s}\n", .{ top, row });
++    }
++    try out.print("{s:10}{d}{s:>58}\n", .{ "", 0, "20,000" });
++    try pause(io, out, 10);
++}
++
++// The published 1.297 is a loss over 512 pieces. This is what it asks of a run over any other vocabulary.
++fn sameMode(io: std.Io, out: *std.Io.Writer) !void {
++    const published = 1.297;
++    const theirs = run.bitsPerCharacter(published, 2.37);
++    try out.print("the 260K model: {d:.3} nats a piece over 512 pieces, {d:.4} bits a character\n\n", .{ published, theirs });
++    try out.writeAll("pieces   bytes a piece   the same reading, in nats a piece\n");
++    for (run.cuttings) |cutting| {
++        try out.print("{d:6}   {d:13.2}   {d:33.3}\n", .{ cutting.size, cutting.bytes, run.natsPerPiece(theirs, cutting.bytes) });
++        try pause(io, out, 120);
++    }
++    try out.writeAll("\nSo this run, over 2,048 pieces, is aiming at 2.146, not 1.297.\n");
++}
++
++fn trainMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []const []const u8) !void {
++    const steps = if (args.len > 2) try std.fmt.parseInt(usize, args[2], 10) else 2000;
++    var state = Run.init(io, arena, 6, 1) catch |err| {
++        if (try missing(out, err)) return;
++        return err;
+     };
+-    var found: [ways.len]speed.Split = undefined;
+-    var most: f64 = 1;
+-    while (true) {
+-        for (ways, 0..) |one, i| {
+-            graphs.softmax_once = one.once;
+-            kernels.way = one.way;
+-            found[i] = try bench.run(io, if (one.once) 3 else 1);
+-            most = @max(most, found[i].forward + found[i].backward + found[i].step);
+-            try out.writeAll("\x1b[2J\x1b[Hone batch, in one thread\n\n");
+-            for (ways[0 .. i + 1], found[0 .. i + 1]) |which, split| {
+-                const whole = split.forward + split.backward + split.step;
+-                try out.print("{s:<28}", .{which.name});
+-                for (0..@intFromFloat(@round(40 * whole / most))) |_| try out.writeAll("█");
+-                try out.print(" {d:.0} ms\n", .{whole});
+-                try out.print("{s:28}  forward {d:.0}, backward {d:.0}, step {d:.0}\n\n", .{ "", split.forward, split.backward, split.step });
+-            }
+-            try pause(io, out, 1200);
++    try loop(io, arena, out, &state, .{ .steps = steps }, 0, steps);
++}
++
++fn resumeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []const []const u8) !void {
++    const steps = if (args.len > 2) try std.fmt.parseInt(usize, args[2], 10) else 2000;
++    var state = Run.init(io, arena, 6, 1) catch |err| {
++        if (try missing(out, err)) return;
++        return err;
++    };
++    const mark = run.load(io, arena, "run.net", &state.net, .everything) catch |err| {
++        if (err == error.FileNotFound) {
++            try out.writeAll("run.net isn't here: `train` writes it.\n");
++            return;
+         }
+-        try pause(io, out, 2500);
+-    }
++        return err;
++    };
++    // The reader is wound forward to where it was, so the run carries on with windows it hasn't seen.
++    state.reader = .init(state.train, mark.seed);
++    var scratch: std.heap.ArenaAllocator = .init(arena);
++    defer scratch.deinit();
++    for (0..mark.step * (run.batch)) |_| _ = try state.reader.next(scratch.allocator());
++    try out.print("carrying on from step {d}, where the loss was {d:.3}\n\n", .{ mark.step, mark.loss });
++    try loop(io, arena, out, &state, .{ .steps = steps }, mark.step, steps);
+ }
+-
+-/// One number at a time against four, on the loop that matters most.
+-fn wideMode(io: std.Io, out: *std.Io.Writer) !void {
+-    var at: usize = 0;
+-    while (true) {
+-        for ([_]usize{ 1, kernels.wide }) |lanes| {
+-            at = 0;
+-            while (at < 32) : (at += lanes) {
+-                try out.print("\x1b[2J\x1b[H{d} number{s} at a time\n\nout += v * in\n\n", .{ lanes, if (lanes == 1) "" else "s" });
+-                for (0..32) |i| {
+-                    const inside = i >= at and i < at + lanes;
+-                    try out.print("{s}{s}\x1b[0m", .{ if (inside) "\x1b[32m" else "", if (i < at) "█" else if (inside) "▓" else "░" });
+-                }
+-                try out.print("\n\n{d} of 32 done\n", .{@min(32, at + lanes)});
+-                try pause(io, out, if (lanes == 1) 90 else 260);
+-            }
+-            try pause(io, out, 900);
++
++fn loop(
++    io: std.Io,
++    arena: std.mem.Allocator,
++    out: *std.Io.Writer,
++    state: *Run,
++    schedule: run.Schedule,
++    from: usize,
++    steps: usize,
++) !void {
++    try out.print("{d} weights, a step of {d} windows of {d} words, {d} helpers\n\n", .{
++        weights(state.net), run.batch, run.length, state.crew.helpers.len,
++    });
++    try out.writeAll(" step   loss     rate    slopes   seconds\n");
++    var at = from;
++    while (at < steps) : (at += 1) {
++        const did = try run.step(io, arena, &state.net, state.crew, &state.reader, schedule, at, 1);
++        if (at % 10 == 0 or at + 1 == steps) {
++            try out.print("{d:5}  {d:.3}  {e:.2}  {d:8.2}  {d:8.2}\n", .{ at, did.loss, did.rate, did.slopes, did.seconds });
++            try out.flush();
++        }
++        if ((at + 1) % 200 == 0 or at + 1 == steps) {
++            try run.save(io, "run.net", state.net, .{ .step = at + 1, .seed = 1, .count = state.net.optimizer.count, .loss = did.loss });
+         }
+     }
+ }
+-
+-/// Helpers taking a share of the batch each, and what the clock says.
+-fn threadsMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+-    var bench: Bench = try .init(arena);
+-    defer bench.scratch.deinit();
+-    const cores = std.Thread.getCpuCount() catch 1;
+-    const alone = try bench.run(io, 2);
+-    const one = alone.forward + alone.backward + alone.step;
+-    while (true) {
+-        for ([_]usize{ 1, 2, 3, 4, 6, 12 }) |many| {
+-            if (many > cores or speed.batch % many != 0) continue;
+-            var took = one;
+-            if (many > 1) {
+-                const crew: crews.Crew(speed.Writing) = try .init(arena, many, bench.net.params);
+-                defer crew.deinit();
+-                _ = try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
+-                took = try speed.together(io, crew, &bench.net, bench.texts, bench.answers);
+-            }
+-            try out.print("\x1b[2J\x1b[H{d} thread{s}, {d} pieces of writing each\n\n", .{ many, if (many == 1) "" else "s", speed.batch / many });
+-            for (0..many) |_| {
+-                for (0..speed.batch / many) |_| try out.writeAll("█");
+-                try out.writeAll("\n");
++
++// What a checkpoint without Adam's averages costs: the same weights, carried on both ways, side by side.
++fn joltMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var losses: [2][12]f64 = undefined;
++    for ([_]run.Keep{ .everything, .weights_only }, 0..) |keep, which| {
++        var state = Run.init(io, arena, 6, 1) catch |err| {
++            if (try missing(out, err)) return;
++            return err;
++        };
++        const mark = run.load(io, arena, "run.net", &state.net, keep) catch |err| {
++            if (err == error.FileNotFound) {
++                try out.writeAll("run.net isn't here: `train` writes it.\n");
++                return;
+             }
+-            try out.print("\n{d:.0} ms, {d:.2} times as fast as one thread, {d:.0}% of ideal\n", .{ took, one / took, 100 * (one / took) / @as(f64, @floatFromInt(many)) });
+-            try pause(io, out, 1600);
++            return err;
++        };
++        var scratch: std.heap.ArenaAllocator = .init(arena);
++        defer scratch.deinit();
++        state.reader = .init(state.train, mark.seed);
++        for (0..mark.step * run.batch) |_| _ = try state.reader.next(scratch.allocator());
++        const schedule: run.Schedule = .{ .steps = 60_000 };
++        for (&losses[which]) |*loss| {
++            const did = try run.step(io, arena, &state.net, state.crew, &state.reader, schedule, mark.step, 1);
++            loss.* = did.loss;
+         }
+-        try pause(io, out, 1500);
++        if (which == 0) try out.print("carrying on from step {d}, where the loss was {d:.4}\n\n", .{ mark.step, mark.loss });
+     }
++    try out.writeAll("step   everything   weights only\n");
++    for (losses[0], losses[1], 0..) |whole, bare, i| {
++        try out.print("{d:4}    {d:9.4}      {d:9.4}\n", .{ i + 1, whole, bare });
++    }
++}
++
++fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
++    var state = Run.init(io, arena, 6, 1) catch |err| {
++        if (try missing(out, err)) return;
++        return err;
++    };
++    const mark = run.load(io, arena, "run.net", &state.net, .everything) catch |err| {
++        if (err == error.FileNotFound) {
++            try out.writeAll("run.net isn't here: `train` writes it.\n");
++            return;
++        }
++        return err;
++    };
++    const loss = try run.check(arena, &state.net, state.valid, 40);
++    try out.print("at step {d}: {d:.4} nats a piece on text it never learned from\n", .{ mark.step, loss });
++    try out.print("{d:.4} bits a character, at 3.92 bytes a piece\n", .{run.bitsPerCharacter(loss, 3.92)});
+ }
+ 
+ test {
+     _ = @import("adjectives.zig");
++    _ = @import("run.zig");
+     _ = @import("kernels.zig");
+     _ = @import("speed.zig");
+     _ = @import("order.zig");
+diff --git src/run.zig src/run.zig
+new file mode 100644
+--- /dev/null
++++ src/run.zig
+@@ -0,0 +1,330 @@
++//! A training run that lasts hours: where each batch comes from, how fast to learn at each step, and how to stop it
++//! and start it again without the loss noticing.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const crews = @import("crew.zig");
++const graphs = @import("graph.zig");
++const sentences = @import("sentences.zig");
++const stories = @import("stories.zig");
++const Gpt = @import("gpt.zig").Gpt;
++const Graph = graphs.Graph;
++const Grid = graphs.Grid;
++const Id = graphs.Id;
++const clip = @import("recall.zig").clip;
++
++/// The shape of the model: 2,048 pieces, 64 numbers a word, five blocks of eight heads. The same shape as the 260K
++/// model this run is aimed at, over the vocabulary stage 8 cut the stories into.
++pub const options: Gpt.Options = .{ .words = 2048, .size = 64, .heads = 8, .depth = 5 };
++/// How many words the model reads at once, and how many windows one step learns from.
++pub const length = 128;
++pub const batch = 24;
++
++/// A piece of the stories: `length` words to read, and for each one the word that came next.
++pub const Window = struct {
++    text: []const u16,
++    answers: []const usize,
++
++    /// A window starting anywhere in `pieces`. `arena` holds only the answers; the text is the file itself.
++    pub fn at(arena: Allocator, pieces: []const u16, from: usize) !Window {
++        const text = pieces[from..][0..length];
++        const answers = try arena.alloc(usize, length);
++        for (answers, pieces[from + 1 ..][0..length]) |*answer, next| answer.* = next;
++        return .{ .text = text, .answers = answers };
++    }
++};
++
++/// Windows taken at random from the file. The same seed gives the same windows in the same order, which is what lets a
++/// run that stopped carry on where it was.
++pub const Reader = struct {
++    pieces: []const u16,
++    rolls: std.Random.DefaultPrng,
++
++    pub fn init(pieces: []const u16, seed: u64) Reader {
++        return .{ .pieces = pieces, .rolls = .init(seed) };
++    }
++
++    pub fn next(reader: *Reader, arena: Allocator) !Window {
++        const last = reader.pieces.len - length - 1;
++        return Window.at(arena, reader.pieces, reader.rolls.random().uintLessThan(usize, last));
++    }
++};
++
++/// One helper's share of a step: a few windows, each read and guessed word by word.
++pub const Share = struct {
++    net: *const Gpt,
++    windows: []const Window,
++
++    pub fn run(job: Share, graph: *Graph, params: []Grid) !Id {
++        const own = try sentences.leaves(graph, params);
++        var sum = try graph.number(0);
++        for (job.windows) |window| {
++            sum = try graph.add(sum, try graph.cost(try job.net.scores(graph, own, window.text), window.answers));
++        }
++        return graph.times(sum, try graph.number(1 / @as(f64, @floatFromInt(job.windows.len))));
++    }
++};
++
++/// How fast to learn at each step. Nothing moves far at the start, while the averages Adam keeps are still empty, and
++/// the last steps are small enough to settle into a dip rather than bounce around it.
++pub const Schedule = struct {
++    top: f64 = 1e-3,
++    floor: f64 = 1e-4,
++    warm: usize = 200,
++    steps: usize,
++
++    pub fn rate(schedule: Schedule, at: usize) f64 {
++        const warm: f64 = @floatFromInt(schedule.warm);
++        if (at < schedule.warm) return schedule.top * (@as(f64, @floatFromInt(at)) + 1) / warm;
++        const left: f64 = @floatFromInt(schedule.steps - schedule.warm);
++        const through = @min(1, (@as(f64, @floatFromInt(at)) - warm) / left);
++        return schedule.floor + 0.5 * (schedule.top - schedule.floor) * (1 + @cos(std.math.pi * through));
++    }
++};
++
++/// Everything a run needs to carry on: which step it had reached, which windows it had read, and how large Adam's
++/// averages had grown. The weights alone are not enough, as the step shows.
++pub const Mark = struct {
++    step: usize,
++    seed: u64,
++    count: f64,
++    loss: f64,
++};
++
++const magic = "zigrun1\n";
++
++/// The weights, Adam's two averages, and the mark, in one file.
++pub fn save(io: std.Io, name: []const u8, net: Gpt, mark: Mark) !void {
++    var buffer: [64 * 1024]u8 = undefined;
++    var file = try std.Io.Dir.cwd().createFile(io, name, .{});
++    defer file.close(io);
++    var writer = file.writer(io, &buffer);
++    const out = &writer.interface;
++    try out.writeAll(magic);
++    try out.writeInt(u64, mark.step, .little);
++    try out.writeInt(u64, mark.seed, .little);
++    try out.writeAll(std.mem.asBytes(&mark.count));
++    try out.writeAll(std.mem.asBytes(&mark.loss));
++    for (net.params) |param| try out.writeAll(std.mem.sliceAsBytes(param.values));
++    try out.writeAll(std.mem.sliceAsBytes(net.optimizer.means));
++    try out.writeAll(std.mem.sliceAsBytes(net.optimizer.squares));
++    try out.flush();
++}
++
++/// How much of a checkpoint to read back. `weights_only` is what a run saves if nobody thinks about Adam, and the step
++/// measures what it costs.
++pub const Keep = enum { everything, weights_only };
++
++/// Reads one back into a model of the same shape.
++pub fn load(io: std.Io, arena: Allocator, name: []const u8, net: *Gpt, keep: Keep) !Mark {
++    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, name, arena, .limited(4_000_000_000));
++    if (bytes.len < 32 + magic.len or !std.mem.eql(u8, bytes[0..magic.len], magic)) return error.NotACheckpoint;
++    var at: usize = magic.len;
++    const mark: Mark = .{
++        .step = std.mem.readInt(u64, bytes[at..][0..8], .little),
++        .seed = std.mem.readInt(u64, bytes[at + 8 ..][0..8], .little),
++        .count = std.mem.bytesToValue(f64, bytes[at + 16 ..][0..8]),
++        .loss = std.mem.bytesToValue(f64, bytes[at + 24 ..][0..8]),
++    };
++    at += 32;
++    for (net.params) |param| {
++        const size = param.values.len * @sizeOf(f64);
++        if (at + size > bytes.len) return error.CheckpointTooShort;
++        @memcpy(std.mem.sliceAsBytes(param.values), bytes[at..][0..size]);
++        at += size;
++    }
++    if (keep == .weights_only) return mark;
++    for ([_][]f64{ net.optimizer.means, net.optimizer.squares }) |part| {
++        const size = part.len * @sizeOf(f64);
++        if (at + size > bytes.len) return error.CheckpointTooShort;
++        @memcpy(std.mem.sliceAsBytes(part), bytes[at..][0..size]);
++        at += size;
++    }
++    net.optimizer.count = mark.count;
++    return mark;
++}
++
++/// What one step did, for the line the run prints.
++pub const Step = struct { loss: f64, rate: f64, slopes: f64, seconds: f64 };
++
++/// One step: `batch` windows shared out over the helpers, their slopes added up, clipped, and one move.
++pub fn step(
++    io: std.Io,
++    arena: Allocator,
++    net: *Gpt,
++    crew: crews.Crew(Share),
++    reader: *Reader,
++    schedule: Schedule,
++    at: usize,
++    limit: f64,
++) !Step {
++    var scratch: std.heap.ArenaAllocator = .init(arena);
++    defer scratch.deinit();
++    const each = batch / crew.helpers.len;
++    const jobs = try scratch.allocator().alloc(Share, crew.helpers.len);
++    for (jobs) |*job| {
++        const windows = try scratch.allocator().alloc(Window, each);
++        for (windows) |*window| window.* = try reader.next(scratch.allocator());
++        job.* = .{ .net = net, .windows = windows };
++    }
++    var clock: std.Io.Timestamp = .now(io, .awake);
++    const loss = try crew.slopes(net.params, jobs);
++    const length_of_slopes = clip(net.params, limit);
++    net.optimizer.rate = schedule.rate(at);
++    net.optimizer.step(net.params);
++    const nanoseconds: f64 = @floatFromInt(clock.untilNow(io, .awake).toNanoseconds());
++    return .{ .loss = loss, .rate = net.optimizer.rate, .slopes = length_of_slopes, .seconds = nanoseconds / 1e9 };
++}
++
++/// The loss on text the run never learns from, over `many` windows taken in the same order every time, so two runs can
++/// be compared.
++pub fn check(arena: Allocator, net: *const Gpt, pieces: []const u16, many: usize) !f64 {
++    var scratch: std.heap.ArenaAllocator = .init(arena);
++    defer scratch.deinit();
++    var reader: Reader = .init(pieces, 20_261_227);
++    var sum: f64 = 0;
++    for (0..many) |_| {
++        var graph: Graph = .{ .arena = scratch.allocator() };
++        const window = try reader.next(scratch.allocator());
++        const own = try sentences.leaves(&graph, net.params);
++        const cost = try graph.cost(try net.scores(&graph, own, window.text), window.answers);
++        sum += graph.at(cost).values[0];
++        _ = scratch.reset(.retain_capacity);
++    }
++    return sum / @as(f64, @floatFromInt(many));
++}
++
++/// A vocabulary, and how long a piece of it is in bytes, measured in step 35 on stories the tokenizer never learned from.
++pub const Cutting = struct { size: usize, bytes: f64 };
++
++pub const cuttings = [_]Cutting{
++    .{ .size = 256, .bytes = 1.0 },
++    .{ .size = 512, .bytes = 2.37 },
++    .{ .size = 1024, .bytes = 3.22 },
++    .{ .size = 2048, .bytes = 3.92 },
++    .{ .size = 4096, .bytes = 4.44 },
++    .{ .size = 8192, .bytes = 4.81 },
++    .{ .size = 16384, .bytes = 5.0 },
++};
++
++/// A loss in nats a piece says nothing on its own: it depends on how the text was cut up. Bits a character is the same
++/// quantity with the cutting divided out, so two models over different vocabularies can be compared.
++pub fn bitsPerCharacter(nats_per_piece: f64, bytes_per_piece: f64) f64 {
++    return nats_per_piece / @log(2.0) / bytes_per_piece;
++}
++
++/// And back: the loss a run over `bytes`-long pieces has to reach to be as good as `bits` a character.
++pub fn natsPerPiece(bits: f64, bytes_per_piece: f64) f64 {
++    return bits * @log(2.0) * bytes_per_piece;
++}
++
++test "the rate warms up, then falls to the floor" {
++    const schedule: Schedule = .{ .top = 1e-3, .floor = 1e-4, .warm = 100, .steps = 1100 };
++    try std.testing.expectApproxEqAbs(1e-5, schedule.rate(0), 1e-12);
++    try std.testing.expectApproxEqAbs(1e-3, schedule.rate(99), 1e-12);
++    try std.testing.expectApproxEqAbs(1e-3, schedule.rate(100), 1e-12);
++    // Halfway down the curve is halfway between the top and the floor.
++    try std.testing.expectApproxEqAbs(5.5e-4, schedule.rate(600), 1e-9);
++    try std.testing.expectApproxEqAbs(1e-4, schedule.rate(1100), 1e-12);
++    // And it stays there if the run goes on past its length.
++    try std.testing.expectApproxEqAbs(1e-4, schedule.rate(2000), 1e-12);
++}
++
++test "the same seed reads the same windows" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const pieces = try arena.allocator().alloc(u16, 4 * length);
++    for (pieces, 0..) |*piece, i| piece.* = @intCast(i % 2048);
++    var one: Reader = .init(pieces, 7);
++    var other: Reader = .init(pieces, 7);
++    for (0..5) |_| {
++        const a = try one.next(arena.allocator());
++        const b = try other.next(arena.allocator());
++        try std.testing.expectEqualSlices(u16, a.text, b.text);
++        try std.testing.expectEqualSlices(usize, a.answers, b.answers);
++    }
++}
++
++test "every answer is the word after the one read" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const pieces = try arena.allocator().alloc(u16, 3 * length);
++    for (pieces, 0..) |*piece, i| piece.* = @intCast(i % 2048);
++    const window = try Window.at(arena.allocator(), pieces, 11);
++    for (window.text, window.answers, 0..) |word, answer, t| {
++        try std.testing.expectEqual(@as(usize, word), pieces[11 + t]);
++        try std.testing.expectEqual(answer, pieces[11 + t + 1]);
++    }
++}
++
++test "a checkpoint carries the weights and Adam's averages" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const small: Gpt.Options = .{ .words = 32, .size = 8, .heads = 2, .depth = 1 };
++    var rolls: std.Random.DefaultPrng = .init(3);
++    var net: Gpt = try .init(arena.allocator(), rolls.random(), small);
++    // Something to save: weights that aren't their starting values, and averages that aren't empty.
++    for (net.params) |param| for (param.values, 0..) |*value, i| {
++        value.* = @as(f64, @floatFromInt(i % 7)) / 10;
++    };
++    for (net.optimizer.means, 0..) |*mean, i| mean.* = @as(f64, @floatFromInt(i % 5)) / 100;
++    for (net.optimizer.squares, 0..) |*square, i| square.* = @as(f64, @floatFromInt(i % 3)) / 1000;
++    net.optimizer.count = 42;
++
++    const path = ".test-checkpoint.net";
++    defer std.Io.Dir.cwd().deleteFile(std.Io.Threaded.global_single_threaded.io(), path) catch {};
++    try save(std.Io.Threaded.global_single_threaded.io(), path, net, .{ .step = 17, .seed = 99, .count = 42, .loss = 1.234 });
++
++    var back: Gpt = try .init(arena.allocator(), rolls.random(), small);
++    const mark = try load(std.Io.Threaded.global_single_threaded.io(), arena.allocator(), path, &back, .everything);
++    try std.testing.expectEqual(@as(usize, 17), mark.step);
++    try std.testing.expectEqual(@as(u64, 99), mark.seed);
++    try std.testing.expectEqual(@as(f64, 1.234), mark.loss);
++    try std.testing.expectEqual(@as(f64, 42), back.optimizer.count);
++    for (net.params, back.params) |param, same| try std.testing.expectEqualSlices(f64, param.values, same.values);
++    try std.testing.expectEqualSlices(f64, net.optimizer.means, back.optimizer.means);
++    try std.testing.expectEqualSlices(f64, net.optimizer.squares, back.optimizer.squares);
++}
++
++test "weights only leaves Adam's averages empty" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const small: Gpt.Options = .{ .words = 32, .size = 8, .heads = 2, .depth = 1 };
++    var rolls: std.Random.DefaultPrng = .init(3);
++    var net: Gpt = try .init(arena.allocator(), rolls.random(), small);
++    for (net.optimizer.means) |*mean| mean.* = 0.5;
++    for (net.optimizer.squares) |*square| square.* = 0.25;
++    net.optimizer.count = 900;
++    const path = ".test-weights-only.net";
++    const io = std.Io.Threaded.global_single_threaded.io();
++    defer std.Io.Dir.cwd().deleteFile(io, path) catch {};
++    try save(io, path, net, .{ .step = 5, .seed = 1, .count = 900, .loss = 2 });
++
++    var back: Gpt = try .init(arena.allocator(), rolls.random(), small);
++    _ = try load(io, arena.allocator(), path, &back, .weights_only);
++    for (net.params, back.params) |param, same| try std.testing.expectEqualSlices(f64, param.values, same.values);
++    // The weights came back; the averages and the count did not.
++    try std.testing.expectEqual(@as(f64, 0), back.optimizer.count);
++    for (back.optimizer.means) |mean| try std.testing.expectEqual(@as(f64, 0), mean);
++    for (back.optimizer.squares) |square| try std.testing.expectEqual(@as(f64, 0), square);
++}
++
++test "bits a character divides the cutting out" {
++    // Two models with the same bits a character, cut up differently: 1.297 nats over 3.2-byte pieces is the same
++    // reading as 1.590 nats over 3.92-byte pieces.
++    const one = bitsPerCharacter(1.297, 3.2);
++    const other = bitsPerCharacter(1.590, 3.92);
++    try std.testing.expectApproxEqAbs(one, other, 0.001);
++}

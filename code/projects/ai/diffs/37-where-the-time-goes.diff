@@ -1,34 +1,29 @@
 diff --git src/crew.zig src/crew.zig
 --- src/crew.zig
 +++ src/crew.zig
-@@ -11,73 +11,88 @@ const Pictures = @import("digits.zig").Pictures;
+@@ -11,73 +11,101 @@ const Pictures = @import("digits.zig").Pictures;
  const training = @import("training.zig");
  
 -pub const Crew = struct {
 -    helpers: []Helper,
-+/// Several threads that find the slopes of a batch together. `Job` says what one helper does: it holds whatever that
-+/// piece of work needs and has `run(graph, params) !Id`, which builds the graph with those weights and returns the loss.
-+pub fn Crew(comptime Job: type) type {
-+    return struct {
-+        helpers: []Helper,
- 
+-
 -    /// The weights are the same for all helpers. But each one collects its slopes in a place of its own, so nobody gets in the
 -    /// way of the others.
 -    const Helper = struct {
 -        scratch: std.heap.ArenaAllocator,
 -        params: []Grid,
 -        result: anyerror!f64 = 0,
-+        const Self = @This();
- 
+-
 -        fn work(helper: *Helper, net: anytype, inputs: Grid, answers: []const usize) void {
 -            helper.result = helper.learn(net, inputs, answers);
 -        }
-+        /// The weights are the same for all helpers. But each one collects its slopes in a place of its own, so nobody gets in the
-+        /// way of the others.
-+        const Helper = struct {
-+            scratch: std.heap.ArenaAllocator,
-+            params: []Grid,
-+            result: anyerror!f64 = 0,
++/// Several threads that find the slopes of a batch together. `Job` says what one helper does: it holds whatever that
++/// piece of work needs, has `run(graph, params) !Id`, which builds the graph with those weights and returns the loss,
++/// and `rows()`, how many rows that loss is the mean of — the crew weights by it, since the helpers' shares are only
++/// equal when their jobs are.
++pub fn Crew(comptime Job: type) type {
++    return struct {
++        helpers: []Helper,
  
 -        fn learn(helper: *Helper, net: anytype, inputs: Grid, answers: []const usize) !f64 {
 -            defer _ = helper.scratch.reset(.retain_capacity);
@@ -40,9 +35,7 @@ diff --git src/crew.zig src/crew.zig
 -            return graph.at(loss).values[0];
 -        }
 -    };
-+            fn work(helper: *Helper, job: Job) void {
-+                helper.result = helper.learn(job);
-+            }
++        const Self = @This();
  
 -    pub fn init(arena: Allocator, count: usize, params: []const Grid) !Crew {
 -        const helpers = try arena.alloc(Helper, count);
@@ -51,21 +44,32 @@ diff --git src/crew.zig src/crew.zig
 -            for (helper.params) |*param| {
 -                param.slopes = try arena.alloc(f64, param.values.len);
 -                @memset(param.slopes, 0);
++        /// The weights are the same for all helpers. But each one collects its slopes in a place of its own, so nobody gets in the
++        /// way of the others.
++        const Helper = struct {
++            scratch: std.heap.ArenaAllocator,
++            params: []Grid,
++            result: anyerror!f64 = 0,
++
++            fn work(helper: *Helper, job: Job) void {
++                helper.result = helper.learn(job);
+             }
+-        }
+-        return .{ .helpers = helpers };
+-    }
+ 
+-    pub fn deinit(crew: Crew) void {
+-        for (crew.helpers) |helper| helper.scratch.deinit();
+-    }
 +            fn learn(helper: *Helper, job: Job) !f64 {
 +                defer _ = helper.scratch.reset(.retain_capacity);
 +                var graph: Graph = .{ .arena = helper.scratch.allocator() };
 +                const loss = try job.run(&graph, helper.params);
 +                graph.backward(loss);
 +                return graph.at(loss).values[0];
-             }
--        }
--        return .{ .helpers = helpers };
--    }
++            }
 +        };
- 
--    pub fn deinit(crew: Crew) void {
--        for (crew.helpers) |helper| helper.scratch.deinit();
--    }
++
 +        pub fn init(arena: Allocator, count: usize, params: []const Grid) !Self {
 +            const helpers = try arena.alloc(Helper, count);
 +            for (helpers) |*helper| {
@@ -109,15 +113,22 @@ diff --git src/crew.zig src/crew.zig
 +            var threads: [64]std.Thread = undefined;
 +            var started: usize = 0;
 +            defer for (threads[0..started]) |thread| thread.join();
-+            for (crew.helpers, jobs, 0..) |*helper, job, i| {
-+                threads[i] = try std.Thread.spawn(.{}, Helper.work, .{ helper, job });
++            var rows: usize = 0;
++            for (jobs) |job| rows += job.rows();
++            std.debug.assert(rows > 0);
++            for (crew.helpers, jobs) |*helper, job| {
++                if (job.rows() == 0) continue; // a batch smaller than the crew leaves someone idle
++                threads[started] = try std.Thread.spawn(.{}, Helper.work, .{ helper, job });
 +                started += 1;
 +            }
 +            for (threads[0..started]) |thread| thread.join();
 +            started = 0;
 +            var loss: f64 = 0;
-+            const share = 1 / @as(f64, @floatFromInt(crew.helpers.len));
-+            for (crew.helpers) |helper| {
++            // By rows, not by helper: an equal share is only right when the jobs are the same size, and after
++            // the remainder is dealt out they are not.
++            for (crew.helpers, jobs) |helper, job| {
++                if (job.rows() == 0) continue;
++                const share = @as(f64, @floatFromInt(job.rows())) / @as(f64, @floatFromInt(rows));
 +                loss += share * try helper.result;
 +                for (params, helper.params) |param, own| {
 +                    for (param.slopes, own.slopes) |*sum, *slope| {
@@ -138,13 +149,17 @@ diff --git src/crew.zig src/crew.zig
 +    inputs: Grid,
 +    answers: []const usize,
 +
++    pub fn rows(job: Batch) usize {
++        return job.inputs.rows;
++    }
++
 +    pub fn run(job: Batch, graph: *Graph, params: []Grid) !graphs.Id {
 +        var own = job.net;
 +        own.params = params;
 +        return graph.cost(try own.forward(graph, job.inputs), job.answers);
      }
  };
-@@ -85,7 +100,7 @@ pub const Crew = struct {
+@@ -85,7 +113,7 @@ pub const Crew = struct {
  /// One round, as in training.zig, but with a crew. `vary` may change each picture before the network gets it.
  pub fn round(
 -    crew: Crew,
@@ -152,23 +167,30 @@ diff --git src/crew.zig src/crew.zig
      scratch: *std.heap.ArenaAllocator,
      net: anytype,
      optimizer: *Optimizer,
-@@ -104,7 +119,14 @@ pub fn round(
-         const answers = try scratch.allocator().alloc(usize, size);
-         training.fill(pictures, order[b * size ..][0..size], inputs, answers);
-         if (vary) |change| for (0..size) |row| change(random, inputs.values[3072 * row ..][0..3072]);
+@@ -108,7 +136,21 @@ pub fn round(
+         const answers = try scratch.allocator().alloc(usize, many);
+         training.fill(pictures, order[start..][0..many], inputs, answers);
+         if (vary) |change| for (0..many) |row| change(random, inputs.values[3072 * row ..][0..3072]);
 -        sum += try crew.slopes(net, inputs, answers);
++        // The rows a batch does not divide evenly go one each to the first helpers, rather than off the end.
 +        const jobs = try scratch.allocator().alloc(Batch, crew.helpers.len);
-+        const part = size / jobs.len;
-+        for (jobs, 0..) |*job, i| job.* = .{
-+            .net = net,
-+            .inputs = .{ .rows = part, .cols = inputs.cols, .values = inputs.values[i * part * inputs.cols ..][0 .. part * inputs.cols], .slopes = &.{} },
-+            .answers = answers[i * part ..][0..part],
-+        };
++        const part = many / jobs.len;
++        const over = many % jobs.len;
++        var row: usize = 0;
++        for (jobs, 0..) |*job, i| {
++            const rows = part + @intFromBool(i < over);
++            job.* = .{
++                .net = net,
++                .inputs = .{ .rows = rows, .cols = inputs.cols, .values = inputs.values[row * inputs.cols ..][0 .. rows * inputs.cols], .slopes = &.{} },
++                .answers = answers[row..][0..rows],
++            };
++            row += rows;
++        }
 +        sum += try crew.slopes(net.params, jobs);
          optimizer.step(net.params);
+         batches += 1;
      }
-     return sum / @as(f64, @floatFromInt(batches));
-@@ -127,12 +149,18 @@ test "four helpers find the same slopes as one graph" {
+@@ -132,12 +174,18 @@ test "four helpers find the same slopes as one graph" {
      graph.backward(cost);
      const expected = try arena.allocator().dupe(f64, net.params[0].slopes);
  
@@ -820,7 +842,7 @@ diff --git src/speed.zig src/speed.zig
 new file mode 100644
 --- /dev/null
 +++ src/speed.zig
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,158 @@
 +//! Where the time goes in a training batch, and how much each way of going faster gives back.
 +
 +const std = @import("std");
@@ -843,6 +865,10 @@ new file mode 100644
 +    net: *const Gpt,
 +    texts: []const []const u8,
 +    answers: []const []const usize,
++
++    pub fn rows(job: Writing) usize {
++        return job.texts.len;
++    }
 +
 +    pub fn run(job: Writing, graph: *Graph, params: []Grid) !Id {
 +        const own = try sentences.leaves(graph, params);

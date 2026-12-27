@@ -78,12 +78,19 @@ fn roll(chances: []const f64, random: std.Random) usize {
 fn keepTop(chances: []f64, k: usize) void {
     if (k == 0 or k >= chances.len) return;
     const cut = nth(chances, k - 1); // the kth highest chance; anything below it goes
+    // Everything above the cut is kept outright; the ties at the cut fill whatever room is left. Counting from the
+    // front instead would let words equal to the cut use up the places and drop a higher word further along.
+    var above: usize = 0;
+    for (chances) |chance| {
+        if (chance > cut) above += 1;
+    }
+    var ties = k - above;
     var kept: f64 = 0;
-    var taken: usize = 0;
     for (chances) |*chance| {
-        // `>= cut` can hold for more than k words when several are equal, so count them out.
-        if (chance.* >= cut and taken < k) {
-            taken += 1;
+        if (chance.* > cut) {
+            kept += chance.*;
+        } else if (chance.* == cut and ties > 0) {
+            ties -= 1;
             kept += chance.*;
         } else chance.* = 0;
     }
@@ -105,14 +112,28 @@ fn keepMass(chances: []f64, mass: f64, scratch: []f64) void {
     std.mem.sort(f64, sorted, {}, std.sort.desc(f64));
     var cut: f64 = sorted[0];
     var sum: f64 = 0;
+    var want: usize = 0; // how many the walk took: the smallest group that reaches `mass`
     for (sorted) |one| {
         cut = one;
         sum += one;
+        want += 1;
         if (sum >= mass) break;
     }
+    // As in `keepTop`: `>= cut` alone would keep every word tied at the cut, which can be far more than the walk
+    // took, and the group would no longer be the smallest one reaching the mass.
+    var above: usize = 0;
+    for (chances) |chance| {
+        if (chance > cut) above += 1;
+    }
+    var ties = want - above;
     var kept: f64 = 0;
     for (chances) |*chance| {
-        if (chance.* >= cut) kept += chance.* else chance.* = 0;
+        if (chance.* > cut) {
+            kept += chance.*;
+        } else if (chance.* == cut and ties > 0) {
+            ties -= 1;
+            kept += chance.*;
+        } else chance.* = 0;
     }
     for (chances) |*chance| chance.* /= kept;
 }
@@ -121,14 +142,24 @@ fn keepMass(chances: []f64, mass: f64, scratch: []f64) void {
 /// and a sort of all of them for a top-k of 40 is work thrown away.
 fn nth(values: []const f64, n: usize) f64 {
     var cut = std.math.inf(f64);
-    for (0..n + 1) |_| {
+    var passed: usize = 0; // how many values are already above `cut`
+    while (true) {
+        // The next value down, and how many share it: equal values are equally the nth largest, and stepping over
+        // them one rank at a time would walk past the one actually being asked for.
         var best = -std.math.inf(f64);
+        var same: usize = 0;
         for (values) |value| {
-            if (value < cut and value > best) best = value;
+            if (value >= cut) continue;
+            if (value > best) {
+                best = value;
+                same = 1;
+            } else if (value == best) same += 1;
         }
+        if (same == 0) return cut; // nothing smaller left
+        if (passed + same > n) return best;
+        passed += same;
         cut = best;
     }
-    return cut;
 }
 // #endregion keep
 
@@ -136,6 +167,35 @@ fn nth(values: []const f64, n: usize) f64 {
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 const expectApproxEqAbs = std.testing.expectApproxEqAbs;
+
+test "tied chances do not push a higher word out" {
+    // Scores [0, 1, 1, 2] with top-3: the two middle words tie. Counting from the front used to fill all three
+    // places before reaching the highest word, which then got no chance at all.
+    var chances = [_]f64{ 0.072, 0.197, 0.197, 0.535 };
+    keepTop(&chances, 3);
+    try std.testing.expect(chances[3] > 0); // the highest word, kept
+    try std.testing.expectEqual(0, chances[0]); // the lowest, dropped
+    var sum: f64 = 0;
+    for (chances) |chance| sum += chance;
+    try std.testing.expectApproxEqRel(1, sum, 1e-12);
+
+    // The nth largest counts duplicates: with [0.5, 0.5, 0.9] the second largest is 0.5, not something below it.
+    try std.testing.expectEqual(0.5, nth(&[_]f64{ 0.5, 0.5, 0.9 }, 1));
+    try std.testing.expectEqual(0.9, nth(&[_]f64{ 0.5, 0.5, 0.9 }, 0));
+}
+
+test "a tied nucleus keeps the smallest group, not everything equal to the cut" {
+    // Four words of equal chance with half the mass wanted: two reach it, so two is the answer. Keeping every
+    // word equal to the cut would keep all four and leave the choice no narrower than before.
+    var chances = [_]f64{ 0.25, 0.25, 0.25, 0.25 };
+    var scratch: [4]f64 = undefined;
+    keepMass(&chances, 0.5, &scratch);
+    var kept: usize = 0;
+    for (chances) |chance| {
+        if (chance > 0) kept += 1;
+    }
+    try std.testing.expectEqual(2, kept);
+}
 
 test "plain picking matches the shares it was given" {
     var prng: std.Random.DefaultPrng = .init(7);

@@ -2,7 +2,7 @@ diff --git src/crew.zig src/crew.zig
 new file mode 100644
 --- /dev/null
 +++ src/crew.zig
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,145 @@
 +//! Several threads that find the slopes of a batch together.
 +
 +const std = @import("std");
@@ -97,17 +97,22 @@ new file mode 100644
 +    random: std.Random,
 +    vary: ?*const fn (std.Random, *[3072]f64) void,
 +) !f64 {
++    std.debug.assert(size > 0);
 +    random.shuffle(usize, order);
 +    var sum: f64 = 0;
-+    const batches = order.len / size;
-+    for (0..batches) |b| {
++    // Every picture once, so the last batch is whatever is left over: `order.len / size` would drop it.
++    var batches: usize = 0;
++    var start: usize = 0;
++    while (start < order.len) : (start += size) {
++        const many = @min(size, order.len - start);
 +        defer _ = scratch.reset(.retain_capacity);
-+        const inputs: Grid = try .fixed(scratch.allocator(), size, pictures.high * pictures.wide);
-+        const answers = try scratch.allocator().alloc(usize, size);
-+        training.fill(pictures, order[b * size ..][0..size], inputs, answers);
-+        if (vary) |change| for (0..size) |row| change(random, inputs.values[3072 * row ..][0..3072]);
++        const inputs: Grid = try .fixed(scratch.allocator(), many, pictures.high * pictures.wide);
++        const answers = try scratch.allocator().alloc(usize, many);
++        training.fill(pictures, order[start..][0..many], inputs, answers);
++        if (vary) |change| for (0..many) |row| change(random, inputs.values[3072 * row ..][0..3072]);
 +        sum += try crew.slopes(net, inputs, answers);
 +        optimizer.step(net.params);
++        batches += 1;
 +    }
 +    return sum / @as(f64, @floatFromInt(batches));
 +}
