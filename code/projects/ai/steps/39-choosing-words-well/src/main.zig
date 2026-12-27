@@ -1,0 +1,452 @@
+//! ai: artificial intelligence from the ground up. Step 39: choosing the next word well. `zig build run` shows the
+//! whole step. `rate`, `train` and `resume` move until you press Ctrl+C.
+
+const std = @import("std");
+const crews = @import("crew.zig");
+const graphs = @import("graph.zig");
+const run = @import("run.zig");
+const stories = @import("stories.zig");
+const choose = @import("choose.zig");
+const tell = @import("tell.zig");
+const tokens = @import("tokens.zig");
+const sentences = @import("sentences.zig");
+const Graph = @import("graph.zig").Graph;
+const Gpt = @import("gpt.zig").Gpt;
+
+pub fn main(init: std.process.Init) !void {
+    var buffer: [8192]u8 = undefined;
+    var stdout: std.Io.File.Writer = .init(.stdout(), init.io, &buffer);
+    const out = &stdout.interface;
+    defer out.flush() catch {};
+
+    const arena = init.arena.allocator();
+    const args = try init.minimal.args.toSlice(arena);
+    const Mode = enum { all, time, rate, same, train, @"resume", jolt, check, write, heat, field, steady };
+    const mode = if (args.len < 2) Mode.all else std.meta.stringToEnum(Mode, args[1]) orelse
+        return out.writeAll("time, rate, same, train, resume, jolt, check, write, heat, field or steady\n");
+    switch (mode) {
+        .all => try all(init.io, arena, out),
+        .time => try timeMode(init.io, arena, out),
+        .rate => try rateMode(init.io, out),
+        .same => try sameMode(init.io, out),
+        .train => try trainMode(init.io, arena, out, args),
+        .@"resume" => try resumeMode(init.io, arena, out, args),
+        .jolt => try joltMode(init.io, arena, out),
+        .check => try checkMode(init.io, arena, out),
+        .write => try writeMode(init.io, arena, out),
+        .heat => try heatMode(init.io, arena, out),
+        .field => try fieldMode(init.io, arena, out),
+        .steady => try steadyMode(init.io, arena, out),
+    }
+}
+
+fn pause(io: std.Io, out: *std.Io.Writer, milliseconds: i64) !void {
+    try out.flush();
+    try io.sleep(.fromMilliseconds(milliseconds), .awake);
+}
+
+/// The model, the stories, and a crew of helpers: everything a step needs.
+const Run = struct {
+    net: Gpt,
+    train: []const u16,
+    valid: []const u16,
+    crew: crews.Crew(run.Share),
+    reader: run.Reader,
+
+    fn init(io: std.Io, arena: std.mem.Allocator, threads: usize, seed: u64) !Run {
+        var rolls: std.Random.DefaultPrng = .init(seed);
+        const net: Gpt = try .init(arena, rolls.random(), run.options);
+        const train = try stories.load(io, arena, "data/train.bin");
+        const valid = try stories.load(io, arena, "data/valid.bin");
+        return .{
+            .net = net,
+            .train = train,
+            .valid = valid,
+            .crew = try .init(arena, threads, net.params),
+            .reader = .init(train, seed),
+        };
+    }
+};
+
+fn weights(net: Gpt) usize {
+    var sum: usize = 0;
+    for (net.params) |param| sum += param.values.len;
+    return sum;
+}
+
+fn missing(out: *std.Io.Writer, err: anyerror) !bool {
+    if (err != error.FileNotFound) return err;
+    try out.writeAll("data/train.bin isn't here. Run step 35's `prepare`, then link or copy train.bin,\n" ++
+        "valid.bin and pieces.bin into a folder called data next to build.zig.\n");
+    return true;
+}
+
+fn all(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    try rateMode(io, out);
+    try out.writeAll("\n");
+    try timeMode(io, arena, out);
+}
+
+// One step, timed, so a run's length can be worked out before starting it.
+fn timeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var state = Run.init(io, arena, 6, 1) catch |err| {
+        if (try missing(out, err)) return;
+        return err;
+    };
+    try out.print("{d} weights, {d} pieces of training text, {d} to check against\n", .{
+        weights(state.net), state.train.len, state.valid.len,
+    });
+    try out.print("a step is {d} windows of {d} words: {d} words\n\n", .{ run.batch, run.length, run.batch * run.length });
+    const schedule: run.Schedule = .{ .steps = 1000 };
+    try out.writeAll(" step   loss     rate    slopes   seconds\n");
+    for (0..5) |at| {
+        const did = try run.step(io, arena, &state.net, state.crew, &state.reader, schedule, at, 1);
+        try out.print("{d:5}  {d:.3}  {e:.2}  {d:8.2}  {d:8.2}\n", .{ at, did.loss, did.rate, did.slopes, did.seconds });
+        try out.flush();
+    }
+}
+
+// The rate at every step of a 20,000-step run, as a drawing.
+fn rateMode(io: std.Io, out: *std.Io.Writer) !void {
+    const schedule: run.Schedule = .{ .steps = 20_000 };
+    try out.writeAll("the rate over a run of 20,000 steps\n\n");
+    const rows = 12;
+    const columns = 60;
+    var picture: [rows][columns]u8 = undefined;
+    for (&picture) |*row| @memset(row, ' ');
+    for (0..columns) |x| {
+        const at = x * schedule.steps / columns;
+        const rate = schedule.rate(at);
+        const y = rows - 1 - @as(usize, @intFromFloat(@round((rows - 1) * rate / schedule.top)));
+        picture[y][x] = '*';
+    }
+    for (picture, 0..) |row, y| {
+        const top = schedule.top * @as(f64, @floatFromInt(rows - 1 - y)) / (rows - 1);
+        try out.print("{e:8.1}  {s}\n", .{ top, row });
+    }
+    try out.print("{s:10}{d}{s:>58}\n", .{ "", 0, "20,000" });
+    try pause(io, out, 10);
+}
+
+// The published 1.297 is a loss over 512 pieces. This is what it asks of a run over any other vocabulary.
+fn sameMode(io: std.Io, out: *std.Io.Writer) !void {
+    const published = 1.297;
+    const theirs = run.bitsPerCharacter(published, 2.37);
+    try out.print("the 260K model: {d:.3} nats a piece over 512 pieces, {d:.4} bits a character\n\n", .{ published, theirs });
+    try out.writeAll("pieces   bytes a piece   the same reading, in nats a piece\n");
+    for (run.cuttings) |cutting| {
+        try out.print("{d:6}   {d:13.2}   {d:33.3}\n", .{ cutting.size, cutting.bytes, run.natsPerPiece(theirs, cutting.bytes) });
+        try pause(io, out, 120);
+    }
+    try out.writeAll("\nSo this run, over 2,048 pieces, is aiming at 2.146, not 1.297.\n");
+}
+
+fn trainMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []const []const u8) !void {
+    const steps = if (args.len > 2) try std.fmt.parseInt(usize, args[2], 10) else 2000;
+    var state = Run.init(io, arena, 6, 1) catch |err| {
+        if (try missing(out, err)) return;
+        return err;
+    };
+    try loop(io, arena, out, &state, .{ .steps = steps }, 0, steps);
+}
+
+fn resumeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []const []const u8) !void {
+    const steps = if (args.len > 2) try std.fmt.parseInt(usize, args[2], 10) else 2000;
+    var state = Run.init(io, arena, 6, 1) catch |err| {
+        if (try missing(out, err)) return;
+        return err;
+    };
+    const mark = run.load(io, arena, "run.net", &state.net, .everything) catch |err| {
+        if (err == error.FileNotFound) {
+            try out.writeAll("run.net isn't here: `train` writes it.\n");
+            return;
+        }
+        return err;
+    };
+    // The reader is wound forward to where it was, so the run carries on with windows it hasn't seen.
+    state.reader = .init(state.train, mark.seed);
+    var scratch: std.heap.ArenaAllocator = .init(arena);
+    defer scratch.deinit();
+    for (0..mark.step * (run.batch)) |_| _ = try state.reader.next(scratch.allocator());
+    try out.print("carrying on from step {d}, where the loss was {d:.3}\n\n", .{ mark.step, mark.loss });
+    try loop(io, arena, out, &state, .{ .steps = steps }, mark.step, steps);
+}
+
+fn loop(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    out: *std.Io.Writer,
+    state: *Run,
+    schedule: run.Schedule,
+    from: usize,
+    steps: usize,
+) !void {
+    try out.print("{d} weights, a step of {d} windows of {d} words, {d} helpers\n\n", .{
+        weights(state.net), run.batch, run.length, state.crew.helpers.len,
+    });
+    try out.writeAll(" step   loss     rate    slopes   seconds\n");
+    var at = from;
+    while (at < steps) : (at += 1) {
+        const did = try run.step(io, arena, &state.net, state.crew, &state.reader, schedule, at, 1);
+        if (at % 10 == 0 or at + 1 == steps) {
+            try out.print("{d:5}  {d:.3}  {e:.2}  {d:8.2}  {d:8.2}\n", .{ at, did.loss, did.rate, did.slopes, did.seconds });
+            try out.flush();
+        }
+        if ((at + 1) % 200 == 0 or at + 1 == steps) {
+            try run.save(io, "run.net", state.net, .{ .step = at + 1, .seed = 1, .count = state.net.optimizer.count, .loss = did.loss });
+        }
+    }
+}
+
+// What a checkpoint without Adam's averages costs: the same weights, carried on both ways, side by side.
+fn joltMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var losses: [2][12]f64 = undefined;
+    for ([_]run.Keep{ .everything, .weights_only }, 0..) |keep, which| {
+        var state = Run.init(io, arena, 6, 1) catch |err| {
+            if (try missing(out, err)) return;
+            return err;
+        };
+        const mark = run.load(io, arena, "run.net", &state.net, keep) catch |err| {
+            if (err == error.FileNotFound) {
+                try out.writeAll("run.net isn't here: `train` writes it.\n");
+                return;
+            }
+            return err;
+        };
+        var scratch: std.heap.ArenaAllocator = .init(arena);
+        defer scratch.deinit();
+        state.reader = .init(state.train, mark.seed);
+        for (0..mark.step * run.batch) |_| _ = try state.reader.next(scratch.allocator());
+        const schedule: run.Schedule = .{ .steps = 60_000 };
+        for (&losses[which]) |*loss| {
+            const did = try run.step(io, arena, &state.net, state.crew, &state.reader, schedule, mark.step, 1);
+            loss.* = did.loss;
+        }
+        if (which == 0) try out.print("carrying on from step {d}, where the loss was {d:.4}\n\n", .{ mark.step, mark.loss });
+    }
+    try out.writeAll("step   everything   weights only\n");
+    for (losses[0], losses[1], 0..) |whole, bare, i| {
+        try out.print("{d:4}    {d:9.4}      {d:9.4}\n", .{ i + 1, whole, bare });
+    }
+}
+
+/// The model and its tokenizer, loaded from the checkpoint: every writing mode below starts here.
+const Teller = struct {
+    state: Run,
+    tokenizer: tokens.Tokenizer,
+    scratch: std.heap.ArenaAllocator,
+    start: []const u16,
+    step: usize,
+
+    fn init(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, from: []const u8) !?Teller {
+        var state = Run.init(io, arena, 6, 1) catch |err| {
+            if (try missing(out, err)) return null;
+            return err;
+        };
+        const mark = run.load(io, arena, "run.net", &state.net, .everything) catch |err| {
+            if (err == error.FileNotFound) {
+                try out.writeAll("run.net isn't here: `train` writes it.\n");
+                return null;
+            }
+            return err;
+        };
+        const tokenizer = try stories.loadTokenizer(io, arena, "data/pieces.bin");
+        return .{
+            .state = state,
+            .tokenizer = tokenizer,
+            .scratch = .init(arena),
+            .start = try tokenizer.encode(arena, from),
+            .step = mark.step,
+        };
+    }
+
+    fn say(teller: *Teller, arena: std.mem.Allocator, out: *std.Io.Writer, seed: u64, how: choose.How, pieces: usize) ![]const u16 {
+        var rolls: std.Random.DefaultPrng = .init(seed);
+        const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
+            .how = how,
+            .pieces = pieces,
+            .start = teller.start,
+        });
+        try out.print("{s}\n", .{try tell.text(arena, teller.tokenizer, story)});
+        try out.flush();
+        return story;
+    }
+};
+
+const opening = "Once upon a time";
+
+/// One story each way, side by side.
+fn writeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
+    try out.print("the model at step {d}, writing from \"{s}\"\n\n", .{ teller.step, opening });
+    const ways = [_]struct { name: []const u8, how: choose.How }{
+        .{ .name = "every word (what we had)", .how = .plain },
+        .{ .name = "heat 0.8", .how = .{ .heat = 0.8 } },
+        .{ .name = "top-k, k = 40", .how = .{ .top = 40 } },
+        .{ .name = "top-p, p = 0.9", .how = .{ .nucleus = 0.9 } },
+    };
+    for (ways) |way| {
+        try out.print("--- {s}\n", .{way.name});
+        _ = try teller.say(arena, out, 11, way.how, 60);
+        try out.writeAll("\n");
+    }
+}
+
+/// The knob, turned from cold to hot.
+fn heatMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
+    try out.print("the model at step {d}: the same seed, the heat turned up\n\n", .{teller.step});
+    for ([_]f64{ 0.1, 0.5, 0.8, 1.0, 1.5, 2.0 }) |heat| {
+        try out.print("--- heat {d:.1}\n", .{heat});
+        _ = try teller.say(arena, out, 11, .{ .heat = heat }, 48);
+        try out.writeAll("\n");
+    }
+}
+
+/// How many words each way leaves standing, and how much of the chance the crumbs hold.
+fn fieldMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
+    var rolls: std.Random.DefaultPrng = .init(11);
+    const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
+        .how = .{ .nucleus = 0.9 },
+        .pieces = 40,
+        .start = teller.start,
+    });
+
+    // Walk the finished story again and measure the field the model offered at each place.
+    const room = try arena.alloc(f64, run.options.words);
+    try out.print("the model at step {d}, over {d} places\n\n", .{ teller.step, story.len - teller.start.len });
+    try out.writeAll("  place  top word   top-p 0.9 keeps   the tail (2,048 - 40) holds\n");
+    var tail_total: f64 = 0;
+    var kept_total: f64 = 0;
+    var places: f64 = 0;
+    for (teller.start.len..story.len) |at| {
+        defer _ = teller.scratch.reset(.retain_capacity);
+        var graph: Graph = .{ .arena = teller.scratch.allocator() };
+        const own = try sentences.leaves(&graph, teller.state.net.params);
+        const seen = story[0..at][story[0..at].len -| run.length ..];
+        const row = graph.at(try teller.state.net.scores(&graph, own, seen));
+        const last = row.values[(seen.len - 1) * row.cols ..][0..row.cols];
+
+        graphs.shares(last, room);
+        var sorted = try arena.dupe(f64, room);
+        std.mem.sort(f64, sorted, {}, std.sort.desc(f64));
+        var kept: usize = 0;
+        var mass: f64 = 0;
+        while (kept < sorted.len and mass < 0.9) : (kept += 1) mass += sorted[kept];
+        var tail: f64 = 0;
+        for (sorted[40..]) |chance| tail += chance;
+
+        if (places < 8) try out.print("  {d:5}  {d:.3}      {d:5} words      {d:.3}\n", .{ at, sorted[0], kept, tail });
+        tail_total += tail;
+        kept_total += @floatFromInt(kept);
+        places += 1;
+    }
+    try out.print("\nover all {d:.0} places: top-p 0.9 keeps {d:.1} words on average,\n", .{ places, kept_total / places });
+    try out.print("and the 2,008 words outside the top 40 hold {d:.3} of the chance between them\n", .{tail_total / places});
+}
+
+/// The check from the plan: heat near 0 writes the same story every time, whatever the roll.
+fn steadyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var teller = (try Teller.init(io, arena, out, opening)) orelse return;
+    try out.print("the model at step {d}: six seeds, heat 0.01\n\n", .{teller.step});
+    var first: []const u16 = &.{};
+    var all_same = true;
+    for ([_]u64{ 1, 2, 3, 4, 5, 6 }) |seed| {
+        var rolls: std.Random.DefaultPrng = .init(seed);
+        const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
+            .how = .{ .heat = 0.01 },
+            .pieces = 40,
+            .start = teller.start,
+        });
+        if (seed == 1) first = story else all_same = all_same and tell.same(first, story);
+        try out.print("  seed {d}: {s}\n", .{ seed, if (seed == 1) "the story below" else if (tell.same(first, story)) "the same, piece for piece" else "DIFFERENT" });
+    }
+    try out.print("\n{s}\n\n", .{try tell.text(arena, teller.tokenizer, first)});
+    try out.print("all six the same: {}\n\n", .{all_same});
+
+    try out.writeAll("and at heat 1, for contrast:\n");
+    var differ: usize = 0;
+    var warm_first: []const u16 = &.{};
+    for ([_]u64{ 1, 2, 3, 4, 5, 6 }) |seed| {
+        var rolls: std.Random.DefaultPrng = .init(seed);
+        const story = try tell.tell(arena, &teller.scratch, &teller.state.net, rolls.random(), .{
+            .how = .{ .heat = 1 },
+            .pieces = 40,
+            .start = teller.start,
+        });
+        if (seed == 1) warm_first = story else differ += @intFromBool(!tell.same(warm_first, story));
+    }
+    try out.print("  {d} of the other 5 differ from the first\n", .{differ});
+}
+
+fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+    var state = Run.init(io, arena, 6, 1) catch |err| {
+        if (try missing(out, err)) return;
+        return err;
+    };
+    const mark = run.load(io, arena, "run.net", &state.net, .everything) catch |err| {
+        if (err == error.FileNotFound) {
+            try out.writeAll("run.net isn't here: `train` writes it.\n");
+            return;
+        }
+        return err;
+    };
+    const loss = try run.check(arena, &state.net, state.valid, 40);
+    try out.print("at step {d}: {d:.4} nats a piece on text it never learned from\n", .{ mark.step, loss });
+    try out.print("{d:.4} bits a character, at 3.92 bytes a piece\n", .{run.bitsPerCharacter(loss, 3.92)});
+}
+
+test {
+    _ = @import("adjectives.zig");
+    _ = @import("run.zig");
+    _ = @import("kernels.zig");
+    _ = @import("speed.zig");
+    _ = @import("order.zig");
+    _ = @import("stories.zig");
+    _ = @import("choose.zig");
+    _ = @import("tell.zig");
+    _ = @import("gpt.zig");
+    _ = @import("block.zig");
+    _ = @import("places.zig");
+    _ = @import("sentences.zig");
+    _ = @import("heads.zig");
+    _ = @import("attention.zig");
+    _ = @import("memory.zig");
+    _ = @import("recall.zig");
+    _ = @import("agama.zig");
+    _ = @import("bayes.zig");
+    _ = @import("confidence.zig");
+    _ = @import("crew.zig");
+    _ = @import("curve.zig");
+    _ = @import("deep.zig");
+    _ = @import("derivative.zig");
+    _ = @import("digits.zig");
+    _ = @import("eigen.zig");
+    _ = @import("filters.zig");
+    _ = @import("functions.zig");
+    _ = @import("gradient.zig");
+    _ = @import("graph.zig");
+    _ = @import("integral.zig");
+    _ = @import("likelihood.zig");
+    _ = @import("logistic.zig");
+    _ = @import("mail.zig");
+    _ = @import("matrix.zig");
+    _ = @import("mistakes.zig");
+    _ = @import("network.zig");
+    _ = @import("optimizer.zig");
+    _ = @import("own.zig");
+    _ = @import("photos.zig");
+    _ = @import("plot.zig");
+    _ = @import("rare.zig");
+    _ = @import("regression.zig");
+    _ = @import("sample.zig");
+    _ = @import("sight.zig");
+    _ = @import("split.zig");
+    _ = @import("steady.zig");
+    _ = @import("taylor.zig");
+    _ = @import("tokens.zig");
+    _ = @import("training.zig");
+    _ = @import("tree.zig");
+    _ = @import("words.zig");
+}
