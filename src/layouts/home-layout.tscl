@@ -125,7 +125,8 @@
         <h2 id="tracks-title">Six tracks, one site</h2>
         <p>
           Each one is built from nothing, in Zig, and each has lessons beside it. Start anywhere; the language track
-          is the one that assumes least.
+          is the one that assumes least. If you came for one specific thing &mdash; a TCP server, an allocator, a
+          hash map, calling C &mdash; <a href="/zig">what you can build in Zig</a> goes straight to it.
         </p>
       </div>
       <ul class="track-grid">
@@ -148,7 +149,7 @@
           <p class="track-ends">ends with things on screen</p>
         </li>
         <li class="track">
-          <p class="track-count">9 stages, 44 steps</p>
+          <p class="track-count">9 stages, 45 steps</p>
           <h3><a href="/ai/maths-for-ai/01-functions-and-graphs">AI from scratch</a></h3>
           <p>
             A first formula to a language model that writes stories. No library does the interesting part, and the
@@ -157,7 +158,7 @@
           <p class="track-ends">ends with a model you trained</p>
         </li>
         <li class="track">
-          <p class="track-count">197 lessons</p>
+          <p class="track-count">198 lessons</p>
           <h3><a href="/learn/start/01-install-and-hello">The Course</a></h3>
           <p>Check what you understood: recall, predict, fix a real compiler error, build it yourself.</p>
           <p class="track-ends">ends with it stuck</p>
@@ -178,7 +179,7 @@
         <h2 id="two-sides">Two sides to every topic</h2>
         <p>
           Read a topic, then check that it stuck. Every teaching page has a lesson beside it carrying the same name
-          &mdash; 197 of them, across the language, the projects and the AI.
+          &mdash; 198 of them, across the language, the projects and the AI.
         </p>
       </div>
       <div class="sides">

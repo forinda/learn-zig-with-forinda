@@ -14,3 +14,6 @@ Start at the maths if you need it; it assumes school arithmetic and builds the r
 numbers, including the ones about how well the model does.
 
 <track-index track="ai" />
+
+Stage 9 closes with [what the training taught](/ai/assistant/notes): the findings from the whole run together,
+including the ones that did not work.

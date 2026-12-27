@@ -1,0 +1,114 @@
+{{-- Every answer placed by what each judge can see: did it obey, and how surprised is the model (Judging).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  // The 24 hand-scored answers: whether the thing asked for is in them, the model's loss, and my score.
+  const answers = [
+    { has: true, loss: 2.52, mine: 'good' },
+    { has: false, loss: 1.52, mine: 'bad' },
+    { has: true, loss: 6.27, mine: 'bad' },
+    { has: true, loss: 6.02, mine: 'ok' },
+    { has: true, loss: 3.23, mine: 'good' },
+    { has: false, loss: 3.05, mine: 'bad' },
+    { has: true, loss: 4.36, mine: 'ok' },
+    { has: true, loss: 7.48, mine: 'bad' },
+    { has: true, loss: 4.27, mine: 'good' },
+    { has: false, loss: 2.41, mine: 'bad' },
+    { has: true, loss: 2.98, mine: 'ok' },
+    { has: true, loss: 6.41, mine: 'bad' },
+    { has: true, loss: 3.86, mine: 'good' },
+    { has: false, loss: 3.38, mine: 'bad' },
+    { has: true, loss: 6.48, mine: 'bad' },
+    { has: true, loss: 3.4, mine: 'good' },
+    { has: true, loss: 3.1, mine: 'good' },
+    { has: false, loss: 2.95, mine: 'bad' },
+    { has: true, loss: 2.75, mine: 'ok' },
+    { has: true, loss: 6.32, mine: 'ok' },
+    { has: true, loss: 3.82, mine: 'good' },
+    { has: false, loss: 2.88, mine: 'bad' },
+    { has: true, loss: 9.47, mine: 'bad' },
+    { has: true, loss: 2.96, mine: 'ok' },
+  ]
+  let showing = state('both')
+  let running = state(false)
+
+  const low = 4.3
+  const high = 6.35
+  // Across: whether the rule found the thing. Down: how surprised the model was.
+  const x = (one: { has: boolean }, i: number) => (one.has ? 36 : 12) + ((i * 7) % 11) - 5
+  const y = (loss: number) => 23 - ((Math.min(loss, 10) - 1) / 9) * 17
+
+  // What the judge on show would call each answer, so the wrong ones can be marked.
+  const said = (one: { has: boolean; loss: number }) => {
+    const byLoss = one.loss < low ? 'good' : one.loss < high ? 'ok' : 'bad'
+    if (showing === 'rule') return one.has ? 'good' : 'bad'
+    if (showing === 'model') return byLoss
+    return one.has ? byLoss : 'bad'
+  }
+  const wrong = () => answers.filter((one) => said(one) !== one.mine).length
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    showing = showing === 'rule' ? 'model' : showing === 'model' ? 'both' : 'rule'
+    timer = setTimeout(tick, 2000)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    running = true
+    timer = setTimeout(tick, 400)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 32" role="img" aria-label="Each answer placed by whether it contains the thing asked for and how surprised the model is">
+    {{-- The rule's line: everything to the right contains the thing. --}}
+    @if (showing !== 'model') {
+      <path class="divide" [d]="'M24 3V24'" />
+    }
+    {{-- The model's two lines. --}}
+    @if (showing !== 'rule') {
+      <path class="grid" [d]="'M0 ' + y(low) + 'h60M0 ' + y(high) + 'h60'" />
+    }
+    @for (one of answers; track $index; let i = $index) {
+      <circle
+        [class]="one.mine === 'good' ? 'rider' : one.mine === 'ok' ? 'cost' : 'scored-bad'"
+        [cx]="x(one, i)"
+        [cy]="y(one.loss)"
+        r="0.85"
+      />
+      @if (said(one) !== one.mine) {
+        <circle class="ring" [cx]="x(one, i)" [cy]="y(one.loss)" r="1.7" />
+      }
+    }
+    <text class="tick" x="1" y="27">no thing</text>
+    <text class="tick" x="30" y="27">has the thing</text>
+    <text class="tick" x="0.6" y="3">orange: I said good. grey: ok. faint: bad. ring: wrong</text>
+    <text class="tick" x="0.6" y="30.6">
+      @if (showing === 'rule') {the rule alone} @else if (showing === 'model') {the model alone} @else {both
+      together}: {{ wrong() }} of 24 wrong
+    </text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="showing = 'rule'">The rule</button>
+    <button type="button" (click)="showing = 'model'">The model</button>
+    <button type="button" (click)="showing = 'both'">Both</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    Each answer sits left or right by whether it contains the thing that was asked for, and up or down by how
+    surprised the model is. The rule can only cut left from right, so every bad answer on the right is beyond it —
+    those are the ones that repeat a word. The model can only cut top from bottom, so every bad answer near the top
+    is beyond it — those are fluent paragraphs about the wrong thing. Each judge is blind along one axis, and the
+    answers that defeat it are the ones that are wrong only in the direction it cannot see.
+  </figcaption>
+</figure>

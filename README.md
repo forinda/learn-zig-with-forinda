@@ -10,9 +10,9 @@ Free education on the parts of computing that are usually taken on trust: you bu
 numbers. Zig 0.17 is the language throughout, learned on the way by building **Tour**, a cycling race in your
 terminal. Then a Redis server, an interpreter, a CPU emulator and a kernel, version control, a key-value database;
 the maths behind graphics; and artificial intelligence from a first formula to a language model that writes stories.
-No programming experience needed.
 
 [**Start the course**](https://tutme.forinda.org/) &nbsp;·&nbsp;
+[What you can build in Zig](https://tutme.forinda.org/zig) &nbsp;·&nbsp;
 [How it works](https://tutme.forinda.org/start/how-it-works) &nbsp;·&nbsp;
 [Set up Zig](https://tutme.forinda.org/start/set-up) &nbsp;·&nbsp;
 [Your progress](https://tutme.forinda.org/learn/progress)
@@ -91,8 +91,12 @@ After the finish come six projects, built the same way:
 Beside the course stands **[Maths for graphics](https://tutme.forinda.org/maths/angles/01-distance)**: distance,
 angles, sine and cosine, directions, waves, turning, vectors, collisions, matrices, motion, colour, 3D pictures, pixel art, image processing and the terminal, with figures to play with and a Zig program that draws what you learn.
 
-**[AI from scratch](https://tutme.forinda.org/ai/maths-for-ai/01-functions-and-graphs)** has begun beside it: from a function on
-paper to a language model of your own, in Zig, with no library.
+**[AI from scratch](https://tutme.forinda.org/ai/maths-for-ai/01-functions-and-graphs)** runs beside it: nine stages
+and 45 steps, from a function on paper to a language model of your own, in Zig, with no library. The maths, the
+statistics, a network that learns, words and tokenizers, attention, a transformer trained for ten hours on one
+desktop, and then the work of making it an assistant: fine-tuning, LoRA, preferences, four-bit weights, and judging
+answers. Every number on those pages came out of a run, including the ones that did not go the way they were meant
+to — [what the training taught](https://tutme.forinda.org/ai/assistant/notes) collects those.
 
 ## Run a step
 
