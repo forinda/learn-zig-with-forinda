@@ -96,6 +96,11 @@ const lesson = (d: Data, issues: Issue[]) => {
 
 /** One schema per folder, keyed by the glob vite.config.ts applies it to (the first match wins). */
 export const schemas = {
+  // A track's own page comes before its steps: the first match wins, and an index is a listing, not a step.
+  'guide/index.md': schema(coursePick),
+  'projects/index.md': schema(coursePick),
+  'maths/index.md': schema(coursePick),
+  'ai/index.md': schema(coursePick),
   'guide/**/*.md': schema(guidePage),
   'projects/**/*.md': schema(projectPage),
   'maths/**/*.md': schema(mathsPage),

@@ -28,8 +28,13 @@ function describe(head: string, route: string) {
   const section = route.split('/').filter(Boolean)[0] ?? ''
   const ending = endings[section]
   if (!ending) return head
+  // A track's own page (/guide, /projects, /maths, /ai, /learn): one segment, and already titled for its track.
+  const isTrack = route.replace(/\/+$/, '').split('/').filter(Boolean).length === 1
   const mark = (text: string) => {
     const own = text.endsWith(' · ' + site_name) ? text.slice(0, -(site_name.length + 3)) : text
+    // Appending the ending to "AI from scratch in Zig" gave it twice over, and the Course's own page lists the
+    // lessons rather than being one, so it is not "check yourself" either.
+    if (isTrack) return own === ending ? own : own + ' · ' + site_name
     const said = section === 'learn' && !own.endsWith(': check yourself') ? own + ': check yourself' : own
     return said + ' · ' + ending
   }

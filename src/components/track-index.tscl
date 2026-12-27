@@ -1,0 +1,80 @@
+{{-- A track's own page: every part, project, section or stage in it, with what it covers, how many steps it has, and
+     where to read it and where to check yourself. One component for /guide, /projects, /maths and /ai; the counts come
+     from the pages, so they cannot drift. Styled in docs.css. --}}
+@import { ai, maths, parts, projects } from '~/course.ts'
+@import pages from 'virtual:theme-docs/pages'
+
+<script lang="ts">
+  const props = defProps<{
+    /** Which track: guide, projects, maths or ai. */
+    track: string
+  }>()
+
+  const units = { guide: parts, projects, maths, ai }[props.track] ?? []
+  // What one of this track's units is called, and what a step in it is called.
+  const names = {
+    guide: { unit: 'Part', step: 'steps' },
+    projects: { unit: 'Project', step: 'steps' },
+    maths: { unit: 'Section', step: 'steps' },
+    ai: { unit: 'Stage', step: 'steps' },
+  }[props.track] ?? { unit: 'Part', step: 'steps' }
+
+  // A unit's pages in one section, in order.
+  const inSection = (title: string, section: string) =>
+    pages
+      .filter((p) => p.group === title && p.href.startsWith(section) && !p.hidden)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+
+  const steps = (title: string) => inSection(title, '/' + props.track + '/')
+  const lessons = (title: string) => inSection(title, '/learn/')
+  const total = units.reduce((n: number, u) => n + steps(u.title).length, 0)
+  const checks = units.reduce((n: number, u) => n + lessons(u.title).length, 0)
+</script>
+
+<div class="track-index">
+  <p class="track-total">
+    {{ units.length }} {{ units.length === 1 ? names.unit.toLowerCase() : names.unit.toLowerCase() + 's' }},
+    {{ total }} {{ names.step }}, and {{ checks }} lessons in the Course that check them.
+  </p>
+
+  <ol class="track-units">
+    @for (unit of units; track unit.slug) {
+      <li class="unit">
+        <div class="unit-head">
+          <h2 id="{{ unit.slug }}">{{ names.unit }} {{ $index + 1 }}: {{ unit.title }}</h2>
+          @if (steps(unit.title).length) {
+            <p class="unit-count">{{ steps(unit.title).length }} {{ names.step }}</p>
+          } @else {
+            <p class="unit-count coming">coming</p>
+          }
+        </div>
+        <p class="unit-summary">{{ unit.summary }}</p>
+
+        @if (unit.competencies?.length) {
+          <details class="unit-can">
+            <summary>What you'll be able to do</summary>
+            <ul>
+              @for (c of unit.competencies; track c) {
+                <li>{{ c }}</li>
+              }
+            </ul>
+          </details>
+        }
+
+        @if (steps(unit.title).length) {
+          <ol class="unit-steps">
+            @for (step of steps(unit.title); track step.href) {
+              <li><a [href]="step.href">{{ step.title }}</a></li>
+            }
+          </ol>
+          <p class="unit-go">
+            <a [href]="steps(unit.title)[0].href">Read from the start</a>
+            @if (lessons(unit.title).length) {
+              <a [href]="lessons(unit.title)[0].href">Check yourself</a>
+            }
+          </p>
+        }
+      </li>
+    }
+  </ol>
+</div>
