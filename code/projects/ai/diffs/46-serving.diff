@@ -40,7 +40,7 @@ diff --git src/choose.zig src/choose.zig
 diff --git src/crew.zig src/crew.zig
 --- src/crew.zig
 +++ src/crew.zig
-@@ -159,6 +159,44 @@ pub fn round(
+@@ -166,6 +166,44 @@ pub fn round(
  
 +test "an uneven split still matches one graph over all the rows" {
 +    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);

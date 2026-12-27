@@ -65,9 +65,13 @@ pub fn Crew(comptime Job: type) type {
             defer for (threads[0..started]) |thread| thread.join();
             var rows: usize = 0;
             for (jobs) |job| rows += job.rows();
-            std.debug.assert(rows > 0);
+            // Jobs that hold no rows at all are what `speed.overhead` times: what starting the threads and
+            // merging their slopes costs whatever the work is. Every helper has to run for that to measure
+            // anything, so there they share equally. Otherwise a helper given nothing is left out rather than
+            // run on an empty batch.
+            const idle = rows == 0;
             for (crew.helpers, jobs) |*helper, job| {
-                if (job.rows() == 0) continue; // a batch smaller than the crew leaves someone idle
+                if (!idle and job.rows() == 0) continue;
                 threads[started] = try std.Thread.spawn(.{}, Helper.work, .{ helper, job });
                 started += 1;
             }
@@ -77,8 +81,11 @@ pub fn Crew(comptime Job: type) type {
             // By rows, not by helper: an equal share is only right when the jobs are the same size, and after
             // the remainder is dealt out they are not.
             for (crew.helpers, jobs) |helper, job| {
-                if (job.rows() == 0) continue;
-                const share = @as(f64, @floatFromInt(job.rows())) / @as(f64, @floatFromInt(rows));
+                if (!idle and job.rows() == 0) continue;
+                const share = if (idle)
+                    1 / @as(f64, @floatFromInt(crew.helpers.len))
+                else
+                    @as(f64, @floatFromInt(job.rows())) / @as(f64, @floatFromInt(rows));
                 loss += share * try helper.result;
                 for (params, helper.params) |param, own| {
                     for (param.slopes, own.slopes) |*sum, *slope| {

@@ -79,9 +79,17 @@ pub fn once(io: std.Io, scratch: *std.heap.ArenaAllocator, net: *Gpt, texts: []c
 
 /// The same batch over several threads, each with its own graph and its own slopes.
 pub fn together(io: std.Io, crew: crews.Crew(Writing), net: *Gpt, texts: []const []const u8, answers: []const []const usize) !f64 {
+    // Every text, so this measures the same work `once` does: the leftovers go one each to the first helpers
+    // instead of off the end, which would quietly compare a smaller batch against a whole one.
     const part = texts.len / crew.helpers.len;
+    const over = texts.len % crew.helpers.len;
     var jobs: [64]Writing = undefined;
-    for (0..crew.helpers.len) |i| jobs[i] = .{ .net = net, .texts = texts[i * part ..][0..part], .answers = answers[i * part ..][0..part] };
+    var at: usize = 0;
+    for (0..crew.helpers.len) |i| {
+        const many = part + @intFromBool(i < over);
+        jobs[i] = .{ .net = net, .texts = texts[at..][0..many], .answers = answers[at..][0..many] };
+        at += many;
+    }
     const clock: std.Io.Timestamp = .now(io, .awake);
     _ = try crew.slopes(net.params, jobs[0..crew.helpers.len]);
     net.optimizer.step(net.params);
