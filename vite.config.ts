@@ -54,15 +54,11 @@ export default defineConfig({
           // error are marked as one (public/code-output.js).
           ['script', { type: 'module', src: '/diagrams.js' }],
           ['script', { type: 'module', src: '/code-output.js' }],
-          // Google tag (gtag.js): Google Analytics.
-          ['script', { async: true, src: 'https://www.googletagmanager.com/gtag/js?id=G-RV6YZYYD1F' }],
-          [
-            'script',
-            {},
-            "window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\ngtag('config', 'G-RV6YZYYD1F');",
-          ],
           // Google Tag Manager, for tags added without a deploy. Its <noscript> iframe is left out: it needs to sit
           // right after <body>, which the head takes no tags for, and it only covers browsers with no JavaScript.
+          //
+          // GA4 (G-RV6YZYYD1F) is a tag inside the container, not a gtag.js snippet here: loading both fired the
+          // same measurement id twice and counted every page view twice.
           [
             'script',
             {},
