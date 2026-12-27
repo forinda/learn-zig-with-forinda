@@ -1,7 +1,7 @@
 ---
 title: "Maths for graphics in Zig"
 description: "Nine sections of the maths behind graphics, each one you can watch move: angles, vectors, matrices, motion, colour, pixel art, image processing, drawing and the terminal."
-hidden: true
+sidebar: "false"
 ---
 
 # Maths for graphics in Zig

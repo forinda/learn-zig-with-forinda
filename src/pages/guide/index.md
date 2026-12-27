@@ -1,7 +1,7 @@
 ---
 title: "Learn Zig from scratch"
 description: "Thirteen parts that teach Zig by building one terminal game: values and types, memory and allocators, data structures, file I/O, the build system, C libraries, networking and shipping."
-hidden: true
+sidebar: "false"
 ---
 
 # Learn Zig from scratch

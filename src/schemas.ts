@@ -79,7 +79,11 @@ const coursePick = (d: Data, issues: Issue[]) => {
   text(d, 'description', issues)
   if (typeof d.description === 'string' && d.description.length > longest)
     issues.push({ message: `${d.description.length} characters: keep it under ${longest}`, path: ['description'] })
-  if (d.hidden !== true) issues.push({ message: 'Expected true: the header links it, the sidebar lists lessons', path: ['hidden'] })
+  // `sidebar` is the key the theme reads (vite.js compares it to the string 'false'). An earlier version of this
+  // check asked for `hidden: true`, which the theme ignores: the page then appeared in a group of its own at the
+  // end of the sidebar, and opening the track scrolled the sidebar to the bottom.
+  if (d.sidebar !== 'false')
+    issues.push({ message: 'Expected "false": the header links it, so it is not a sidebar entry', path: ['sidebar'] })
 }
 
 /** A lesson: checks understanding, in the lesson layout, one `##` step at a time, paired with a code step. */
