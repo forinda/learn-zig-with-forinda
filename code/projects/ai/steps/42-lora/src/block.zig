@@ -29,6 +29,10 @@ pub const Block = struct {
     params: []Grid,
 
     pub fn init(arena: Allocator, random: std.Random, options: Options) !Block {
+        // Each head's numbers are turned two at a time to carry word order, so a head of an odd width would leave
+        // its last number unturned on the way through and its slope behind on the way back. Every shape in the
+        // course divides evenly; this says so instead of quietly dropping a column.
+        std.debug.assert(options.size % (2 * options.heads) == 0);
         const size = options.size;
         const params = try arena.alloc(Grid, 3 * options.heads + 6);
         for (params[0 .. 3 * options.heads]) |*param| param.* = try attention.scatter(arena, random, size, size / options.heads);

@@ -27,7 +27,7 @@ diff --git src/attention.zig src/attention.zig
 diff --git src/block.zig src/block.zig
 --- src/block.zig
 +++ src/block.zig
-@@ -277,8 +277,10 @@ test "it learns, and nobody looks ahead" {
+@@ -281,8 +281,10 @@ test "it learns, and nobody looks ahead" {
      try std.testing.expect(after < before);
      var graph: Graph = .{ .arena = arena.allocator() };
      const own = try sentences.leaves(&graph, net.params);

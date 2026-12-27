@@ -9,7 +9,7 @@ diff --git src/block.zig src/block.zig
  const graphs = @import("graph.zig");
  const places = @import("places.zig");
  const recall = @import("recall.zig");
-@@ -66,6 +67,24 @@ pub const Block = struct {
+@@ -70,6 +71,24 @@ pub const Block = struct {
          return .{ .shares = shares, .words = try block.added(graph, looked, try graph.dot(inside, rest[5])) };
      }
  
