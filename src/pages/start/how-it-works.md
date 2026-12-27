@@ -40,6 +40,9 @@ flowchart TB
     classDef check fill:#dfecff,stroke:#1e59cd,color:#172137
     class engage,explore,explain,elaborate teach
     class recall,predict,fix,build check
+    %% The two panels set their own colours too: left to mermaid's defaults their titles come out dark on dark.
+    style guide fill:#fff7f2,stroke:#b83b07,color:#172137
+    style course fill:#f4f8ff,stroke:#1e59cd,color:#172137
 ```
 
 **The Guide** teaches, in ordinary pages you can read at your own pace, with the code right where it's explained:

@@ -2,7 +2,7 @@
 title: "A KV cache"
 description: "Check your understanding of why earlier words' labels can be kept, of the two things a kept row has to know about its place, and of why the first timing was disappointing."
 group: "Stories"
-order: 5
+order: 6
 layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 35

@@ -482,6 +482,7 @@ export const ai: Project[] = [
     buildsOn: ['basics', 'structure', 'memory'],
     competencies: [
       'I can take a large text apart, make it plain, and turn it into pieces fast enough to use',
+      'I can run a long training job, read its curve, and say honestly what it reached',
       'I can tell whether a network learned a rule or learned the examples, by holding a pair back',
       'I can find what a program is actually waiting for, and make that faster instead of what looks slow',
       'I can choose how a model picks its next word, and say what each setting costs',

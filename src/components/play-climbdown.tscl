@@ -56,9 +56,7 @@
     role="img"
     aria-label="The learning rate over a run of 60,000 steps: a short climb, then a long fall"
   >
-    <g class="grid">
-      {{ grid(0, 0, 375, 232, 25) }}
-    </g>
+    <path class="grid" [d]="grid(0, 0, 375, 232, 25)" />
     <path class="path" [d]="path" fill="none" />
     <line class="goal" [x1]="x(at)" y1="30" [x2]="x(at)" y2="200" />
     <circle class="rider" [cx]="x(at)" [cy]="y(now)" r="4" />

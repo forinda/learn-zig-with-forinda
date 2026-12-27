@@ -7,7 +7,8 @@
   import { sizes } from '~/stories.ts'
 
   let which = state(3)
-  let shown = state(0)
+  // At rest every dot is there; Run lays them down again one at a time.
+  let shown = state(sizes.length)
 
   let bits = bitsPerCharacter(published.nats, published.bytes)
   let x = (i: number) => 32 + (300 * i) / (sizes.length - 1)
@@ -52,9 +53,7 @@
     role="img"
     aria-label="The same reading written as a loss over vocabularies from 256 to 16,384 pieces"
   >
-    <g class="grid">
-      {{ grid(0, 0, 375, 232, 25) }}
-    </g>
+    <path class="grid" [d]="grid(0, 0, 375, 232, 25)" />
     @for (size of sizes; track size.size; let i = $index) {
       @if (i < shown) {
         <circle [class]="i === which ? 'rider' : 'dot'" [cx]="x(i)" [cy]="y(natsPerPiece(bits, size.bytes))" r="4" />
