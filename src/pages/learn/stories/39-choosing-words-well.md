@@ -2,7 +2,7 @@
 title: "Choosing words well"
 description: "Check your understanding of why picking in proportion to the shares goes wrong, of what heat, top-k and top-p each do, and of the one thing none of them changes."
 group: "Stories"
-order: 4
+order: 5
 layout: /src/layouts/lesson-layout.tscl
 steps: true
 minutes: 35

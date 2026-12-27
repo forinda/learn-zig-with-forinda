@@ -5,11 +5,14 @@
   import { browser, onDispose } from 'clarusjs/runtime'
   import { curve, target } from '~/run.ts'
 
-  let shown = state(0)
+  // At rest the whole curve is there; Run draws it again from the start.
+  let shown = state(curve.length)
 
   let last = curve.length ? curve[curve.length - 1]!.at : 1
   let x = (step: number) => 24 + (324 * step) / last
-  let y = (loss: number) => 196 - (150 * (8 - loss)) / 6.2
+  // 2.0 at the bottom, 4.6 at the top: the run's own range, so the target sits just above the floor
+  // and the gap the run did not close is the thing you see.
+  let y = (loss: number) => 196 - (150 * (loss - 2.0)) / 2.6
   let now = derived(() => curve[Math.max(0, Math.min(shown, curve.length - 1))])
   let path = derived(
     () =>
@@ -54,16 +57,14 @@
     role="img"
     aria-label="The loss falling over the training run, with the line the published model reached"
   >
-    <g class="grid">
-      {{ grid(0, 0, 375, 232, 25) }}
-    </g>
+    <path class="grid" [d]="grid(0, 0, 375, 232, 25)" />
     <line class="goal" x1="24" [y1]="y(target)" x2="348" [y2]="y(target)" />
     <path class="path" [d]="path" fill="none" />
     @if (now) {
       <circle class="rider" [cx]="x(now.at)" [cy]="y(now.loss)" r="4" />
     }
-    <text class="label" x="24" y="20" opacity="0.6">loss, 8 at the top, 1.8 at the bottom</text>
-    <text class="label" x="348" text-anchor="end" [y]="y(target) - 8">the published model, in our pieces</text>
+    <text class="label" x="24" y="20" opacity="0.6">loss, 4.6 at the top, 2.0 at the bottom</text>
+    <text class="label" x="28" [y]="y(target) - 7">the published model, in our pieces</text>
     <text class="label" x="24" y="216">@if (now) {step {{ now.at }}: {{ now.loss.toFixed(3) }}}</text>
   </svg>
   <div class="play-controls">
@@ -71,7 +72,9 @@
   </div>
   <p class="play-numbers">@if (now) {{{ now.loss.toFixed(3) }} nats a piece after {{ now.at }} steps}</p>
   <figcaption>
-    Every point is the loss of one step of the real run, taken every 2,000 steps. The straight line is what the
-    published 260K model reached, written in this course’s pieces rather than its own. Each square is 25 across.
+    Every point is the mean loss over one block of 2,000 steps of the real run, because a single reading swings
+    about 0.2 either way with the windows that batch drew. The straight line is what the published 260K model
+    reached, written in this course’s pieces rather than its own: the run never gets down to it. Each square is 25
+    across.
   </figcaption>
 </figure>

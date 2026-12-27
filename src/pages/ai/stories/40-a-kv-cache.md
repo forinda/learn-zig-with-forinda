@@ -2,7 +2,7 @@
 title: "A KV cache"
 description: "The model read the whole story back for every new word. Keeping what it already worked out makes one word's cost stop growing — and timing it found that most of the time was somewhere else entirely."
 group: "Stories"
-order: 5
+order: 6
 step: 40-a-kv-cache
 ---
 

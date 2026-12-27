@@ -2,7 +2,7 @@
 title: "Choosing words well"
 description: "Picking every word in proportion to its score sends one roll in ten to pieces the model thinks are wrong. Temperature, top-k and top-p narrow the field first, without touching a single weight."
 group: "Stories"
-order: 4
+order: 5
 step: 39-choosing-words-well
 ---
 
