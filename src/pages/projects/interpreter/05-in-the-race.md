@@ -1,6 +1,6 @@
 ---
 title: "In the race"
-description: "Embedding a language in a program: a small API (load once, decide often), checking scripts before the race starts, converting between the game's types and the script's, proving the scripted rules give the same races, and what real embedded languages add."
+description: "Embedding a language in a program: a small API, scripts checked before the race starts, converting types across the boundary, and what real ones add."
 group: "An interpreter"
 order: 5
 step: 05-in-the-race

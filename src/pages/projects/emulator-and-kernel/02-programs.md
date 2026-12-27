@@ -1,6 +1,6 @@
 ---
 title: "Programs"
-description: "Compiling Zig for a machine with no operating system, a linker script, a first instruction that sets the stack, ELF files and loading them, memory-mapped devices on a bus, a serial port, and the same program on QEMU."
+description: "Compiling Zig for a machine with no operating system: a linker script, a first instruction that sets the stack, ELF loading, and a serial port on QEMU."
 group: "An emulator and a kernel"
 order: 2
 step: 02-programs

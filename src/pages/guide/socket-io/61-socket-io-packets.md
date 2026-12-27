@@ -1,6 +1,6 @@
 ---
 title: "Socket.IO packets, and comptime"
-description: "Socket.IO's packet grammar (types, namespaces, acknowledgement ids), fuzzing a parser, and comptime: anytype, type functions, @typeInfo over a struct's declarations and a function's parameters, inline for, @field and @call, to dispatch events to handlers chosen while compiling."
+description: "Socket.IO's packet grammar, a fuzzed parser, and Zig comptime: anytype, type functions, @typeInfo, inline for, @field and @call to dispatch events."
 group: "Socket.IO and a web server"
 order: 2
 step: 61-socket-io-packets

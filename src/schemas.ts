@@ -6,7 +6,8 @@ type Issue = { message: string; path: string[] }
 type Data = Record<string, unknown>
 
 const text = (d: Data, key: string, issues: Issue[]) => {
-  if (typeof d[key] !== 'string' || !(d[key] as string).trim()) issues.push({ message: 'Expected a non-empty string', path: [key] })
+  if (typeof d[key] !== 'string' || !(d[key] as string).trim())
+    issues.push({ message: 'Expected a non-empty string', path: [key] })
 }
 
 function schema(vendorRules: (d: Data, issues: Issue[]) => void): StandardSchema<Data> {
@@ -24,17 +25,28 @@ function schema(vendorRules: (d: Data, issues: Issue[]) => void): StandardSchema
   }
 }
 
+/**
+ * A search result shows about 160 characters, so the first sentence should stand alone by then. This only stops the
+ * ones that run away: 76 pages sit between 160 and 200 and read well enough cut off, and the 23 that were over 200
+ * were rewritten rather than left to the check.
+ */
+const longest = 200
+
 const page = (allowed: readonly string[]) => (d: Data, issues: Issue[]) => {
   text(d, 'title', issues)
   text(d, 'description', issues)
-  if (!allowed.includes(d.group as string)) issues.push({ message: `Expected one of: ${allowed.join(', ')}`, path: ['group'] })
+  if (typeof d.description === 'string' && d.description.length > longest)
+    issues.push({ message: `${d.description.length} characters: keep it under ${longest}`, path: ['description'] })
+  if (!allowed.includes(d.group as string))
+    issues.push({ message: `Expected one of: ${allowed.join(', ')}`, path: ['group'] })
   if (!Number.isInteger(d.order)) issues.push({ message: 'Expected a whole number', path: ['order'] })
 }
 
 const startPage = page(groups.start.map((g) => g.title))
 const coursePage = page(groups.learn.map((g) => g.title))
 const stepName = (d: Data, issues: Issue[]) => {
-  if (typeof d.step !== 'string' || !/^\d{2}-[a-z0-9-]+$/.test(d.step)) issues.push({ message: 'Expected a step folder name like 01-hello', path: ['step'] })
+  if (typeof d.step !== 'string' || !/^\d{2}-[a-z0-9-]+$/.test(d.step))
+    issues.push({ message: 'Expected a step folder name like 01-hello', path: ['step'] })
 }
 
 /** A guide page: teaching, in the docs layout, paired with a code step. */
@@ -64,9 +76,11 @@ const aiPage = (d: Data, issues: Issue[]) => {
 /** A lesson: checks understanding, in the lesson layout, one `##` step at a time, paired with a code step. */
 const lesson = (d: Data, issues: Issue[]) => {
   coursePage(d, issues)
-  if (d.layout !== '/src/layouts/lesson-layout.tscl') issues.push({ message: 'Expected /src/layouts/lesson-layout.tscl', path: ['layout'] })
+  if (d.layout !== '/src/layouts/lesson-layout.tscl')
+    issues.push({ message: 'Expected /src/layouts/lesson-layout.tscl', path: ['layout'] })
   if (d.steps !== true) issues.push({ message: 'Expected true', path: ['steps'] })
-  if (!Number.isInteger(d.minutes) || (d.minutes as number) <= 0) issues.push({ message: 'Expected a positive whole number', path: ['minutes'] })
+  if (!Number.isInteger(d.minutes) || (d.minutes as number) <= 0)
+    issues.push({ message: 'Expected a positive whole number', path: ['minutes'] })
   stepName(d, issues)
   text(d, 'competency', issues)
 }

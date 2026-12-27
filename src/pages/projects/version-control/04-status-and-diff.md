@@ -1,6 +1,6 @@
 ---
 title: "Status and diff"
-description: "Comparing the last commit with the working folder, a merge-like walk of two sorted lists, the shortest edit script (Myers' algorithm, git's default), unified diffs with context, and git's hunk headers byte for byte."
+description: "Comparing the last commit with the working folder: a merge-like walk of two sorted lists, Myers' shortest edit script, and unified diffs with context."
 group: "Version control"
 order: 4
 step: 04-status-diff

@@ -1,6 +1,6 @@
 ---
 title: "Packfiles"
-description: "Why git packs objects, the .idx index (a fan-out table and binary search), the pack's object headers, deltas against other objects and their copy and insert instructions, packed-refs, and reading every object of a real clone."
+description: "Why git packs objects: the .idx fan-out table and binary search, the pack's object headers, deltas with copy and insert, and packed-refs."
 group: "Version control"
 order: 5
 step: 05-packfiles

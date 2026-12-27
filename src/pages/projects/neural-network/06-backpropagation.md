@@ -1,6 +1,6 @@
 ---
 title: "Backpropagation"
-description: "How a network finds the slope for every weight in one pass backwards: the chain rule through two layers, worked by hand, then with matrices, checked against measured slopes, and a network that learns what one neuron can't."
+description: "How a network finds the slope for every weight in one pass backwards: the chain rule through two layers, by hand and with matrices, checked by measuring."
 group: "A neural network"
 order: 6
 step: 06-backpropagation

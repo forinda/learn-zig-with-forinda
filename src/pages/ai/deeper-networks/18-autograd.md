@@ -1,6 +1,6 @@
 ---
 title: "Autograd"
-description: "A program that writes down every operation while it calculates, and then finds all slopes by itself: the graph, the way back, numbers that are used twice, and a network without a single slope in its code."
+description: "A program that writes down every operation as it calculates, then finds all slopes by itself: the graph, the way back, and numbers used twice."
 group: "Deeper networks"
 order: 1
 step: 18-autograd

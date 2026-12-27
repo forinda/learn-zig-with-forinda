@@ -1,6 +1,6 @@
 ---
 title: "The game loop"
-description: "Draw, read input, update, sleep, again: variable and fixed timesteps, the accumulator that turns real time into fixed steps, sleeping, speeding up and pausing, and why fixed steps make the game the same everywhere."
+description: "Draw, read input, update, sleep, again: variable and fixed timesteps, the accumulator that turns real time into fixed steps, pausing and speeding up."
 group: "A terminal game"
 order: 5
 step: 37-game-loop

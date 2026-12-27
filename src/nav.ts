@@ -6,7 +6,7 @@ import { sidebar } from './sidebar.ts'
 export const sections = pagesNav(sidebar, pages)
 
 export const theme: ThemeConfig = {
-  brand: { text: 'Zero to Hero', accent: ' in Zig', logo: '/logo.svg' },
+  brand: { text: 'Tut', accent: 'me', logo: '/logo.svg' },
   sections,
   menuLinks: sections.map((s) => ({ label: s.title, href: s.href })),
   // "Edit this page" under every Guide, project and Course page.
@@ -20,5 +20,5 @@ export const theme: ThemeConfig = {
   social: [{ label: 'GitHub', href: 'https://github.com/forinda/tutme', icon: 'github' }],
   // A step's files are 30 to 45 tabs: one row that scrolls sideways, instead of rows of tabs above the code.
   codeGroups: 'scroll',
-  footer: 'Zero to Hero in Zig: learn Zig 0.17 by building a terminal racing game.',
+  footer: 'Tutme: free education on hard topics, built from scratch in Zig.',
 }

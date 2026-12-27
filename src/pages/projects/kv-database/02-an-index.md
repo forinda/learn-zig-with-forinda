@@ -1,6 +1,6 @@
 ---
 title: "An index"
-description: "Finding a key without reading everything: an in-memory hash index from key to file position, built by reading the log once on open, what it costs in memory and start-up time, and measuring it against a scan."
+description: "Finding a key without reading everything: an in-memory hash index from key to file position, built by reading the log once, measured against a scan."
 group: "A key-value database"
 order: 2
 step: 02-index

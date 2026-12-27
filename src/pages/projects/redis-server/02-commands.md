@@ -1,6 +1,6 @@
 ---
 title: "Commands"
-description: "A command table looked up by name, Redis's arity rule, a store shared by every client behind one mutex, replies built before they're sent, numbers kept as text, Redis's exact error wording, and what redis-cli needs to start."
+description: "A command table looked up by name, Redis's arity rule, one mutex over a shared store, replies built before they're sent, and its exact error wording."
 group: "A Redis-compatible server"
 order: 2
 step: 02-commands

@@ -1,6 +1,6 @@
 ---
 title: "Checking and running"
-description: "Types and names checked before anything runs, so a script can't fail mid-race; names set on every path; did-you-mean; and a tree-walking evaluator with no errors of its own, held to the game's own rules on every input."
+description: "Types and names checked before anything runs, so a script can't fail mid-race: names set on every path, did-you-mean, and a tree-walking evaluator."
 group: "An interpreter"
 order: 3
 step: 03-evaluator
