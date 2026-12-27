@@ -346,22 +346,17 @@
 .free {
   border-block: 1px solid var(--rule);
   background: var(--surface);
-  text-align: center;
 }
 .td-content.td-home .free h2 {
   margin: 0 0 12px;
 }
 .free > .wrap > p {
   max-width: 62ch;
-  margin: 0 auto 24px;
+  margin: 0 0 24px;
   font-size: 17px;
   line-height: 1.65;
   color: var(--muted);
 }
-.free .actions {
-  justify-content: center;
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -643,6 +638,9 @@
   max-width: 760px;
 }
 .start {
+  /* The same rule as the other tinted bands: .start and .free sit next to each other, so without it the two
+     read as one 1,195 px block. */
+  border-block: 1px solid var(--rule);
   background: var(--surface);
 }
 .start .code-block pre {
