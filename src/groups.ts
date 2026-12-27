@@ -1,5 +1,9 @@
 // The site's sections and each one's sidebar groups, in order. src/sidebar.ts builds the sidebar from them;
-// src/schemas.ts only accepts these titles in a page's `group`, so a typo fails the build. The Guide teaches and the
+// src/schemas.ts only accepts these titles in a page's `group`, so a typo fails the build.
+//
+// `start` is deliberately not a section: the Guide's first part already installs Zig and says hello, so a "Start here"
+// beside "Guide" (whose own part 1 is called Start) gave a newcomer three places to begin. The pages under
+// src/pages/start still build and keep their URLs; the home page carries what they say, and the footer links them. The Guide teaches and the
 // Course checks understanding: both are grouped by the 13 parts, and the Projects after them have their own section
 // (the Course has their lessons too, after the parts). Maths for graphics and AI from scratch stand beside the course, in
 // stages. The course is one section (`learn`) so the lesson layout numbers every lesson across it.
@@ -8,7 +12,6 @@ import type { GroupIcon } from '@clarusjs/theme-docs/nav.ts'
 type G = readonly { title: string; icon: GroupIcon }[]
 
 export const sections = {
-  start: 'Start here',
   guide: 'Guide',
   projects: 'Projects',
   maths: 'Maths for graphics',
@@ -77,4 +80,4 @@ export const groups = {
   maths,
   ai,
   learn: [...parts, ...projects, ...maths, ...ai],
-} as const satisfies Record<SectionKey, G>
+} as const satisfies Record<SectionKey | 'start', G>

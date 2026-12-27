@@ -346,22 +346,17 @@
 .free {
   border-block: 1px solid var(--rule);
   background: var(--surface);
-  text-align: center;
 }
 .td-content.td-home .free h2 {
   margin: 0 0 12px;
 }
 .free > .wrap > p {
   max-width: 62ch;
-  margin: 0 auto 24px;
+  margin: 0 0 24px;
   font-size: 17px;
   line-height: 1.65;
   color: var(--muted);
 }
-.free .actions {
-  justify-content: center;
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -643,6 +638,9 @@
   max-width: 760px;
 }
 .start {
+  /* The same rule as the other tinted bands: .start and .free sit next to each other, so without it the two
+     read as one 1,195 px block. */
+  border-block: 1px solid var(--rule);
   background: var(--surface);
 }
 .start .code-block pre {
@@ -755,6 +753,141 @@
       border-color 0.15s;
   }
 }
+/* The route section, short. The full map lives on /start/the-route: here it is three steps you can click and the
+   shape of the rest, because the page already lists what is covered twice above this. */
+.route-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px;
+  align-items: start;
+}
+.eyebrow {
+  margin: 0 0 8px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--brand-ink);
+}
+.route-grid > div > p {
+  margin: 0 0 18px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.first-steps {
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--rule);
+}
+.first-steps li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0;
+  padding: 11px 0;
+  border-top: 1px solid var(--rule);
+}
+.first-steps .n {
+  flex: 0 0 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+.first-steps a {
+  flex: 1;
+  min-width: 0;
+  font-size: 15.5px;
+  color: var(--fg);
+  text-decoration: none;
+}
+.first-steps a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.first-steps .mins {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--muted);
+}
+.route-grid .actions {
+  margin: 0;
+}
+.then {
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  padding: 22px 24px;
+  background: var(--bg);
+}
+.then-head {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.then ul {
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.then li {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  margin: 0 0 13px;
+}
+.then li.soon {
+  opacity: 0.66;
+}
+.then .leg {
+  /* Not `.km`: the theme styles that class as an orange badge for the course map's stages. */
+  flex: 0 0 86px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--brand-ink);
+}
+.then li > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.then strong {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+.then strong + span {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.then-all {
+  display: block;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+.then-all:hover {
+  text-decoration: underline;
+}
+@media (max-width: 799px) {
+  .route-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+}
+
 @keyframes print {
   from {
     visibility: hidden;
