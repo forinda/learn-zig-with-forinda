@@ -19,8 +19,8 @@ layout: /src/layouts/home-layout.tscl
 3. **Get the code** and run the first step, or race the last one:
 
    ```sh
-   git clone https://github.com/forinda/learn-zig-with-forinda
-   cd learn-zig-with-forinda/code/steps/01-hello
+   git clone https://github.com/forinda/tutme
+   cd tutme/code/steps/01-hello
    zig build run
    ```
 

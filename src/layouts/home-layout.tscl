@@ -82,7 +82,7 @@
       <li>
         <h2>Tested on three systems</h2>
         <p>
-          <a href="https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml">CI</a> builds and tests
+          <a href="https://github.com/forinda/tutme/actions/workflows/ci.yml">CI</a> builds and tests
           every step on Linux, macOS and Windows.
         </p>
       </li>
@@ -166,10 +166,10 @@
           project, open an issue first so we can agree on it.
         </p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/forinda/learn-zig-with-forinda/blob/main/CONTRIBUTING.md"
+          <a class="button primary" href="https://github.com/forinda/tutme/blob/main/CONTRIBUTING.md"
             >Read the contributing guide</a
           >
-          <a class="button" href="https://github.com/forinda/learn-zig-with-forinda/issues">Open issues</a>
+          <a class="button" href="https://github.com/forinda/tutme/issues">Open issues</a>
         </div>
       </div>
     </div>
