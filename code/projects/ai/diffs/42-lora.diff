@@ -41,7 +41,7 @@ diff --git src/lora.zig src/lora.zig
 new file mode 100644
 --- /dev/null
 +++ src/lora.zig
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,281 @@
 +//! LoRA: leave the trained weights alone and learn a small change beside them.
 +//!
 +//! A weight grid `W` of `rows × cols` is replaced, in the forward pass, by `W + A·B`, where `A` is `rows × rank`
@@ -253,6 +253,10 @@ new file mode 100644
 +    seen: []Grid,
 +    which: []const usize,
 +    pairs: []const instruct.Pair,
++
++    pub fn rows(job: Share) usize {
++        return job.which.len;
++    }
 +
 +    pub fn run(job: Share, graph: *Graph, params: []Grid) !Id {
 +        const own = try graph.arena.alloc(Id, job.seen.len);

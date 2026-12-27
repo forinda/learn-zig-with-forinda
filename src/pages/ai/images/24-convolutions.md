@@ -56,22 +56,22 @@ Together, that's 13,610. The plain network has 101,770. Both learned for five ro
 ```text
 13610 weights
  round     loss   what it learned   others
-     1   0.2428            97.14%   97.08%
-     2   0.0889            97.93%   97.56%
-     3   0.0699            98.35%   97.77%
-     4   0.0594            98.26%   97.64%
-     5   0.0525            98.72%   97.99%
+     1   0.2426            97.14%   97.04%
+     2   0.0889            98.01%   97.56%
+     3   0.0699            98.33%   97.80%
+     4   0.0595            98.33%   97.70%
+     5   0.0525            98.70%   97.94%
 
 101770 weights
  round     loss   what it learned   others
-     1   0.2704            96.06%   95.73%
-     2   0.1246            97.85%   97.02%
-     3   0.0828            98.35%   97.11%
-     4   0.0603            98.91%   97.53%
-     5   0.0455            98.89%   97.52%
+     1   0.2704            96.05%   95.75%
+     2   0.1245            97.84%   96.96%
+     3   0.0827            98.39%   97.23%
+     4   0.0602            98.84%   97.56%
+     5   0.0454            98.91%   97.53%
 ```
 
-With about an eighth of the weights, it's a bit better on new digits: 201 mistakes instead of 248. That's a fifth fewer. And the gap between what it learned and others is smaller. Fewer weights can't learn as much by heart.
+With about an eighth of the weights, it's a bit better on new digits: 206 mistakes instead of 247. That's a sixth fewer. And the gap between what it learned and others is smaller. Fewer weights can't learn as much by heart.
 
 Fewer weights don't mean less work, by the way. Each one is used hundreds of times. A round takes 8 seconds here instead of 5.5.
 
@@ -82,11 +82,11 @@ Neither network has ever seen a digit that wasn't in the middle:
 ```text
 all digits moved to the right
 pixels   filters     plain
-     0     97.2%     96.6%
-     1     96.3%     94.9%
-     2     92.0%     77.3%
-     3     82.1%     52.6%
-     4     63.9%     33.9%
+     0     97.1%     96.7%
+     1     96.3%     95.0%
+     2     92.0%     77.5%
+     3     82.0%     53.1%
+     4     63.8%     34.0%
 ```
 
 <play-shift />

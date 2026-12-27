@@ -298,7 +298,7 @@ diff --git src/prefer.zig src/prefer.zig
 new file mode 100644
 --- /dev/null
 +++ src/prefer.zig
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,313 @@
 +//! Learning from preferences: show the model two answers to the same instruction and make the better one more
 +//! likely than the worse one.
 +//!
@@ -433,6 +433,10 @@ new file mode 100644
 +    net: *const Gpt,
 +    reference: *const Gpt,
 +    pairs: []const Pair,
++
++    pub fn rows(job: Share) usize {
++        return job.pairs.len;
++    }
 +
 +    pub fn run(job: Share, graph: *Graph, params: []Grid) !Id {
 +        const own = try sentences.leaves(graph, params);

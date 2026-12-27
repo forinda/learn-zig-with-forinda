@@ -217,6 +217,10 @@ pub const Share = struct {
     which: []const usize,
     pairs: []const instruct.Pair,
 
+    pub fn rows(job: Share) usize {
+        return job.which.len;
+    }
+
     pub fn run(job: Share, graph: *Graph, params: []Grid) !Id {
         const own = try graph.arena.alloc(Id, job.seen.len);
         for (own, job.seen) |*id, param| id.* = try graph.leaf(param);
