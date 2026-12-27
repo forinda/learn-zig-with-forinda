@@ -1,0 +1,59 @@
+{{-- Every course in the Course, grouped by track, each with its lessons, minutes and a link to its first one (the
+     /learn page). The counts come from the pages themselves, so they cannot drift. Styled in docs.css. --}}
+@import { ai, maths, parts, projects } from '~/course.ts'
+@import pages from 'virtual:theme-docs/pages'
+
+<script>
+  // The lessons of one unit, in order. A unit with none is still listed, marked as coming.
+  const lessons = (title) =>
+    pages
+      .filter((p) => p.group === title && p.href.startsWith('/learn/') && !p.hidden)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+
+  const minutes = (title) => lessons(title).reduce((sum, p) => sum + (p.minutes ?? 0), 0)
+  const hours = (title) => Math.round(minutes(title) / 6) / 10
+
+  const tracks = [
+    { key: 'parts', name: 'The language', note: 'Thirteen parts, building one terminal game.', units: parts },
+    { key: 'projects', name: 'Projects', note: 'Six programs most people call black boxes.', units: projects },
+    { key: 'maths', name: 'Maths for graphics', note: 'Nine sections you can watch move.', units: maths },
+    { key: 'ai', name: 'AI from scratch', note: 'Eight stages, from a first formula to a language model.', units: ai },
+  ]
+  const total = tracks.reduce((sum, t) => sum + t.units.reduce((n, u) => n + lessons(u.title).length, 0), 0)
+</script>
+
+<div class="course-list">
+  <p class="course-total">
+    {{ total }} lessons, across {{ tracks.reduce((n, t) => n + t.units.length, 0) }} courses. Your answers and your
+    progress stay in this browser.
+  </p>
+
+  @for (track of tracks; track track.key) {
+    <section class="track-block">
+      <h2 id="{{ track.key }}">{{ track.name }}</h2>
+      <p class="track-note">{{ track.note }}</p>
+      <ol class="course-units">
+        @for (unit of track.units; track unit.slug) {
+          <li class="unit">
+            <div class="unit-head">
+              <h3>{{ unit.title }}</h3>
+              @if (lessons(unit.title).length) {
+                <p class="unit-count">
+                  {{ lessons(unit.title).length }} lessons &middot; about {{ hours(unit.title) }} h
+                </p>
+              } @else {
+                <p class="unit-count coming">coming</p>
+              }
+            </div>
+            <p class="unit-summary">{{ unit.summary }}</p>
+            @if (lessons(unit.title).length) {
+              <p class="unit-go">
+                <a [href]="lessons(unit.title)[0].href">Start: {{ lessons(unit.title)[0].title }}</a>
+              </p>
+            }
+          </li>
+        }
+      </ol>
+    </section>
+  }
+</div>
