@@ -98,7 +98,7 @@ start of a part, on the home page and in the README; not on every page.
 
 Plain sentences, terms explained the first time, nothing that wasn't run. Say what the reader will do ("Start with
 Part 1"), not what the course is ("an innovative learning experience"). No "simply" or "just". The house rules are in
-[CONTRIBUTING.md](https://github.com/forinda/learn-zig-with-forinda/blob/main/CONTRIBUTING.md#writing-a-page).
+[CONTRIBUTING.md](https://github.com/forinda/tutme/blob/main/CONTRIBUTING.md#writing-a-page).
 
 ## Where it lives
 

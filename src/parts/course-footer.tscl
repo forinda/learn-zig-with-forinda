@@ -21,25 +21,25 @@
     <nav aria-label="The code">
       <p>The code</p>
       <ul>
-        <li><a href="https://github.com/forinda/learn-zig-with-forinda/tree/main/code/steps">Every step of Tour</a></li>
-        <li><a href="https://github.com/forinda/learn-zig-with-forinda/tree/main/code/projects">The projects</a></li>
-        <li><a href="https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml">CI</a></li>
+        <li><a href="https://github.com/forinda/tutme/tree/main/code/steps">Every step of Tour</a></li>
+        <li><a href="https://github.com/forinda/tutme/tree/main/code/projects">The projects</a></li>
+        <li><a href="https://github.com/forinda/tutme/actions/workflows/ci.yml">CI</a></li>
         <li><a href="https://ziglang.org/download/">Zig 0.17.0</a></li>
       </ul>
     </nav>
     <nav aria-label="Help out">
       <p>Help out</p>
       <ul>
-        <li><a href="https://github.com/forinda/learn-zig-with-forinda/blob/main/CONTRIBUTING.md">Contributing</a></li>
-        <li><a href="https://github.com/forinda/learn-zig-with-forinda/issues">Issues</a></li>
+        <li><a href="https://github.com/forinda/tutme/blob/main/CONTRIBUTING.md">Contributing</a></li>
+        <li><a href="https://github.com/forinda/tutme/issues">Issues</a></li>
         <li><a href="/start/brand">Brand</a></li>
-        <li><a href="https://github.com/forinda/learn-zig-with-forinda">Source</a></li>
+        <li><a href="https://github.com/forinda/tutme">Source</a></li>
       </ul>
     </nav>
   </div>
   <p class="legal">
-    <a href="https://github.com/forinda/learn-zig-with-forinda">Zero to Hero in Zig</a> by Felix Orinda. Pages and art:
+    <a href="https://github.com/forinda/tutme">Zero to Hero in Zig</a> by Felix Orinda. Pages and art:
     <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Code:
-    <a href="https://github.com/forinda/learn-zig-with-forinda/blob/main/LICENSE">GNU AGPL v3.0 or later</a>.
+    <a href="https://github.com/forinda/tutme/blob/main/LICENSE">GNU AGPL v3.0 or later</a>.
   </p>
 </footer>

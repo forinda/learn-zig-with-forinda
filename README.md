@@ -14,8 +14,8 @@ one step at a time. No programming experience needed.
 [Set up Zig](https://tutme.forinda.org/start/set-up) &nbsp;·&nbsp;
 [Your progress](https://tutme.forinda.org/learn/progress)
 
-[![CI](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml/badge.svg)](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/ci.yml)
-[![Pages](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/pages.yml/badge.svg)](https://github.com/forinda/learn-zig-with-forinda/actions/workflows/pages.yml)
+[![CI](https://github.com/forinda/tutme/actions/workflows/ci.yml/badge.svg)](https://github.com/forinda/tutme/actions/workflows/ci.yml)
+[![Pages](https://github.com/forinda/tutme/actions/workflows/pages.yml/badge.svg)](https://github.com/forinda/tutme/actions/workflows/pages.yml)
 ![Zig 0.17.0](https://img.shields.io/badge/zig-0.17.0-2f6fe0?style=flat-square)
 ![67 steps](https://img.shields.io/badge/steps-67-f8682f?style=flat-square)
 ![Built with clarusjs](https://img.shields.io/badge/built_with-clarusjs-172137?style=flat-square)
@@ -96,8 +96,8 @@ paper to a language model of your own, in Zig, with no library.
 You need Zig **0.17.0** ([download](https://ziglang.org/download/)).
 
 ```sh
-git clone https://github.com/forinda/learn-zig-with-forinda.git
-cd learn-zig-with-forinda/code/steps/67-shipping
+git clone https://github.com/forinda/tutme.git
+cd tutme/code/steps/67-shipping
 zig build run      # play
 zig build test     # its tests
 ```
@@ -120,7 +120,7 @@ pnpm dev           # http://localhost:5173
 | `pnpm format:check` | Formatting, as CI runs it (`pnpm format` fixes it) |
 | `pnpm steps` | Build and test every step (`pnpm steps 42` for the ones matching) |
 | `pnpm diffs` | Regenerate each step's "what changed" diff |
-| `pnpm build` | The static site, into `dist/client` (`BASE=/learn-zig-with-forinda/` for GitHub Pages) |
+| `pnpm build` | The static site, into `dist/client`, served from the root of tutme.forinda.org |
 
 The look (Agama's cobalt and orange, Geist, the road and its kilometre stones) is written down on the
 [Brand](https://tutme.forinda.org/start/brand) page.
