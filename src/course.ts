@@ -494,10 +494,11 @@ export const ai: Project[] = [
     code: 'ai',
     title: 'Assistant',
     summary:
-      'A model that writes stories does not do what it is told. Going on training with instructions and answers, scoring only the answer, and measuring whether obedience really went up.',
+      'A model that writes stories does not do what it is told. Going on training with instructions and answers, scoring only the answer, training a small change beside frozen weights, and measuring whether obedience really went up.',
     buildsOn: ['basics', 'structure', 'memory'],
     competencies: [
       'I can go on training a model for a new job, and measure whether it actually got better at it',
+      'I can train a small change beside frozen weights, and tell a real improvement from a falling loss',
     ],
   },
 ]

@@ -1,0 +1,73 @@
+{{-- What each way of tuning cost and what it bought: numbers moved against obedience (the LoRA page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { runs, things, tries } from '~/lora.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let which = state(3)
+  let running = state(false)
+
+  const pick = (one: { base: number; full: number; lora: number }) =>
+    which === 3 ? one.full : which === 0 ? one.base : one.lora
+  // The slow LoRA run is not drawn per thing: its total is what the page is about.
+  const high = (n: number) => (n / tries) * 17
+  const total = () => things.reduce((sum, one) => sum + pick(one), 0)
+  const now = () => runs[which]!
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    which = which === 0 ? 2 : which === 2 ? 3 : 0
+    timer = setTimeout(tick, 1500)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      which = 3
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 500)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 32" role="img" aria-label="How often each asked-for thing appeared, for the base model, LoRA and the full fine-tune">
+    <path class="grid" [d]="'M0 22h60M0 16.33h60M0 10.67h60'" />
+    @for (one of things; track one.word) {
+      {{-- The base model's level, kept under every bar, so the gain is visible and not remembered. --}}
+      <rect class="bar" [class.grew]="which !== 0" [x]="1 + $index * 3.28" [y]="22 - high(pick(one))" width="2.6" [height]="high(pick(one))" />
+      <path class="was" [d]="'M' + (1 + $index * 3.28) + ' ' + (22 - high(one.base)) + 'h2.6'" />
+      <text class="tick turned" [x]="2.3 + $index * 3.28" y="23.2" [transform]="'rotate(-90 ' + (2.3 + $index * 3.28) + ' 23.2)'">
+        {{ one.word }}
+      </text>
+    }
+    <text class="tick" x="0.6" y="4.4">{{ now().name }}</text>
+    <text class="tick" x="0.6" y="7.6">
+      @if (now().numbers) {{{ now().numbers.toLocaleString() }} numbers moved} @else {nothing moved}
+    </text>
+    <text class="tick" x="0.6" y="31.4">the line on each bar is the base model</text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" [aria-pressed]="which === 0 ? 'true' : 'false'" (click)="which = 0">base</button>
+    <button type="button" [aria-pressed]="which === 2 ? 'true' : 'false'" (click)="which = 2">LoRA</button>
+    <button type="button" [aria-pressed]="which === 3 ? 'true' : 'false'" (click)="which = 3">full</button>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    {{ total() }} of {{ things.length * tries }} stories contained the thing asked for,
+    {{ ((total() / (things.length * tries)) * 100).toFixed(1) }}%
+  </p>
+  <figcaption>
+    Each bar is one thing, asked for {{ tries }} times with the same seeds for all three models. LoRA moved 66,816
+    numbers and the full fine-tune 509,888, and over 900 tries they land at 14.4% and 15.2%. A paired test puts a
+    gap that size at 0.65 — often enough by chance that this is no evidence of a difference between them.
+  </figcaption>
+</figure>

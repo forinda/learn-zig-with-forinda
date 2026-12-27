@@ -118,7 +118,7 @@ zig build run -Doptimize=ReleaseFast -- tune 1500
 zig build run -Doptimize=ReleaseFast -- obey
 ```
 
-## Stretch
+### Going further
 
 The step leaves a question open: four of the eighteen things got worse, three did not move, and how many examples a
 thing had does not explain it (r = +0.26 over eighteen points, which is nothing).

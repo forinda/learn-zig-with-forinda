@@ -1,0 +1,83 @@
+{{-- Which grids are worth adapting, at a rank you can change: the whole of LoRA's arithmetic (the LoRA page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { shapes } from '~/lora.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let rank = state(4)
+  let running = state(false)
+
+  // The same rule the program uses: an adapter is worth it only when it is smaller than the grid it adapts.
+  const adapterFor = (rows: number, cols: number) => rank * (rows + cols)
+  const worthIt = (rows: number, cols: number) => adapterFor(rows, cols) < rows * cols
+  const name = (one: { rows: number; cols: number }) => one.rows + '×' + one.cols
+
+  // A log scale: the grids run from 64 numbers to 131,072, and a straight one would show only the two biggest.
+  const high = (n: number) => Math.max(0.6, (Math.log(n) / Math.log(131072)) * 17)
+  const kept = () => shapes.filter((one) => worthIt(one.rows, one.cols)).length
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    rank = rank >= 64 ? 1 : rank * 2
+    timer = setTimeout(tick, 1300)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      rank = 4
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 500)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 30" role="img" aria-label="Each shape of grid in the model, against the adapter that would stand in for it">
+    @for (one of shapes; track name(one); let i = $index) {
+      {{-- The grid itself, and the adapter beside it: the comparison is the whole idea. --}}
+      <rect class="bar" [x]="1.4 + i * 7.3" [y]="20 - high(one.held)" width="2.6" [height]="high(one.held)" />
+      <rect
+        class="bar"
+        [class.grew]="!worthIt(one.rows, one.cols)"
+        [class.tail]="worthIt(one.rows, one.cols)"
+        [x]="4.3 + i * 7.3"
+        [y]="20 - high(adapterFor(one.rows, one.cols))"
+        width="2.6"
+        [height]="high(adapterFor(one.rows, one.cols))"
+      />
+      <text class="tick turned" [x]="4.3 + i * 7.3" y="21.2" [transform]="'rotate(-90 ' + (4.3 + i * 7.3) + ' 21.2)'">
+        {{ name(one) }}
+      </text>
+    }
+    <text class="tick" x="0.6" y="3">dark: the grid. pale: its rank-{{ rank }} adapter. orange: adapter is bigger</text>
+    <text class="tick" x="0.6" y="29.4">{{ kept() }} of {{ shapes.length }} shapes are worth adapting at rank {{ rank }}</text>
+  </svg>
+  <div class="play-controls">
+    <label
+      >rank
+      <input type="range" min="1" max="64" step="1" [value]="rank" (input)="rank = Number($event.target.value)" />
+      <output>{{ rank }}</output></label
+    >
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    a rank-{{ rank }} adapter for a {{ shapes[0].rows }}×{{ shapes[0].cols }} grid holds
+    {{ adapterFor(shapes[0].rows, shapes[0].cols).toLocaleString() }} numbers in place of
+    {{ shapes[0].held.toLocaleString() }}
+  </p>
+  <figcaption>
+    One pair of bars for each shape of grid in the model, on a log scale, because they run from 64 numbers to
+    131,072. An adapter holds <em>rank × (rows + cols)</em> against the grid's <em>rows × cols</em>, so it is only
+    smaller for a grid that is large in both directions. Turn the rank up and the saving goes; the levelling rows,
+    1×64 and 1×256, are never worth adapting at any rank.
+  </figcaption>
+</figure>
