@@ -6,7 +6,9 @@ order: 1
 layout: /src/layouts/home-layout.tscl
 ---
 
-## Start here
+## Run it in a minute
+
+The section above says where to begin reading. This is what to type if you would rather see it work first.
 
 1. **Install Zig 0.17.0** from [ziglang.org/download](https://ziglang.org/download/), exactly this version: every
    step is tested with it. [Set up Zig](/start/set-up) walks through Linux, macOS and Windows.
@@ -24,5 +26,4 @@ layout: /src/layouts/home-layout.tscl
    zig build run
    ```
 
-4. **Open [Install Zig and say hello](/guide/start/01-install-and-hello)**, the first Guide page, and ride from there.
-   Your progress through the Course stays in this browser: no account, nothing sent anywhere.
+Your progress through the Course stays in this browser: no account, nothing sent anywhere.

@@ -2,7 +2,8 @@
   The home page (src/pages/index.md, frontmatter `layout`): the docs theme's header and footer around full-width
   sections. The order follows a newcomer's questions: what is this (the hero, with Tour itself), why believe it
   (three measured claims, one of them a loss), what is here (the six tracks), how is a topic taught (the Guide and
-  the Course side by side), what does a step look like, in what order (the route), is it for me, how do I start
+  the Course side by side), what does a step look like, where do I start (three steps, with the full map on
+  /start/the-route), is it for me, how do I start
   (index.md's own Markdown, in the slot), what does it cost, and how do I help.
 
   Every number on this page is counted or measured, and each one is checked by tests/home.test.ts against the pages
@@ -248,17 +249,60 @@
     </div>
   </section>
 
-  <section class="band" aria-labelledby="route-title">
-    <div class="wrap">
-      <div class="section-head">
+  <section class="band route-short" aria-labelledby="route-title">
+    <div class="wrap route-grid">
+      <div>
+        <p class="eyebrow">Start at km 0</p>
         <h2 id="route-title">If you want one order, here it is</h2>
         <p>
-          Thirteen parts build Tour and teach the language, from your first <code>zig build run</code> to a release on
-          every system. After the finish: six projects, the maths behind graphics, and artificial intelligence from a
-          first formula to a model that writes stories.
+          Thirteen parts build Tour and teach the language. After the finish: six projects, the maths behind graphics,
+          and AI from a first formula to a model that writes stories.
         </p>
+        <ol class="first-steps">
+          <li>
+            <span class="n">1</span>
+            <a href="/guide/start/01-install-and-hello">Install Zig and say hello</a>
+            <span class="mins">15 min</span>
+          </li>
+          <li>
+            <span class="n">2</span>
+            <a href="/guide/start/02-build-run-test">Build, run and test</a>
+            <span class="mins">15 min</span>
+          </li>
+          <li>
+            <span class="n">3</span>
+            <a href="/guide/start/03-reading-compiler-errors">Reading compiler errors</a>
+            <span class="mins">20 min</span>
+          </li>
+        </ol>
+        <p class="actions"><a class="button primary" href="/guide/start/01-install-and-hello">Start with Part 1</a></p>
       </div>
-      <course-map />
+      <div class="then">
+        <p class="then-head">and then, in order</p>
+        <ul>
+          <li>
+            <span class="leg">km 1&ndash;67</span>
+            <span><strong>The language</strong><span>13 parts, by building Tour</span></span>
+          </li>
+          <li>
+            <span class="leg">km 68&ndash;102</span>
+            <span><strong>Six projects</strong><span>a database, a kernel, a compiler</span></span>
+          </li>
+          <li>
+            <span class="leg">km 103&ndash;153</span>
+            <span><strong>Maths for graphics</strong><span>9 sections you can watch move</span></span>
+          </li>
+          <li>
+            <span class="leg">km 154&ndash;190</span>
+            <span><strong>AI from scratch</strong><span>8 stages to a language model</span></span>
+          </li>
+          <li class="soon">
+            <span class="leg">ahead</span>
+            <span><strong>Competitive programming</strong><span>not written yet</span></span>
+          </li>
+        </ul>
+        <a class="then-all" href="/start/the-route">See all 13 parts and 6 projects</a>
+      </div>
     </div>
   </section>
 
@@ -286,7 +330,7 @@
     </div>
   </section>
 
-  <section class="band start" aria-labelledby="start-here">
+  <section class="band start" aria-labelledby="run-it-in-a-minute">
     <div class="wrap prose"><slot /></div>
   </section>
 
