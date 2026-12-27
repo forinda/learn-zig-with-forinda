@@ -1,9 +1,13 @@
 {{--
   The home page (src/pages/index.md, frontmatter `layout`): the docs theme's header and footer around full-width
-  sections. The order follows a newcomer's questions: what will I build (the hero, with Tour itself), can I trust it
-  (every snippet run, CI on three systems), how does a topic work (the Guide and the Course side by side), what's the
-  whole route (the parts and projects), then how to start (index.md's own Markdown, in the slot) and how to help.
-  Copy comes from the pages each section links to: change them together.
+  sections. The order follows a newcomer's questions: what is this (the hero, with Tour itself), why believe it
+  (three measured claims, one of them a loss), what is here (the six tracks), how is a topic taught (the Guide and
+  the Course side by side), what does a step look like, in what order (the route), is it for me, how do I start
+  (index.md's own Markdown, in the slot), what does it cost, and how do I help.
+
+  Every number on this page is counted or measured, and each one is checked by tests/home.test.ts against the pages
+  themselves, so a count cannot drift when the curriculum grows. Copy comes from the pages each section links to:
+  change them together.
 --}}
 @import docsTheme from '@clarusjs/theme-docs/layout.tscl'
 @import '~/styles/docs.css'
@@ -73,30 +77,98 @@
     </div>
   </section>
 
-  <section class="proof" aria-label="Why you can trust what it shows">
-    <ul class="wrap proof-grid">
-      <li>
-        <h2>Every number was measured</h2>
+  <section class="band claims" aria-labelledby="claims-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="claims-title">What &ldquo;checked with numbers&rdquo; means</h2>
         <p>
-          Each program, output, compiler error and timing on this site came from running the code, on the machine named
-          beside it.
+          Every program, output, compiler error and timing on this site came from running the code, on the machine
+          named beside it. Three of them, including one the code here loses.
         </p>
-      </li>
-      <li>
-        <h2>Tested on three systems</h2>
+      </div>
+      <ul class="claim-grid">
+        <li>
+          <p class="claim-where"><a href="/ai/stories/37-where-the-time-goes">AI, step 37</a></p>
+          <h3>A training batch went 78 times faster</h3>
+          <p class="claim-how">
+            Measuring first found one node &mdash; the loss &mdash; taking most of the backward pass. Vectorising the
+            matrix loops, tried first because it looked obvious, made the batch slightly slower.
+          </p>
+          <p class="claim-number">16,862 ms &rarr; 215 ms</p>
+        </li>
+        <li>
+          <p class="claim-where"><a href="/ai/stories/36-adjective-order">AI, step 36</a></p>
+          <h3>A network found a rule nobody taught it</h3>
+          <p class="claim-how">
+            Two pairs of adjective kinds were held back from training. On phrases built only from those pairs, counted
+            pairs have nothing to look up and fall to a coin toss. The network is still right every time.
+          </p>
+          <p class="claim-number">network 100% &middot; counting 50%</p>
+        </li>
+        <li>
+          <p class="claim-where"><a href="/projects/redis-server/04-persistence">Projects, Redis</a></p>
+          <h3>Ours loses to Redis, 26 times over</h3>
+          <p class="claim-how">
+            With <code>everysec</code> our server keeps up. With <code>always</code> it does not, on the same disk, and
+            the page works out why rather than dropping the benchmark.
+          </p>
+          <p class="claim-number">199 vs 5,203 writes a second</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band tracks" aria-labelledby="tracks-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="tracks-title">Six tracks, one site</h2>
         <p>
-          <a href="https://github.com/forinda/tutme/actions/workflows/ci.yml">CI</a> builds and tests every step on
-          Linux, macOS and Windows.
+          Each one is built from nothing, in Zig, and each has lessons beside it. Start anywhere; the language track
+          is the one that assumes least.
         </p>
-      </li>
-      <li>
-        <h2>Nothing is a black box</h2>
-        <p>
-          No library does the interesting part. The database, the kernel, the compiler and the language model are each
-          written here, from nothing.
-        </p>
-      </li>
-    </ul>
+      </div>
+      <ul class="track-grid">
+        <li class="track first">
+          <p class="track-count">13 parts, 67 steps</p>
+          <h3><a href="/guide/start/01-install-and-hello">The language</a></h3>
+          <p>Zig from <code>zig init</code> to a release, by building Tour: a cycling race in your terminal.</p>
+          <p class="track-ends">ends with a release for three systems</p>
+        </li>
+        <li class="track">
+          <p class="track-count">6 projects, 35 steps</p>
+          <h3><a href="/projects/redis-server/01-resp">Projects</a></h3>
+          <p>A Redis server, an interpreter, a CPU emulator and a kernel, version control, a key-value database.</p>
+          <p class="track-ends">ends with software that runs</p>
+        </li>
+        <li class="track">
+          <p class="track-count">9 sections, 51 steps</p>
+          <h3><a href="/maths/vectors/07-points-and-arrows">Maths for graphics</a></h3>
+          <p>Vectors, matrices and trigonometry, built where you can watch them move rather than proved on a page.</p>
+          <p class="track-ends">ends with things on screen</p>
+        </li>
+        <li class="track">
+          <p class="track-count">8 stages, 37 steps</p>
+          <h3><a href="/ai/maths-for-ai/01-functions-and-graphs">AI from scratch</a></h3>
+          <p>
+            A first formula to a language model that writes stories. No library does the interesting part, and the
+            training run on this page is one you can start yourself.
+          </p>
+          <p class="track-ends">ends with a model you trained</p>
+        </li>
+        <li class="track">
+          <p class="track-count">190 lessons</p>
+          <h3><a href="/learn/start/01-install-and-hello">The Course</a></h3>
+          <p>Check what you understood: recall, predict, fix a real compiler error, build it yourself.</p>
+          <p class="track-ends">ends with it stuck</p>
+        </li>
+        <li class="track soon">
+          <p class="track-count">coming</p>
+          <h3>Competitive programming</h3>
+          <p>The problems and the patterns, with the same from-scratch treatment.</p>
+          <p class="track-ends">not written yet</p>
+        </li>
+      </ul>
+    </div>
   </section>
 
   <section class="band" aria-labelledby="two-sides">
@@ -145,10 +217,41 @@
     </div>
   </section>
 
+  <section class="band anatomy" aria-labelledby="anatomy-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="anatomy-title">What one step looks like</h2>
+        <p>Every step is built the same way, whether it teaches a loop or attention.</p>
+      </div>
+      <ol class="anatomy-grid">
+        <li>
+          <p class="anatomy-n">01</p>
+          <h3>A drawing you can move</h3>
+          <p>The idea first, on a grid, with sliders and a Run button. Every idea that moves gets its own animation.</p>
+        </li>
+        <li>
+          <p class="anatomy-n">02</p>
+          <h3>Worked numbers</h3>
+          <p>The arithmetic done by hand, small enough to follow, before any code claims to do it.</p>
+        </li>
+        <li>
+          <p class="anatomy-n">03</p>
+          <h3>The code, and its output</h3>
+          <p>The real program, the files that changed, and what it printed when it ran.</p>
+        </li>
+        <li>
+          <p class="anatomy-n">04</p>
+          <h3>Check yourself</h3>
+          <p>Recall, predict, fix a real compiler error, then build it yourself against tests that already pass.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
   <section class="band" aria-labelledby="route-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="route-title">The route: the language first, then the hard parts</h2>
+        <h2 id="route-title">If you want one order, here it is</h2>
         <p>
           Thirteen parts build Tour and teach the language, from your first <code>zig build run</code> to a release on
           every system. After the finish: six projects, the maths behind graphics, and artificial intelligence from a
@@ -159,8 +262,47 @@
     </div>
   </section>
 
+  <section class="band fit" aria-labelledby="fit-title">
+    <div class="wrap">
+      <h2 id="fit-title" class="visually-hidden">Whether this is for you</h2>
+      <div class="fit-grid">
+        <div>
+          <h3>Who it&rsquo;s for</h3>
+          <ul>
+            <li>Anyone who can follow an instruction and wants to stop taking the tools on trust.</li>
+            <li>Programmers in another language who want the layer underneath, not another framework.</li>
+            <li>People who were told AI is maths they&rsquo;ll never follow, and would like to find out.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>What you need</h3>
+          <ul>
+            <li><a href="/start/set-up">Zig 0.17.0</a> and a terminal. Linux, macOS or Windows.</li>
+            <li>No maths beyond what the maths steps teach from the start.</li>
+            <li>Time. The steps are short; there are a lot of them.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="band start" aria-labelledby="start-here">
     <div class="wrap prose"><slot /></div>
+  </section>
+
+  <section class="band free" aria-labelledby="free-title">
+    <div class="wrap">
+      <h2 id="free-title">It&rsquo;s free, and it stays free.</h2>
+      <p>
+        No account, no paywall, no course to upsell you at step 40. The site is
+        <a href="https://github.com/forinda/tutme">open source</a>: the code under the AGPL, the writing under
+        CC&nbsp;BY-SA. If it is useful, the thing that helps most is telling someone it exists.
+      </p>
+      <div class="actions">
+        <a class="button primary" href="/start/set-up">Set up Zig</a>
+        <a class="button" href="/start/how-it-works">How the course works</a>
+      </div>
+    </div>
   </section>
 
   <section class="band help" aria-labelledby="help-title">
