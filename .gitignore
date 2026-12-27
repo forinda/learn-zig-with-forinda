@@ -28,3 +28,7 @@ code/projects/gfx/steps/*/*.art.tmp
 # Pictures to learn from, and trained networks (projects)
 code/projects/ai/steps/*/data
 code/projects/ai/steps/*/*.net
+# Corpora cut into pieces (step 35 on). train.bin alone is near a gigabyte, and
+# git has no clean way back once one is committed. Scoped to the AI steps on
+# purpose: code/projects/ride/steps/05-in-the-race/best.bin is tracked.
+code/projects/ai/steps/*/*.bin
