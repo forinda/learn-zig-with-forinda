@@ -117,7 +117,7 @@ zig build run -Doptimize=ReleaseFast -- lift 1500 4 1e-3
 zig build run -Doptimize=ReleaseFast -- obey
 ```
 
-## Stretch
+### Going further
 
 The step measured one rank, at one rate, and the two choices are tangled: a smaller rank means fewer numbers, and
 fewer numbers want a larger rate.

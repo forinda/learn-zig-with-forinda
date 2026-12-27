@@ -1,0 +1,78 @@
+{{-- What every point of preference costs in plain writing: the trade, rate by rate (the Preferences page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { curve, start } from '~/prefer.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let at = state(curve.length)
+  let running = state(false)
+
+  const shown = () => curve.slice(0, at)
+  // Preference runs 40% to 70%; the story loss is drawn against its own scale, because one run sends it to 15.6.
+  const prefY = (p: number) => 20 - ((p - 0.4) / 0.3) * 14
+  const storyY = (s: number) => 20 - (Math.min(Math.log(s / 2.5) / Math.log(6.3), 1) * 14)
+  const x = (i: number) => 8 + i * 12
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = at >= curve.length ? 0 : at + 1
+    timer = setTimeout(tick, at === curve.length ? 1600 : 700)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = curve.length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 400)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 30" role="img" aria-label="How often the model prefers the better answer, against its loss on plain stories, at four learning rates">
+    <path class="grid" [d]="'M0 20h60M0 13h60M0 6h60'" />
+    {{-- Where both lines start: the fine-tuned model, before any preference training. --}}
+    <path class="was" [d]="'M4 ' + prefY(start.prefers) + 'h3'" />
+    <path class="was" [d]="'M4 ' + storyY(start.stories) + 'h3'" />
+    @for (one of shown(); track one.label; let i = $index) {
+      @if (i > 0) {
+        <path class="path" [d]="'M' + x(i - 1) + ' ' + prefY(shown()[i - 1].prefers) + 'L' + x(i) + ' ' + prefY(one.prefers)" />
+        <path class="cost-line" [d]="'M' + x(i - 1) + ' ' + storyY(shown()[i - 1].stories) + 'L' + x(i) + ' ' + storyY(one.stories)" />
+      }
+      <circle class="rider" [cx]="x(i)" [cy]="prefY(one.prefers)" r="0.9" />
+      <circle [class]="one.broken ? 'broke' : 'cost'" [cx]="x(i)" [cy]="storyY(one.stories)" [r]="one.broken ? 1.3 : 0.9" />
+      <text class="tick" [x]="x(i)" y="23" text-anchor="middle">{{ one.label }}</text>
+    }
+    <text class="tick" x="0.6" y="3">orange: prefers the better. grey: loss on plain text</text>
+    <text class="tick" x="0.6" y="26.4">
+      @for (one of shown().slice(-1); track one.label) {
+        at {{ one.label }}: prefers {{ (one.prefers * 100).toFixed(1) }}%, stories {{ one.stories.toFixed(3) }}
+      }
+    </text>
+    <text class="tick" x="0.6" y="29.4">
+      @if (at === curve.length) {and at that last rate it can no longer write a sentence} @else {learning rate, left to right}
+    </text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    every run is 400 steps from the same fine-tuned model, at beta 0.1; it starts at
+    {{ (start.prefers * 100).toFixed(1) }}% and {{ start.stories.toFixed(4) }}
+  </p>
+  <figcaption>
+    Both lines start where the fine-tuned model does, marked at the left. Turning the rate up moves the preference
+    the right way at every step — and moves the story loss the wrong way, further each time. The last point is
+    drawn differently because at that rate the model does not write sentences any more: its loss on plain text is
+    15.59 against 2.58. There was no setting at which the first line rose and the second stayed put.
+  </figcaption>
+</figure>
