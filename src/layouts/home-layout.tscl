@@ -125,7 +125,8 @@
         <h2 id="tracks-title">Six tracks, one site</h2>
         <p>
           Each one is built from nothing, in Zig, and each has lessons beside it. Start anywhere; the language track
-          is the one that assumes least.
+          is the one that assumes least. If you came for one specific thing &mdash; a TCP server, an allocator, a
+          hash map, calling C &mdash; <a href="/zig">what you can build in Zig</a> goes straight to it.
         </p>
       </div>
       <ul class="track-grid">
