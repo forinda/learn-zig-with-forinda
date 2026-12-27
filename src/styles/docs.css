@@ -660,6 +660,11 @@ figure.diagram svg {
   stroke-width: 2.5;
   stroke-linejoin: round;
 }
+/* SVG text has no colour of its own: without this it is black, which vanishes on the dark panel. A label that sets
+   its own fill, because it sits on a coloured shape, keeps it. */
+.play text:not([fill]) {
+  fill: var(--fg);
+}
 .play .rider {
   fill: var(--brand);
 }
