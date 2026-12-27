@@ -1,12 +1,12 @@
 ---
-title: "Zero to Hero in Zig"
-description: "Learn Zig 0.17 from zero by building a terminal cycling race, one step at a time."
+title: "Master software engineering, from scratch in Zig"
+description: "Free education on the hard parts of computing: a language, a database, a kernel, a compiler and a language model, each built from scratch in Zig and checked with numbers."
 group: "Welcome"
 order: 1
 layout: /src/layouts/home-layout.tscl
 ---
 
-## Start riding
+## Start here
 
 1. **Install Zig 0.17.0** from [ziglang.org/download](https://ziglang.org/download/), exactly this version: every
    step is tested with it. [Set up Zig](/start/set-up) walks through Linux, macOS and Windows.

@@ -116,14 +116,15 @@
 .hero-game {
   position: relative;
   margin: 0;
-  padding-top: 116px;
+  padding-top: 158px;
 }
 .hero-game .rider {
   position: absolute;
   top: 0;
-  right: -8px;
+  right: -16px;
   z-index: 1;
-  width: 200px;
+  width: 360px;
+  max-width: 100%;
   height: auto;
 }
 .terminal {
@@ -505,11 +506,11 @@
 }
 @media (max-width: 699px) {
   .hero-game {
-    padding-top: 82px;
+    padding-top: 104px;
   }
   .hero-game .rider {
-    width: 140px;
-    right: -4px;
+    width: 240px;
+    right: -6px;
   }
   .terminal pre {
     font-size: 11px;
