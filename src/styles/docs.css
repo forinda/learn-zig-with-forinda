@@ -240,6 +240,19 @@ html:has(.td-sidebar:popover-open) {
   overflow: hidden;
 }
 
+/* The section switch gives every tab an equal slice of a 295 px strip: 54 px each, and "Projects" needs 56, so its
+   label was cut. Each column takes what its own label needs first, then they share what is left, which keeps them
+   even when there is room and never cuts one when there is not. The five labels need 201 px together. */
+.td-sidebar-switch {
+  grid-auto-columns: minmax(max-content, 1fr);
+}
+
+/* The links under the sidebar: six of them at a 16 px gap came to 299 px in 303, so GitHub dropped to a line of its
+   own. A 12 px gap fits all six on one line. */
+.td-sidebar-links {
+  column-gap: 12px;
+}
+
 /* Code: inline code in a hairline box; blocks as a panel; line numbers quiet. */
 :not(pre) > code {
   font-size: 0.86em;

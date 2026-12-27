@@ -14,7 +14,7 @@ type G = readonly { title: string; icon: GroupIcon }[]
 export const sections = {
   guide: 'Guide',
   projects: 'Projects',
-  maths: 'Maths for graphics',
+  maths: 'Maths', // short, like `ai`: the sidebar's switch gives each section an equal slice of 300 px
   ai: 'AI', // short: the header holds all six on a tablet
   learn: 'Course',
 } as const
