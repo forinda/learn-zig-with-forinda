@@ -1,0 +1,78 @@
+{{-- The heat knob: one real row of the model's scores, and what the shares become as the heat is turned up
+     (the Choosing words well page). Styled in docs.css. --}}
+
+<script lang="ts">
+  import { atHeat, row } from '~/choose.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const HEATS = [0.1, 0.3, 0.5, 0.8, 1, 1.3, 1.6, 2]
+  const BARS = 15 // the 14 pieces shown, then the rest of the field as one
+  let at = state(4) // heat 1: what every step before this one did
+  let running = state(false)
+
+  const heat = () => HEATS[at]!
+  const chances = () => atHeat(heat())
+  const top = () => chances()[0]!
+  const tail = () => chances()[BARS - 1]!
+  const tallest = () => Math.max(...chances())
+  // Every bar is drawn against the tallest in its own picture, or heat 2 would be a flat line of nothing.
+  const height = (i: number) => Math.max(0.4, (chances()[i]! / tallest()) * 26)
+  const label = (i: number) => (i < row.length ? row[i]!.piece : 'the rest')
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = (at + 1) % HEATS.length
+    timer = setTimeout(tick, at === 0 ? 1600 : 900)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = 0
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 600)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 44" role="img" aria-label="A bar for each piece the model offers, reshaped by the heat">
+    <path class="grid" [d]="'M0 30h60M0 23.5h60M0 17h60M0 10.5h60M0 4h60'" />
+    @for (i of Array.from({ length: 15 }, (_, n) => n); track i) {
+      <rect
+        class="bar"
+        [class.tail]="i === 14"
+        [x]="1 + i * 3.9"
+        [y]="30 - height(i)"
+        width="3"
+        [height]="height(i)"
+      />
+      <text class="tick turned" [x]="2.5 + i * 3.9" y="31.2" [transform]="'rotate(-90 ' + (2.5 + i * 3.9) + ' 31.2)'">{{ label(i) }}</text>
+    }
+    <text class="tick" x="0.6" y="2.6">share of the roll, against the tallest bar</text>
+  </svg>
+  <div class="play-controls">
+    @for (one of HEATS; track one) {
+      <button type="button" [aria-pressed]="one === heat() ? 'true' : 'false'" (click)="at = HEATS.indexOf(one)">
+        {{ one }}
+      </button>
+    }
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    heat {{ heat().toFixed(1) }}: "girl" takes {{ (top() * 100).toFixed(1) }}% of the roll, and everything below the
+    top 14 takes {{ (tail() * 100).toFixed(1) }}%
+  </p>
+  <figcaption>
+    A bar is one piece the model offers after "Once upon a time there was a little", from its real scores at step
+    25,000; the last bar is the other 2,034 pieces together. A line is a quarter of the tallest bar. Turn the heat
+    down and "girl" swallows the roll; turn it up and the pieces the model thinks are wrong start winning.
+  </figcaption>
+</figure>

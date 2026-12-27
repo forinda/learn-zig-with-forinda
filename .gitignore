@@ -32,3 +32,4 @@ code/projects/ai/steps/*/*.net
 # git has no clean way back once one is committed. Scoped to the AI steps on
 # purpose: code/projects/ride/steps/05-in-the-race/best.bin is tracked.
 code/projects/ai/steps/*/*.bin
+.playwright-mcp/

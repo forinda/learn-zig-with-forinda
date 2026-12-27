@@ -1,0 +1,94 @@
+{{-- Top-p: the shares added up from the highest down, and where the line is drawn (the Choosing words well page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { atHeat, nucleus, row } from '~/choose.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  const PS = [0.5, 0.7, 0.8, 0.9, 0.95, 1]
+  const BARS = 15 // the 14 pieces and the tail
+  const plain = atHeat(1)
+  let at = state(3) // p = 0.9
+  let running = state(false)
+
+  // Top-p adds the shares up from the highest down, so the bars stand in that order: then the kept ones are the ones
+  // left of the cut, which is the whole idea. The tail comes fourth, ahead of ten real words.
+  const field = plain
+    .map((share, at) => ({ share, label: at < row.length ? row[at]!.piece : 'the rest' }))
+    .sort((a, b) => b.share - a.share)
+
+  const p = () => PS[at]!
+  const kept = () => nucleus(
+    field.map((one) => one.share),
+    p(),
+  ).count
+  // The running total after each bar, which is what the cut is made against.
+  const upTo = (i: number) => field.slice(0, i + 1).reduce((total, one) => total + one.share, 0)
+  const inside = (i: number) => i < kept()
+  const height = (i: number) => (field[i]!.share / field[0]!.share) * 22
+  const label = (i: number) => field[i]!.label
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = (at + 1) % PS.length
+    timer = setTimeout(tick, at === 0 ? 1600 : 900)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = 3
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 600)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 44" role="img" aria-label="The shares added up from the highest down, with the cut at p">
+    <path class="grid" [d]="'M0 30h60M0 24.5h60M0 19h60M0 13.5h60M0 8h60'" />
+    @for (i of Array.from({ length: BARS }, (_, n) => n); track i) {
+      <rect
+        class="bar"
+        [class.outside]="!inside(i)"
+        [x]="1 + i * 3.9"
+        [y]="30 - height(i)"
+        width="3"
+        [height]="height(i)"
+      />
+      {{-- The running total, as a step line climbing towards 1. --}}
+      <rect class="run" [x]="1 + i * 3.9" [y]="30 - upTo(i) * 22" width="3" height="0.35" />
+      <text class="tick turned" [x]="2.5 + i * 3.9" y="31.2" [transform]="'rotate(-90 ' + (2.5 + i * 3.9) + ' 31.2)'">{{ label(i) }}</text>
+    }
+    {{-- Where the line is drawn: everything to its left is kept. --}}
+    <path class="cut" [d]="'M' + (0.4 + kept() * 3.9) + ' 5V31'" />
+    <text class="tick cut-label" [x]="1.2 + kept() * 3.9" y="4">p = {{ p() }}</text>
+    <text class="tick" x="0.6" y="43.2">the thin marks are the running total, climbing to 1</text>
+  </svg>
+  <div class="play-controls">
+    @for (one of PS; track one) {
+      <button type="button" [aria-pressed]="one === p() ? 'true' : 'false'" (click)="at = PS.indexOf(one)">
+        {{ one }}
+      </button>
+    }
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    p = {{ p() }}: the {{ kept() }} highest bars reach it, so those are the ones rolled between
+  </p>
+  <figcaption>
+    A bar is one piece, from the model's real scores at step 25,000 after "Once upon a time there was a little", and
+    the last one is the whole rest of the field, 2,034 pieces holding 0.1152 between them. That tail is the fourth
+    largest bar here, so p&nbsp;=&nbsp;0.9 reaches past it and every one of those 2,034 is back in the roll: the cut
+    falls where the model's confidence runs out, not at a tidy number of words. Unlike top-k, nothing here is a fixed
+    count: over the whole story this row came from, p&nbsp;=&nbsp;0.9 kept 1 piece where the model was sure and 185
+    where it was not, 44.3 on average.
+  </figcaption>
+</figure>
