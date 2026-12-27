@@ -1,0 +1,73 @@
+{{-- Size against loss, block size by block size: what the file saves and what the model pays (Quantising).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { blocks, asTrained } from '~/quantising.ts'
+  import { browser, onDispose } from 'clarusjs/runtime'
+  let at = state(blocks.length)
+  let running = state(false)
+
+  const shown = () => blocks.slice(0, at)
+  // Both run over their own range: 8x to 16x smaller, and 2.62 to 3.20 in loss.
+  const sizeY = (s: number) => 20 - ((s - 7.5) / 9) * 14
+  const lossY = (l: number) => 20 - ((l - asTrained) / 0.62) * 14
+  const x = (i: number) => 6 + i * 9
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    at = at >= blocks.length ? 0 : at + 1
+    timer = setTimeout(tick, at === blocks.length ? 1700 : 650)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at = blocks.length
+      return
+    }
+    running = true
+    timer = setTimeout(tick, 350)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 31" role="img" aria-label="How much smaller the file gets, and how much the loss rises, at six block sizes">
+    <path class="grid" [d]="'M0 20h60M0 13h60M0 6h60'" />
+    @for (one of shown(); track one.block; let i = $index) {
+      @if (i > 0) {
+        <path class="path" [d]="'M' + x(i - 1) + ' ' + sizeY(shown()[i - 1].smaller) + 'L' + x(i) + ' ' + sizeY(one.smaller)" />
+        <path class="cost-line" [d]="'M' + x(i - 1) + ' ' + lossY(shown()[i - 1].loss) + 'L' + x(i) + ' ' + lossY(one.loss)" />
+      }
+      <circle class="rider" [cx]="x(i)" [cy]="sizeY(one.smaller)" r="0.9" />
+      <circle class="cost" [cx]="x(i)" [cy]="lossY(one.loss)" r="0.9" />
+      <text class="tick" [x]="x(i)" y="23.4" text-anchor="middle">{{ one.block }}</text>
+    }
+    <text class="tick" x="0.6" y="3">orange: how much smaller. grey: the loss</text>
+    <text class="tick" x="0.6" y="26.8">
+      @for (one of shown().slice(-1); track one.block) {
+        block {{ one.block }}: {{ one.smaller.toFixed(1) }}x smaller, loss {{ one.loss.toFixed(4) }} (up
+        {{ one.risen.toFixed(4) }})
+      }
+    </text>
+    <text class="tick" x="0.6" y="30">weights to a scale, left to right</text>
+  </svg>
+  <div class="play-controls">
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <p class="play-numbers">
+    the model is {{ asTrained.toFixed(4) }} on held-back text as trained, at eight bytes a weight
+  </p>
+  <figcaption>
+    Both lines go up together, and that is the trade: a longer block means fewer scales to store and a smaller
+    file, and it also means one scale stretched over weights that are less alike, so the rounding is coarser and
+    the loss is worse. Nothing here is free — even the finest block, which saves nothing but the four bits
+    themselves, costs 0.17.
+  </figcaption>
+</figure>

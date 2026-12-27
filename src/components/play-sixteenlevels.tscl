@@ -1,0 +1,89 @@
+{{-- Sixteen levels laid over a block of real weights: the rounding you can see (the Quantising page).
+     Styled in docs.css. --}}
+
+<script lang="ts">
+  import { browser, onDispose } from 'clarusjs/runtime'
+  // One block of weights, the sort the model is full of: mostly small, one of them setting the scale.
+  const weights = [0.03, -0.05, 0.02, 0.92, -0.04, 0.06, -0.02, 0.07, 0.31, -0.28, 0.35, -0.33]
+  let block = state(12)
+  let running = state(false)
+
+  // The scale: the largest size in the block, over the largest level.
+  const scaleOf = (part: number[]) => {
+    const big = Math.max(...part.map((v) => Math.abs(v)))
+    return big === 0 ? 0 : big / 7
+  }
+  const parts = () => {
+    const out: number[][] = []
+    for (let at = 0; at < weights.length; at += block) out.push(weights.slice(at, at + block))
+    return out
+  }
+  const rounded = () =>
+    parts().flatMap((part) => {
+      const scale = scaleOf(part)
+      return part.map((v) => Math.max(-8, Math.min(7, Math.round(v / scale))) * scale)
+    })
+  const worst = () => Math.max(...weights.map((v, i) => Math.abs(v - rounded()[i]!)))
+  const x = (i: number) => 5 + i * 4.2
+  const y = (v: number) => 17 - v * 11.5
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stop() {
+    clearTimeout(timer)
+    running = false
+  }
+  function tick() {
+    block = block === 12 ? 6 : block === 6 ? 4 : block === 4 ? 3 : 12
+    timer = setTimeout(tick, 1500)
+  }
+  function run() {
+    if (running) {
+      stop()
+      return
+    }
+    if (browser && matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    running = true
+    timer = setTimeout(tick, 300)
+  }
+  onDispose(stop)
+</script>
+
+<figure class="play">
+  <svg viewBox="0 0 60 32" role="img" aria-label="Twelve weights and where sixteen levels put them, for four block sizes">
+    <path class="grid" [d]="'M0 17h60'" />
+    {{-- The levels each block can reach, drawn faintly across the block they belong to. --}}
+    @for (part of parts(); track $index; let p = $index) {
+      @for (step of [-7, -5, -3, -1, 1, 3, 5, 7]; track step) {
+        <path
+          class="grid"
+          [d]="'M' + (x(p * block) - 1.8) + ' ' + y(step * scaleOf(part)) + 'h' + (block * 4.2 - 0.6)"
+        />
+      }
+    }
+    @for (w of weights; track $index; let i = $index) {
+      <path class="divide" [d]="'M' + x(i) + ' ' + y(w) + 'L' + x(i) + ' ' + y(rounded()[i])" />
+      <circle class="was" [cx]="x(i)" [cy]="y(w)" r="0.75" />
+      <circle class="rider" [cx]="x(i)" [cy]="y(rounded()[i])" r="0.75" />
+    }
+    <text class="tick" x="0.6" y="3">grey: the weight. orange: where sixteen levels put it</text>
+    <text class="tick" x="0.6" y="30">
+      block of {{ block }}: {{ parts().length }} scale@if (parts().length !== 1) {s}, worst move
+      {{ worst().toFixed(4) }}@if (parts().length === 1) {&nbsp;— the small ones all sit on zero}
+    </text>
+  </svg>
+  <div class="play-controls">
+    <label>
+      block
+      <input type="range" min="2" max="12" step="1" [value]="block" (input)="block = +$event.target.value" />
+      <output>{{ block }}</output>
+    </label>
+    <button type="button" (click)="run()">@if (running) {Stop} @else {Run}</button>
+  </div>
+  <figcaption>
+    Twelve weights, and the sixteen heights each block can reach. One block for all twelve means a single scale,
+    set by the one large weight — and the five small weights on the left all round onto zero, losing everything
+    that told them apart. Cut the same weights into shorter blocks and each gets its own scale, pitched to its own
+    largest weight, so the levels sit where that block's weights actually are and the small ones separate again.
+    That is the whole idea: the levels are few, so make them local.
+  </figcaption>
+</figure>
