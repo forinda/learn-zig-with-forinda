@@ -2,7 +2,7 @@
 """Write the social card's HTML, ready to screenshot at 1200x630 into public/og.png.
 
     npx vite build                                   # so the fonts are in dist/client/assets
-    python3 .superpowers/tools/og.py                 # writes dist/client/_og.html
+    python3 scripts/og.py                            # writes dist/client/_og.html
     (cd dist/client && python3 -m http.server 5197)  # then screenshot /_og.html at 1200x630
 
 Regenerate it whenever the name, the headline or the mark changes: the old card said
@@ -13,7 +13,7 @@ import glob
 import os
 import pathlib
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist" / "client"
 
 TITLE = "Master software engineering"
@@ -46,8 +46,7 @@ body {{ width: 1200px; height: 630px; overflow: hidden; background: oklch(0.15 0
   color: oklch(0.97 0.005 265); font-family: 'Geist', system-ui, sans-serif;
   display: flex; flex-direction: column; position: relative }}
 .top {{ display: flex; align-items: center; gap: 16px; padding: 56px 72px 0 }}
-.mark {{ width: 56px; height: 56px; border-radius: 13px; background: oklch(0.5 0.19 262);
-  display: grid; place-items: center }}
+.mark {{ width: 56px; height: 56px; display: grid; place-items: center }}
 .name {{ font-size: 30px; font-weight: 650; letter-spacing: -0.02em; color: oklch(0.99 0 0) }}
 .name span {{ color: oklch(0.78 0.12 255) }}
 .body {{ flex: 1; display: flex; align-items: center; gap: 24px; padding: 0 72px }}
@@ -64,15 +63,15 @@ p {{ margin-top: 22px; font-size: 22px; line-height: 1.5; color: oklch(0.78 0.02
 <body>
   <div class="top">
     <div class="mark">
-      <svg width="44" height="44" viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="9" y="29" width="46" height="25" rx="5" fill="#101624"/>
-        <path d="M20 29C20 18 25.5 13 32 13C38.5 13 44 18 44 29Z" fill="#ff6a2b"/>
-        <path d="M22 20.5C22 11 42 11 42 20.5C36 16.5 28 16.5 22 20.5Z" fill="#f7a41d"/>
-        <circle cx="27" cy="24" r="4.4" fill="#fffaf0"/><circle cx="27.4" cy="24.4" r="2" fill="#2a1d14"/>
-        <circle cx="37" cy="24" r="4.4" fill="#fffaf0"/><circle cx="37.4" cy="24.4" r="2" fill="#2a1d14"/>
-        <path d="M16 38L21 42.5L16 47" fill="none" stroke="#f8fafe" stroke-width="3.4"
+      <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="2.5" y="30.5" width="59" height="27" rx="6" fill="#101624" stroke="#2f6fe0" stroke-width="2.6"/>
+        <path d="M18 31C18 16.5 24.5 9 32 9C39.5 9 46 16.5 46 31Z" fill="#ff6a2b"/>
+        <path d="M20.5 18.5C20.5 6.5 43.5 6.5 43.5 18.5C37 14 27 14 20.5 18.5Z" fill="#f7a41d"/>
+        <circle cx="26" cy="23.5" r="5" fill="#fffaf0"/><circle cx="26.5" cy="24" r="2.3" fill="#2a1d14"/>
+        <circle cx="38" cy="23.5" r="5" fill="#fffaf0"/><circle cx="38.5" cy="24" r="2.3" fill="#2a1d14"/>
+        <path d="M11 39.5L16.5 44L11 48.5" fill="none" stroke="#f8fafe" stroke-width="3.6"
           stroke-linecap="round" stroke-linejoin="round"/>
-        <rect x="25" y="44.5" width="11" height="4" rx="2" fill="#ff6a2b"/>
+        <rect x="21.5" y="45.5" width="13" height="4.6" rx="2.3" fill="#ff6a2b"/>
       </svg>
     </div>
     <p class="name">Tut<span>me</span></p>
