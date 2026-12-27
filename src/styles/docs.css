@@ -1012,3 +1012,22 @@ figure.diagram svg {
   vector-effect: non-scaling-stroke;
   opacity: 0.55;
 }
+
+/* The second line on Preferences: what a gain in preference cost in plain writing. */
+.play .cost-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  stroke-dasharray: 2 1.4;
+  vector-effect: non-scaling-stroke;
+}
+.play circle.cost {
+  fill: var(--muted);
+}
+/* The rate at which the model stopped writing: a hollow mark, so it is not read as the other line's colour. */
+.play circle.broke {
+  fill: var(--bg, #fff);
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}

@@ -499,6 +499,7 @@ export const ai: Project[] = [
     competencies: [
       'I can go on training a model for a new job, and measure whether it actually got better at it',
       'I can train a small change beside frozen weights, and tell a real improvement from a falling loss',
+      'I can train on preferences, and notice when a rising score is being paid for somewhere else',
     ],
   },
 ]
