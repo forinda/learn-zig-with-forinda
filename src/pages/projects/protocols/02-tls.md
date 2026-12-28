@@ -69,19 +69,38 @@ $ zig build run
 With one key for both, a record the client sent could be played back to the client and would open correctly,
 because it was sealed with the key the client is using to read. Two keys make that impossible by construction.
 
-`hkdfExpandLabel` is `std.crypto.tls`'s own, and the test for the schedule checks against it:
+`hkdfExpandLabel` is `std.crypto.tls`'s own, and the schedule is tested by recomputing the whole chain against
+it, stage by stage:
 
 ```zig
-test "the key schedule agrees with the one std uses to talk to real servers" {
-    const mine = expandLabel(secret, "c hs traffic", &hash, 32);
-    const theirs = std.crypto.tls.hkdfExpandLabel(Hkdf, secret, "c hs traffic", &hash, 32);
-    try std.testing.expectEqualSlices(u8, &theirs, &mine);
-}
+const early = Hkdf.extract(&.{0}, &zeros);
+const derived = std.crypto.tls.hkdfExpandLabel(Hkdf, early, "derived", &sha(""), 32);
+const handshake = Hkdf.extract(&derived, &shared);
+const c_secret = std.crypto.tls.hkdfExpandLabel(Hkdf, handshake, "c hs traffic", &transcript, 32);
+const want_ck = std.crypto.tls.hkdfExpandLabel(Hkdf, c_secret, "key", "", Aead.key_length);
+
+const keys = schedule(shared, transcript);
+try std.testing.expectEqualSlices(u8, &want_ck, &keys.client_key);
 ```
 
-That is agreement with an implementation which completes handshakes against real servers, which is a stronger
-check than it looks — and a weaker one than it looks, too. It proves this schedule matches std's; it would not
-catch a mistake the two share.
+**The first version of this test was worthless, and the way it was worthless is worth seeing.** It called
+`expandLabel` and compared it to `std.crypto.tls.hkdfExpandLabel` — but `expandLabel` *is* a one-line call to
+that function, so the test compared it with itself. It never called `schedule` at all. Deleting the `"derived"
+stage from the schedule would have left it passing, and this page claimed it proved the schedule correct.
+
+The version above recomputes each stage independently and compares the result to what `schedule` produces, so
+losing a stage changes the bytes and the test fails. It is still agreement with std rather than with the RFC's
+own vector, which is a real limit: a mistake the two share would pass unnoticed.
+
+::: warning These are handshake keys, not the ones a browser would use
+The labels above are `c hs traffic` and `s hs traffic`: the **handshake** traffic secrets, which protect the rest
+of the handshake. RFC 8446 §7.1 then derives a second pair — the application traffic secrets — from the master
+secret and the transcript through the server's Finished, and those are what protect an actual HTTP request.
+
+The example below sends a request under the handshake keys, because this step stops before Finished exists. A
+real peer would reject that. It is the right shape for seeing how a record works and the wrong keys for the
+traffic it carries.
+:::
 
 ## A record
 
@@ -99,13 +118,21 @@ moved on, and its tag no longer matches:
 
 ```
 $ zig build run
-14 bytes of request become a 35-byte record:
+14 bytes of request become a 36-byte record:
   opened again:   GET / HTTP/1.1
   replayed at the next sequence: AuthenticationFailed
 ```
 
-Thirty-five bytes for fourteen: five of header and sixteen of tag. That overhead is per record, which is why TLS
-sends large records rather than one per write.
+Thirty-six bytes for fourteen: five of header, sixteen of tag, and **one more that is easy to miss**. What gets
+encrypted is not the content but `TLSInnerPlaintext` — the content, then a byte naming its real type, then any
+padding (RFC 8446 §5.2). The visible header always says `application_data`, so the true type travels encrypted
+with everything else.
+
+The first version of this code left that byte out and produced a 35-byte record. The round trip still passed,
+because `seal` and `open` were wrong in the same direction — which is the standard way a protocol implementation
+convinces itself it works and then fails against anyone else.
+
+That overhead is per record, which is why TLS sends large records rather than one per write.
 
 And `open` either returns the message or fails. There is no third outcome. Returning what it decrypted to when the
 tag did not match is how padding oracles are built: an attacker who can tell *why* a record failed can often read

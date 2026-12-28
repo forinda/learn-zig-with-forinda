@@ -63,7 +63,7 @@ Each of the five carries at least one thing that only showed up because the code
   the specification already sets.
 - A record layer that derives two keys and then uses one of them is not protected in either direction, and a test
   asserting the keys differ will pass the whole time.
-- One percent packet loss costs **4.75 times** the time of a clean link, because loss does not just cost the lost
+- One percent packet loss costs **5.75 times** the time of a clean link, because loss does not just cost the lost
   packet — it halves the window, and the next several round trips are spent climbing back.
 - Nine bytes of HTTP/2 frame header, with the largest length a peer may legally write, crashed the program:
   `0xffffff` plus the header does not fit in the length field's own type.

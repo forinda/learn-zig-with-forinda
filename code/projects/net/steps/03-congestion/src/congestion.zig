@@ -34,6 +34,18 @@ test "a loss halves the window and leaves slow start" {
     try std.testing.expect(sender.window < before * 1.5);
 }
 
+test "a packet lost in the middle of a window is sent again, not covered by a later one" {
+    // Window 4 after three acks; drop the second packet of that round and nothing else. The packets behind the
+    // gap arrived, but the sender cannot know which went missing, so everything from the gap is sent again.
+    var l: link.Link = .init(.{ .loss = 0, .delay_ms = 10, .seed = 1, .drop_at = 3 });
+    const stats = run(&l, 8);
+    try std.testing.expectEqual(@as(usize, 8), stats.delivered);
+    try std.testing.expectEqual(@as(usize, 1), l.dropped);
+    // The gap opens at the first packet of a window of four, so all four are sent again - not the one that was
+    // lost. Counting how many arrived rather than which ones credits a later packet to the gap and resends one.
+    try std.testing.expectEqual(@as(usize, 4), stats.retransmits);
+}
+
 test "every byte arrives over a link that drops one in ten" {
     var l: link.Link = .init(.{ .loss = 0.1, .delay_ms = 10, .seed = 7 });
     const stats = run(&l, 200);
@@ -123,22 +135,29 @@ pub fn run(l: *link.Link, packets: usize) Stats {
     while (acked < packets) {
         // Fill the window, then wait a round trip for the answers.
         const in_flight = @min(@as(usize, @intFromFloat(sender.window)), packets - acked);
-        var arrived: usize = 0;
+        // How many arrived *in a row* from the start of the window, not how many arrived. A packet behind a gap
+        // has arrived at the receiver and still cannot be acknowledged, because the sender is counting a stream
+        // of bytes and the stream stops at the hole: crediting it to the gap would declare a packet delivered
+        // that never came.
+        var in_a_row: usize = 0;
+        var gap = false;
         for (0..in_flight) |i| {
             const which = acked + i;
             if (which >= next) next = which + 1;
-            if (l.send()) arrived += 1;
+            const ok = l.send();
+            if (!ok) gap = true;
+            if (!gap) in_a_row += 1;
         }
         stats.ms += l.delay_ms * 2; // there and back
 
-        if (arrived == in_flight) {
-            for (0..arrived) |_| sender.onAck();
-            acked += arrived;
+        if (in_a_row == in_flight) {
+            for (0..in_a_row) |_| sender.onAck();
+            acked += in_a_row;
         } else {
-            // Something did not arrive. Everything from the first gap is sent again, which is more than was lost:
-            // a sender that cannot tell which packet went missing has to repeat the lot.
-            stats.retransmits += in_flight - arrived;
-            acked += arrived;
+            // Everything from the first gap is sent again, which is more than was lost: a sender that cannot
+            // tell which packet went missing has to repeat the lot.
+            stats.retransmits += in_flight - in_a_row;
+            acked += in_a_row;
             sender.onLoss();
             stats.ms += rto_ms;
         }

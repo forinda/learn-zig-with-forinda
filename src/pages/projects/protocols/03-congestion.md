@@ -78,16 +78,16 @@ Two hundred packets, ten milliseconds each way, at five loss rates:
 $ zig build run
   loss   delivered   sent twice   simulated ms
      0%         200            0            160
-     1%         200            4            760
-     5%         200           10           1720
-    10%         200           26           3860
-    20%         200           60           7420
+     1%         200           24            920
+     5%         200           53           2560
+    10%         200           62           4700
+    20%         200           96           8180
 ```
 
 Every packet arrives at every rate. That is what the retransmissions buy, and it is the promise TCP makes.
 
 The cost is in the last column. One percent loss — one packet in a hundred, which sounds like nothing — takes
-**4.75 times** as long as a clean link. At twenty percent it is **46 times**.
+**5.75 times** as long as a clean link. At twenty percent it is **51 times**.
 
 That is wildly out of proportion to the loss, and the reason is that loss does not just cost the lost packet. It
 costs the retransmission timeout, and it halves the window, so the sender spends the next several round trips
@@ -99,7 +99,17 @@ packets" is never a small problem.
 
 ::: tip Try it
 Change the seed and run again: the numbers move, because which packets are unlucky changes, but the shape does
-not. Then set the timeout to 10 ms and watch 20% loss get worse rather than better.
+not.
+
+Then set `rto_ms` to 10 and run it again. Twenty percent loss drops from 8,180 ms to 3,410 ms with **exactly the
+same 96 retransmissions** — the timeout got cheaper and nothing else changed. That is worth understanding rather
+than dismissing: this simulation decides what arrived *before* it charges the timeout, so a short timeout here is
+free speed.
+
+A real sender has no such luxury. It cannot tell a lost packet from a late one, so a timeout shorter than the
+round trip makes it declare healthy packets lost, resend them, and halve its window for a loss that never
+happened. Our model cannot show that, and the page would be lying if it claimed otherwise. Making it show that —
+a packet that is late rather than lost — is the exercise in the lesson.
 :::
 
 Next, a protocol that puts many conversations on one connection: [HTTP/2](/projects/protocols/04-http2).

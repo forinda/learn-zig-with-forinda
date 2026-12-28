@@ -113,7 +113,7 @@ cd code/projects/net/steps/02-tls
 zig build test
 ```
 
-Eight pass for TLS and nine for the resolver beside it. Then break the repair above on purpose: make `of` ignore
+Eleven pass for TLS and sixteen for the resolver beside it. Then break the repair above on purpose: make `of` ignore
 its `side` and return the client's key both times. The test `a record sealed by one side does not open as the
 other's` stops erroring and hands back `attack at dawn` — the plaintext, opened with the wrong direction's key.
 
@@ -121,7 +121,12 @@ other's` stops erroring and hands back `attack at dawn` — the plaintext, opene
 
 The step seals one record. Seal three in a row, at sequences 0, 1 and 2, and open them in order.
 
-Then open them out of order, and work out from `nonce` why the second one fails. The sequence is never sent, so a
-receiver that loses count cannot recover by reading the record — which is why TLS runs over a protocol that does
-not lose or reorder what it carries. That protocol is the subject of the next step.
+Now reorder them — hand the receiver record 2, then 0, then 1 — and open each with the sequence of the position
+it arrived in: the first one you receive with 0, the next with 1, the next with 2. Two of the three fail. Work
+out from `nonce` why, and which one survives.
+
+The detail to notice is that `open` takes the sequence as an argument and keeps no counter of its own, so
+replaying them with their *original* sequence numbers opens all three happily. A real receiver has no such
+option: it counts, and it has nothing in the record to check its count against. That is why TLS runs over a
+protocol that does not lose or reorder what it carries — the subject of the next step.
 

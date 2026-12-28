@@ -49,11 +49,17 @@ diff --git src/main.zig src/main.zig
  }
  
  /// The ttl of the first answer, for the line that says why the cache let it go.
+@@ -64,4 +97,5 @@ fn found_ttl(message: dns.Message) u32 {
+ // and runs nothing while reporting success.
+ test {
+     _ = dns;
++    _ = tls;
+ }
 diff --git src/tls.zig src/tls.zig
 new file mode 100644
 --- /dev/null
 +++ src/tls.zig
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,305 @@
 +//! TLS 1.3: agreeing on a key nobody watching can work out, then talking under it.
 +//!
 +//! The cryptography here is all `std.crypto`'s. What this file adds is the part a specification describes and a
@@ -73,6 +79,52 @@ new file mode 100644
 +    var out: [Sha256.digest_length]u8 = undefined;
 +    Sha256.hash(text, &out, .{});
 +    return out;
++}
++
++test "the schedule derives the keys RFC 8446 says it should, stage by stage" {
++    // The point of this test is that it recomputes the chain instead of calling schedule's own helper: early
++    // secret, the "derived" step, the handshake secret, then the two traffic secrets and their keys. Dropping a
++    // stage from schedule - the "derived" expansion is the easy one to lose - changes these bytes.
++    const shared: [32]u8 = @splat(0x2a);
++    const transcript = sha("client hello | server hello");
++
++    const zeros: [32]u8 = @splat(0);
++    const early = Hkdf.extract(&.{0}, &zeros);
++    const derived = std.crypto.tls.hkdfExpandLabel(Hkdf, early, "derived", &sha(""), 32);
++    const handshake = Hkdf.extract(&derived, &shared);
++    const c_secret = std.crypto.tls.hkdfExpandLabel(Hkdf, handshake, "c hs traffic", &transcript, 32);
++    const s_secret = std.crypto.tls.hkdfExpandLabel(Hkdf, handshake, "s hs traffic", &transcript, 32);
++    const want_ck = std.crypto.tls.hkdfExpandLabel(Hkdf, c_secret, "key", "", Aead.key_length);
++    const want_sk = std.crypto.tls.hkdfExpandLabel(Hkdf, s_secret, "key", "", Aead.key_length);
++    const want_civ = std.crypto.tls.hkdfExpandLabel(Hkdf, c_secret, "iv", "", Aead.nonce_length);
++
++    const keys = schedule(shared, transcript);
++    try std.testing.expectEqualSlices(u8, &want_ck, &keys.client_key);
++    try std.testing.expectEqualSlices(u8, &want_sk, &keys.server_key);
++    try std.testing.expectEqualSlices(u8, &want_civ, &keys.client_iv);
++}
++
++test "a sealed record carries its inner content type, as a TLS 1.3 record must" {
++    const gpa = std.testing.allocator;
++    const keys = schedule(@splat(3), sha("t"));
++    const sealed = try seal(gpa, keys, .client, 0, "hello");
++    defer gpa.free(sealed);
++    // RFC 8446 5.2: what is encrypted is the content followed by its real content type. Five bytes of content
++    // are six bytes of plaintext, so the record is header + 6 + tag, not header + 5 + tag.
++    try std.testing.expectEqual(std.crypto.tls.record_header_len + 6 + 16, sealed.len);
++    const opened = try open(gpa, keys, .client, 0, sealed);
++    defer gpa.free(opened);
++    try std.testing.expectEqualStrings("hello", opened); // and the marker is removed again, not handed back
++}
++
++test "a plaintext too large for a record is refused rather than truncated" {
++    const gpa = std.testing.allocator;
++    const keys = schedule(@splat(3), sha("t"));
++    const huge = try gpa.alloc(u8, 65_520);
++    defer gpa.free(huge);
++    @memset(huge, 'x');
++    // The length field is two bytes. Casting into it without checking turns a large write into a panic.
++    try std.testing.expectError(error.PlaintextTooLong, seal(gpa, keys, .client, 0, huge));
 +}
 +
 +test "the key schedule agrees with the one std uses to talk to real servers" {
@@ -185,6 +237,12 @@ new file mode 100644
 +/// The order is the specification's and is not arbitrary. The transcript goes in, so two handshakes that differ
 +/// anywhere - a single byte of either hello - end with different keys, and a recording of one is useless against
 +/// the other.
++/// The handshake traffic keys, from the shared secret and the transcript so far.
++///
++/// These protect the rest of the handshake. The keys that protect an application's own bytes are a second pair,
++/// derived from the master secret and the transcript through the server's Finished (RFC 8446 7.1), which this
++/// step stops short of. main.zig sends a request under these keys to show the record layer working; a real peer
++/// would use the application keys and reject these.
 +pub fn schedule(shared: [32]u8, transcript: [Sha256.digest_length]u8) Keys {
 +    const zeros: [32]u8 = @splat(0);
 +    const early = Hkdf.extract(&.{0}, &zeros);
@@ -241,18 +299,28 @@ new file mode 100644
 +/// Encrypts `plain` as one record: the header, the ciphertext, and the tag that proves neither was changed.
 +pub fn seal(gpa: Allocator, keys: Keys, side: Side, seq: u64, plain: []const u8) ![]u8 {
 +    const key, const iv = keys.of(side);
-+    const total = std.crypto.tls.record_header_len + plain.len + Aead.tag_length;
-+    const out = try gpa.alloc(u8, total);
++    // RFC 8446 5.2: the encrypted part is TLSInnerPlaintext - the content, then a byte saying what the content
++    // really is. The visible header always claims application_data, so the true type is hidden with the rest.
++    const inner_len = plain.len + 1;
++    const body_len = inner_len + Aead.tag_length;
++    // The length field is two bytes, and a record may not exceed 2^14 + 256 anyway. Casting without checking
++    // turns a large write into a panic a caller cannot catch.
++    if (body_len > std.math.maxInt(u16) or inner_len > (1 << 14)) return error.PlaintextTooLong;
++    const out = try gpa.alloc(u8, std.crypto.tls.record_header_len + body_len);
 +    errdefer gpa.free(out);
 +    out[0] = @intFromEnum(std.crypto.tls.ContentType.application_data);
 +    out[1] = 0x03;
 +    out[2] = 0x03;
-+    std.mem.writeInt(u16, out[3..5], @intCast(plain.len + Aead.tag_length), .big);
++    std.mem.writeInt(u16, out[3..5], @intCast(body_len), .big);
++    const inner = try gpa.alloc(u8, inner_len);
++    defer gpa.free(inner);
++    @memcpy(inner[0..plain.len], plain);
++    inner[plain.len] = @intFromEnum(std.crypto.tls.ContentType.application_data);
 +    const body = out[std.crypto.tls.record_header_len..];
 +    var tag: [Aead.tag_length]u8 = undefined;
 +    // The header is authenticated but not encrypted: changing the length in flight breaks the tag.
-+    Aead.encrypt(body[0..plain.len], &tag, plain, out[0..std.crypto.tls.record_header_len], nonce(iv, seq), key);
-+    @memcpy(body[plain.len..], &tag);
++    Aead.encrypt(body[0..inner_len], &tag, inner, out[0..std.crypto.tls.record_header_len], nonce(iv, seq), key);
++    @memcpy(body[inner_len..], &tag);
 +    return out;
 +}
 +
@@ -274,5 +342,22 @@ new file mode 100644
 +        nonce(iv, seq),
 +        key,
 +    ) catch return error.AuthenticationFailed;
-+    return out;
++    // Strip TLSInnerPlaintext: zero or more padding zeros, then the byte naming the real content type. Reading
++    // backwards is the only way, which is why the padding is zeros and the type byte is last.
++    var end = out.len;
++    while (end > 0 and out[end - 1] == 0) end -= 1;
++    if (end == 0) {
++        gpa.free(out);
++        return error.BadRecord; // nothing but padding: no content type, so nothing says what this was
++    }
++    const content_type = out[end - 1];
++    if (content_type != @intFromEnum(std.crypto.tls.ContentType.application_data)) {
++        gpa.free(out);
++        return error.UnexpectedContentType;
++    }
++    // A fresh buffer of the right size rather than a shortened slice of this one: freeing a slice that is not
++    // the whole allocation is the caller's problem later, and a copy here costs nothing worth the risk.
++    const content = try gpa.dupe(u8, out[0 .. end - 1]);
++    gpa.free(out);
++    return content;
 +}

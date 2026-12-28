@@ -16,12 +16,16 @@ pub const Options = struct {
     loss: f64,
     delay_ms: u64,
     seed: u64,
+    /// Drop the nth packet offered to the link and no other. For tests that need one loss in a known place
+    /// rather than a loss rate.
+    drop_at: ?usize = null,
 };
 
 pub const Link = struct {
     loss: f64,
     delay_ms: u64,
     random: std.Random.DefaultPrng,
+    drop_at: ?usize,
     sent: usize = 0,
     dropped: usize = 0,
 
@@ -30,6 +34,7 @@ pub const Link = struct {
             .loss = options.loss,
             .delay_ms = options.delay_ms,
             .random = .init(options.seed),
+            .drop_at = options.drop_at,
         };
     }
 
@@ -39,6 +44,13 @@ pub const Link = struct {
     /// and a slow one look the same, and the only way to tell them apart is to wait and see.
     pub fn send(l: *Link) bool {
         l.sent += 1;
+        if (l.drop_at) |n| {
+            if (l.sent - 1 == n) {
+                l.dropped += 1;
+                return false;
+            }
+            return true;
+        }
         if (l.loss <= 0) return true;
         if (l.random.random().float(f64) < l.loss) {
             l.dropped += 1;

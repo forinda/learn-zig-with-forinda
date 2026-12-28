@@ -16,14 +16,17 @@ competency: "I can implement a network protocol from its specification"
 
 ## Recall
 
-::: quiz Why is the flow-control window kept per stream rather than per connection?
-- [ ] Because streams may have different priorities
-- [x] Because one connection-wide limit would let a single large download starve every other stream
+::: quiz HTTP/2 keeps a window per stream **and** one for the whole connection. Why does it need the per-stream one?
+- [x] Because the connection window alone would let one large download consume it and starve every other stream
+- [ ] Because the connection window cannot be updated once set
 - [ ] Because the specification reserves the connection window for settings frames
-- [ ] Because a per-connection window cannot be updated
+- [ ] Because streams may have different priorities
 
-A single limit for the whole connection returns you to HTTP/1.1's problem by another route: one download fills it
-and the rest wait.
+Both exist, and a DATA frame spends credit from both (RFC 9113 §5.2.1, §6.9.1), each starting at 65,535 bytes.
+The connection window caps the total; the per-stream window stops one stream taking all of it, which would return
+you to HTTP/1.1's problem by another route.
+
+The code in this step models only the per-stream window — a simplification, and worth knowing as one.
 :::
 
 ::: quiz Why does `readFrame` mask the top bit of the stream id instead of rejecting a frame that sets it?

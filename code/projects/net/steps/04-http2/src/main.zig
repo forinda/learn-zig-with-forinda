@@ -140,11 +140,22 @@ pub fn main(init: std.process.Init) !void {
     const cost = h2.headOfLine(.{ .frames = 8, .lost = 3 });
     try out.print("\neight frames down one connection, two streams, one frame lost:\n", .{});
     try out.print("  {d} frames arrived and waited, across {d} streams\n", .{ cost.delayed_frames, cost.delayed_streams });
-    try out.writeAll("  the second stream lost nothing and still waited: that is head-of-line blocking\n");
+    try out.writeAll("  the other stream lost nothing and still waited: that is head-of-line blocking\n");
     // #endregion headofline
 }
 
 /// The ttl of the first answer, for the line that says why the cache let it go.
 fn found_ttl(message: dns.Message) u32 {
     return if (message.answers.len > 0) message.answers[0].ttl else 0;
+}
+
+// Without this the test target has no reason to analyse these files, so `zig build test` compiles
+// and runs nothing while reporting success.
+test {
+    _ = dns;
+    _ = tls;
+    _ = link;
+    _ = congestion;
+    _ = h2;
+    _ = hpack;
 }

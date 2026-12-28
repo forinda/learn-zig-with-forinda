@@ -63,9 +63,13 @@ A window per stream:
 
 <<< @/code/projects/net/steps/04-http2/src/h2.zig#streams
 
-A stream may send up to its window and then must wait for the receiver to say it has read some. Per stream, not
-per connection — which is the whole point, since a connection-wide limit would let one download stop the rest and
-return us to where we started.
+A stream may send up to its window and then must wait for the receiver to say it has read some.
+
+HTTP/2 actually keeps **both**: a window for the whole connection and one for each stream, each starting at
+65,535 bytes, with a DATA frame spending credit from both (RFC 9113 §5.2.1 and §6.9.1). The connection window
+caps the total in flight; the per-stream window is what stops a single large download consuming all of it and
+returning us to HTTP/1.1's problem by another route. The code here models only the per-stream half, which is the
+half this step is about — but it is a simplification, not the whole rule.
 
 ## Headers as numbers
 
@@ -113,7 +117,7 @@ delivers bytes in the order they were sent and will not skip a gap:
 $ zig build run
 eight frames down one connection, two streams, one frame lost:
   4 frames arrived and waited, across 2 streams
-  the second stream lost nothing and still waited: that is head-of-line blocking
+  the other stream lost nothing and still waited: that is head-of-line blocking
 ```
 
 One frame goes missing and four frames that **did arrive** sit in the receiver's buffer, undeliverable, because

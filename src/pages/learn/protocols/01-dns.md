@@ -17,13 +17,14 @@ competency: "I can implement a network protocol from its specification"
 ## Recall
 
 ::: quiz Why is no DNS label allowed to be longer than 63 bytes?
-- [ ] Because a label is stored in a 6-bit field
-- [x] Because a length byte of 192 or more marks a compression pointer instead
+- [x] Because the top two bits of a length byte must be zero, leaving six bits for the length
+- [ ] Because a length byte of 192 or more marks a compression pointer instead
 - [ ] Because UDP datagrams are limited to 512 bytes
 - [ ] Because older servers could not allocate more
 
-A length byte with its top two bits set is a pointer, not a length. That takes every value from 192 upward out of
-use, and 63 is the largest number that still fits below the bits the pointer needs.
+The two high bits are reserved, so an ordinary length uses the remaining six: 0 to 63. Saying only that 192 and
+above mean a pointer does not go far enough — it would leave 64 to 191 unexplained, and those are not lengths
+either. The parser rejects every one of them.
 :::
 
 ::: quiz A reply arrives with the truncation bit set and no answers. What does it mean?
@@ -103,10 +104,15 @@ cd code/projects/net/steps/01-dns
 zig build test
 ```
 
-All nine pass. The pair worth looking at is `a name that points to itself is an error, not a hang` and `a label
-that points back to itself is refused`. Weaken the floor in `readName` to "a pointer must go backwards from
-itself" and the second one fails with `NameTooLong` instead: the loop still turned, and only the 255-byte cap
-stopped it. Take the cap out as well and it runs until the packet's own bounds do, building the name all the way.
+All seventeen pass. The pair worth looking at is `a name that points to itself is an error, not a hang` and `a
+label that points back to itself is refused`. Weaken the floor in `readName` to "a pointer must go backwards
+from itself" and the second one fails with `NameTooLong` instead: the loop still turned, and only the 255-byte
+cap stopped it.
+
+Take the cap out as well and nothing stops it at all. The read bounces between offsets 33 and 38 forever — both
+are inside the packet, so the bounds check never fires — appending another `mail` on every pass until
+allocation fails. That is the part worth holding on to: the packet being well-formed and in-bounds is not a
+limit on how much work it can cost you.
 
 ### Exercise
 

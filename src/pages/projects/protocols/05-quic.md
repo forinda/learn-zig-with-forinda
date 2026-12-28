@@ -26,9 +26,12 @@ below and not implemented.
 
 ## Numbers that fit
 
-QUIC counts things that are usually small and occasionally enormous — stream ids, offsets, packet numbers. A
+QUIC counts things that are usually small and occasionally enormous — stream ids, offsets, frame lengths. A
 fixed width is either wasteful or too small, so the top two bits of the first byte say how many bytes the number
 occupies:
+
+(Packet numbers in a packet header are **not** encoded this way. RFC 9000 §17.1 gives them their own one-to-four
+byte form, because the header is protected differently. Reaching for this encoder there would be a mistake.)
 
 <<< @/code/projects/net/steps/05-quic/src/quic.zig#varint
 
@@ -101,9 +104,10 @@ the same eight frames, the same loss, counted the same way:
   the stream that lost nothing now waits for nothing
 ```
 
-Both numbers come from the same eight frames with the same frame lost, and both are counted from the receiver's
-own buffers rather than worked out in advance — `delayed_frames` is literally how many pieces are sitting in
-`waiting` when the delivery finishes.
+Both numbers come from the same eight frames with the same frame lost, but they are not measured the same way,
+and saying so matters. The TCP figure comes from the ordering model: `headOfLine` counts the frames after the
+lost one, because a single ordered stream has no per-stream buffers to inspect. The QUIC figure is a real
+measurement — `delayed_frames` is how many pieces are sitting in `waiting` when delivery finishes.
 
 Half the delay, and the half that remains is in the stream that actually lost something. The other stream is
 untouched. That is the entire reason QUIC exists, and it is why HTTP/3 is HTTP/2's semantics over this instead of

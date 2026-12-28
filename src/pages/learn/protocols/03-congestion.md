@@ -74,23 +74,27 @@ This is the retransmission timeout:
 ```zig
 const rto_ms: u64 = 100;
 ...
-if (arrived == in_flight) {
-    for (0..arrived) |_| sender.onAck();
+if (in_a_row == in_flight) {
+    for (0..in_a_row) |_| sender.onAck();
 } else {
-    stats.retransmits += in_flight - arrived;
+    stats.retransmits += in_flight - in_a_row;
     sender.onLoss();
     stats.ms += rto_ms;
 }
 ```
 
-::: quiz What happens if `rto_ms` is set to 5, below the 20 ms round trip?
-- [ ] Nothing: the retransmission is sent sooner and the run finishes faster
-- [ ] The run never finishes, because no acknowledgement ever arrives in time
-- [x] Packets that were only in flight get sent again, so a loaded link carries more copies and gets slower
-- [ ] The window stops growing
+::: quiz Set `rto_ms` to 10, below the 20 ms round trip, and run the table again. What happens?
+- [x] Twenty percent loss gets **faster** — 3,410 ms instead of 8,180 — with the same 96 retransmissions
+- [ ] Packets that were only in flight get resent, so the link carries more copies and gets slower
+- [ ] The run never finishes, because no acknowledgement arrives in time
+- [ ] Nothing changes: the timeout only applies after a loss is confirmed, and losses are unchanged
 
-A timeout shorter than the trip declares healthy packets lost. The sender then repeats them and halves its window
-for a loss that never happened, which is how a slow link is turned into a broken one.
+Run it. The timeout got cheaper and nothing else moved, because this simulation decides what arrived **before**
+it charges the timeout. A short timeout here is free speed.
+
+That is the model's limit, not a fact about TCP. A real sender cannot tell a lost packet from a late one, so a
+timeout shorter than the round trip makes it declare healthy packets lost, resend them, and halve its window for
+a loss that never happened. Knowing which of the two you are looking at is the point of this question.
 :::
 
 ## Build it
@@ -102,7 +106,7 @@ cd code/projects/net/steps/03-congestion
 zig build test
 ```
 
-Nine pass for the sender and three for the link. The one holding the whole table up is `the same seed gives the
+Ten pass for the sender and three for the link. The one holding the whole table up is `the same seed gives the
 same run` — without it, every number on the page would be a different number tomorrow.
 
 ### Exercise

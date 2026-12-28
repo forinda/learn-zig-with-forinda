@@ -17,7 +17,7 @@ diff --git src/main.zig src/main.zig
      const io = init.io;
 @@ -142,6 +143,42 @@ pub fn main(init: std.process.Init) !void {
      try out.print("  {d} frames arrived and waited, across {d} streams\n", .{ cost.delayed_frames, cost.delayed_streams });
-     try out.writeAll("  the second stream lost nothing and still waited: that is head-of-line blocking\n");
+     try out.writeAll("  the other stream lost nothing and still waited: that is head-of-line blocking\n");
 +
 +    try out.writeAll("\nQUIC's integers are as long as they need to be:\n");
 +    for ([_]u64{ 37, 15_293, 494_878_333, 151_288_809_941_952_652 }) |value| {
@@ -51,6 +51,12 @@ diff --git src/main.zig src/main.zig
  }
  
  /// The ttl of the first answer, for the line that says why the cache let it go.
+@@ -158,4 +195,5 @@ test {
+     _ = congestion;
+     _ = h2;
+     _ = hpack;
++    _ = quic;
+ }
 diff --git src/quic.zig src/quic.zig
 new file mode 100644
 --- /dev/null

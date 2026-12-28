@@ -109,3 +109,12 @@ pub fn main(init: std.process.Init) !void {
 fn found_ttl(message: dns.Message) u32 {
     return if (message.answers.len > 0) message.answers[0].ttl else 0;
 }
+
+// Without this the test target has no reason to analyse these files, so `zig build test` compiles
+// and runs nothing while reporting success.
+test {
+    _ = dns;
+    _ = tls;
+    _ = link;
+    _ = congestion;
+}

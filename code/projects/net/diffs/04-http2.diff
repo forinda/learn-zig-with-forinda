@@ -493,7 +493,14 @@ diff --git src/main.zig src/main.zig
 +    const cost = h2.headOfLine(.{ .frames = 8, .lost = 3 });
 +    try out.print("\neight frames down one connection, two streams, one frame lost:\n", .{});
 +    try out.print("  {d} frames arrived and waited, across {d} streams\n", .{ cost.delayed_frames, cost.delayed_streams });
-+    try out.writeAll("  the second stream lost nothing and still waited: that is head-of-line blocking\n");
++    try out.writeAll("  the other stream lost nothing and still waited: that is head-of-line blocking\n");
  }
  
  /// The ttl of the first answer, for the line that says why the cache let it go.
+@@ -117,4 +156,6 @@ test {
+     _ = tls;
+     _ = link;
+     _ = congestion;
++    _ = h2;
++    _ = hpack;
+ }

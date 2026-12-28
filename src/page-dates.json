@@ -361,7 +361,7 @@
   },
   "/guide/networking/55-how-networks-work": {
     "datePublished": "2026-12-01T02:00:32.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/networking/55-tcp-sockets": {
     "datePublished": "2026-12-01T01:36:32.000Z",
@@ -373,7 +373,7 @@
   },
   "/guide/networking/56-tcp-sockets": {
     "datePublished": "2026-12-01T01:50:25.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/networking/57-http": {
     "datePublished": "2026-12-01T01:47:37.000Z",
@@ -381,11 +381,11 @@
   },
   "/guide/networking/57-many-clients": {
     "datePublished": "2026-12-01T01:50:25.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/networking/58-http": {
     "datePublished": "2026-12-01T01:50:25.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/networking/58-websocket": {
     "datePublished": "2026-12-01T01:47:37.000Z",
@@ -393,7 +393,7 @@
   },
   "/guide/networking/59-websocket": {
     "datePublished": "2026-12-01T01:50:25.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/shipping/64-measuring": {
     "datePublished": "2026-12-01T12:51:30.000Z",
@@ -413,19 +413,19 @@
   },
   "/guide/socket-io/60-engine-io": {
     "datePublished": "2026-12-01T03:35:38.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/socket-io/61-socket-io-packets": {
     "datePublished": "2026-12-01T03:35:38.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/socket-io/62-rooms-and-broadcasting": {
     "datePublished": "2026-12-01T03:35:38.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/socket-io/63-a-live-site": {
     "datePublished": "2026-12-01T03:35:38.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/guide/start/01-install-and-hello": {
     "datePublished": "2026-11-27T22:02:43.000Z",
@@ -1645,7 +1645,7 @@
   },
   "/projects/protocols": {
     "datePublished": "2026-12-28T04:33:36.000Z",
-    "dateModified": "2026-12-28T04:33:36.000Z"
+    "dateModified": "2026-12-28T05:23:30.000Z"
   },
   "/projects/protocols/01-dns": {
     "datePublished": "2026-12-28T03:44:27.000Z",

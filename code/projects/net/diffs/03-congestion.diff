@@ -2,7 +2,7 @@ diff --git src/congestion.zig src/congestion.zig
 new file mode 100644
 --- /dev/null
 +++ src/congestion.zig
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,168 @@
 +//! Why TCP behaves the way it does: a sender that starts slow, speeds up while nothing is lost, and backs off
 +//! sharply the moment something is.
 +//!
@@ -37,6 +37,18 @@ new file mode 100644
 +    try std.testing.expectApproxEqAbs(before + 1, sender.window, 0.1);
 +    // The point is which of the two it is: slow start would have made this 16.
 +    try std.testing.expect(sender.window < before * 1.5);
++}
++
++test "a packet lost in the middle of a window is sent again, not covered by a later one" {
++    // Window 4 after three acks; drop the second packet of that round and nothing else. The packets behind the
++    // gap arrived, but the sender cannot know which went missing, so everything from the gap is sent again.
++    var l: link.Link = .init(.{ .loss = 0, .delay_ms = 10, .seed = 1, .drop_at = 3 });
++    const stats = run(&l, 8);
++    try std.testing.expectEqual(@as(usize, 8), stats.delivered);
++    try std.testing.expectEqual(@as(usize, 1), l.dropped);
++    // The gap opens at the first packet of a window of four, so all four are sent again - not the one that was
++    // lost. Counting how many arrived rather than which ones credits a later packet to the gap and resends one.
++    try std.testing.expectEqual(@as(usize, 4), stats.retransmits);
 +}
 +
 +test "every byte arrives over a link that drops one in ten" {
@@ -125,22 +137,29 @@ new file mode 100644
 +    while (acked < packets) {
 +        // Fill the window, then wait a round trip for the answers.
 +        const in_flight = @min(@as(usize, @intFromFloat(sender.window)), packets - acked);
-+        var arrived: usize = 0;
++        // How many arrived *in a row* from the start of the window, not how many arrived. A packet behind a gap
++        // has arrived at the receiver and still cannot be acknowledged, because the sender is counting a stream
++        // of bytes and the stream stops at the hole: crediting it to the gap would declare a packet delivered
++        // that never came.
++        var in_a_row: usize = 0;
++        var gap = false;
 +        for (0..in_flight) |i| {
 +            const which = acked + i;
 +            if (which >= next) next = which + 1;
-+            if (l.send()) arrived += 1;
++            const ok = l.send();
++            if (!ok) gap = true;
++            if (!gap) in_a_row += 1;
 +        }
 +        stats.ms += l.delay_ms * 2; // there and back
 +
-+        if (arrived == in_flight) {
-+            for (0..arrived) |_| sender.onAck();
-+            acked += arrived;
++        if (in_a_row == in_flight) {
++            for (0..in_a_row) |_| sender.onAck();
++            acked += in_a_row;
 +        } else {
-+            // Something did not arrive. Everything from the first gap is sent again, which is more than was lost:
-+            // a sender that cannot tell which packet went missing has to repeat the lot.
-+            stats.retransmits += in_flight - arrived;
-+            acked += arrived;
++            // Everything from the first gap is sent again, which is more than was lost: a sender that cannot
++            // tell which packet went missing has to repeat the lot.
++            stats.retransmits += in_flight - in_a_row;
++            acked += in_a_row;
 +            sender.onLoss();
 +            stats.ms += rto_ms;
 +        }
@@ -152,7 +171,7 @@ diff --git src/link.zig src/link.zig
 new file mode 100644
 --- /dev/null
 +++ src/link.zig
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,81 @@
 +//! A link that loses things, on purpose and repeatably.
 +//!
 +//! A real network loses packets for reasons nobody controls: a queue filled up somewhere, a radio faded, a cable
@@ -171,12 +190,16 @@ new file mode 100644
 +    loss: f64,
 +    delay_ms: u64,
 +    seed: u64,
++    /// Drop the nth packet offered to the link and no other. For tests that need one loss in a known place
++    /// rather than a loss rate.
++    drop_at: ?usize = null,
 +};
 +
 +pub const Link = struct {
 +    loss: f64,
 +    delay_ms: u64,
 +    random: std.Random.DefaultPrng,
++    drop_at: ?usize,
 +    sent: usize = 0,
 +    dropped: usize = 0,
 +
@@ -185,6 +208,7 @@ new file mode 100644
 +            .loss = options.loss,
 +            .delay_ms = options.delay_ms,
 +            .random = .init(options.seed),
++            .drop_at = options.drop_at,
 +        };
 +    }
 +
@@ -194,6 +218,13 @@ new file mode 100644
 +    /// and a slow one look the same, and the only way to tell them apart is to wait and see.
 +    pub fn send(l: *Link) bool {
 +        l.sent += 1;
++        if (l.drop_at) |n| {
++            if (l.sent - 1 == n) {
++                l.dropped += 1;
++                return false;
++            }
++            return true;
++        }
 +        if (l.loss <= 0) return true;
 +        if (l.random.random().float(f64) < l.loss) {
 +            l.dropped += 1;
@@ -259,3 +290,10 @@ diff --git src/main.zig src/main.zig
  }
  
  /// The ttl of the first answer, for the line that says why the cache let it go.
+@@ -98,4 +115,6 @@ fn found_ttl(message: dns.Message) u32 {
+ test {
+     _ = dns;
+     _ = tls;
++    _ = link;
++    _ = congestion;
+ }
