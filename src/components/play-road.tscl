@@ -2,7 +2,7 @@
      Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   type P = readonly [number, number]
   let x = state(1)
   let y = state(-1)
@@ -63,6 +63,8 @@
     const each = Array.from({ length: DOTS }, (_, i) => mark(i + 1) - mark(i))
     return `${Math.min(...each).toFixed(2)} to ${Math.max(...each).toFixed(2)}`
   }
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-6, 6), ticks(-4, 4), 0.32)
 </script>
 
 <figure class="play">
@@ -72,6 +74,10 @@
     aria-label="A closed road through five points, with forty dots along it; the orange point in the middle can be moved"
   >
     <path class="grid" [d]="grid(-7, -5, 14, 10)" />
+    <path class="axis" [d]="axes(-7, -5, 14, 10)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.32" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <polyline
       class="goal"
       [points]="

@@ -1,18 +1,17 @@
 {{-- Pythagoras, to play with: a triangle with sides you choose, and its long side (the Distance page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid, ticks } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   let along = state(3)
   let up = state(4)
   const away = () => Math.sqrt(along * along + up * up)
   // The axes are numbered so a reader can take `along` and `up` off the picture instead of off the sliders.
-  const acrossTicks = ticks(-6, 8)
-  const upTicks = ticks(-6, 6)
+  const axisNumbers = plane(ticks(-6, 8), ticks(-6, 6), 0.38)
 </script>
 
 <figure class="play">
   <svg
-    viewBox="-7.6 -7.2 16.8 14.6"
+    viewBox="-7.6 -7.2 16.8 14.7"
     role="img"
     [aria-label]="
       'A right-angled triangle on a numbered grid, from 0, 0 to ' +
@@ -24,15 +23,12 @@
     "
   >
     <path class="grid" [d]="grid(-7, -6.6, 15.4, 13.4)" />
-    <path class="axis" d="M-7 0H8.4M0 -6.6V6.8" />
-    @for (n of acrossTicks; track n) {
-      <text class="axis-num" font-size="0.6" [x]="n" y="0.95" text-anchor="middle">{{ n }}</text>
+    <path class="axis" [d]="axes(-7, -6.6, 15.4, 13.4)" />
+    {{-- No 0 at the origin: the two axes cross there, which says it, and a 0 printed between the -1 going left and
+         the -1 going down ran into both - the pair read as "-10". --}}
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.38" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
     }
-    @for (n of upTicks; track n) {
-      <text class="axis-num" font-size="0.6" x="-0.5" [y]="-n + 0.22" text-anchor="end">{{ n }}</text>
-    }
-    {{-- 0 sits right of where the vertical numbers end, so it does not run into the -1 just below it. --}}
-    <text class="axis-num" font-size="0.6" x="-0.17" y="0.95" text-anchor="end">0</text>
     <path class="goal" [d]="'M0 0H' + along + 'V' + -up" />
     @if (along !== 0 && up !== 0) {
       <path
@@ -47,7 +43,7 @@
     <circle class="rider" r="0.2" [cx]="along" [cy]="-up" />
     <text
       class="axis-point"
-      font-size="0.78"
+      font-size="0.66"
       [x]="along + Math.sign(along || 1) * 0.45"
       [y]="-up - Math.sign(up || 1) * 0.5"
       [text-anchor]="along < 0 ? 'end' : 'start'"

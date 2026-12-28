@@ -1,7 +1,7 @@
 {{-- The dot product: the shadow of an arrow on a line you can turn (the Dot product page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   let across = state(3)
   let up = state(2)
   let facing = state(0)
@@ -13,6 +13,8 @@
   }
   const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
   const where = () => (dot() > 0 ? 'in front' : dot() < 0 ? 'behind' : 'neither in front nor behind')
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-5, 5), ticks(-5, 5), 0.25)
 </script>
 
 <figure class="play">
@@ -22,6 +24,10 @@
     aria-label="An arrow from the middle, a line in the direction you look, and the arrow's shadow on that line"
   >
     <path class="grid" [d]="grid(-5.4, -5.4, 10.8, 10.8)" />
+    <path class="axis" [d]="axes(-5.4, -5.4, 10.8, 10.8)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.25" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <path class="ring" [d]="'M' + -5 * dx() + ' ' + 5 * dy() + 'L' + 5 * dx() + ' ' + -5 * dy()" />
     <path class="ring" [d]="'M' + across + ' ' + -up + 'L' + dot() * dx() + ' ' + -dot() * dy()" />
     <path class="goal" [d]="'M0 0L' + across + ' ' + -up" />

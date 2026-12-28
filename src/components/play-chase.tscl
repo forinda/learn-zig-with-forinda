@@ -2,7 +2,7 @@
      Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   import { browser, onDispose } from 'clarusjs/runtime'
   const STEP = 1 / 64
   let speed = state(4)
@@ -65,6 +65,8 @@
     timer = setTimeout(tick, 31)
   }
   onDispose(stop)
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-6, 6), ticks(-6, 6), 0.32)
 </script>
 
 <figure class="play">
@@ -74,6 +76,10 @@
     aria-label="A hunter's path from the middle to a target, and the two tightest circles it could go in at the start"
   >
     <path class="grid" [d]="grid(-7, -6.5, 14, 13)" />
+    <path class="axis" [d]="axes(-7, -6.5, 14, 13)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.32" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <circle class="ring" cx="0" [cy]="-radius()" [r]="radius()" />
     <circle class="ring" cx="0" [cy]="radius()" [r]="radius()" />
     <polyline class="path" [points]="line()" />

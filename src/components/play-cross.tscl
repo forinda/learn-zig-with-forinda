@@ -2,13 +2,15 @@
      page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   const AX = 3
   const AY = 1
   let across = state(1)
   let up = state(2)
   const cross = () => AX * up - AY * across
   const side = () => (cross() > 0 ? 'left' : cross() < 0 ? 'right' : 'on the line')
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-4, 7), ticks(-4, 3), 0.27)
 </script>
 
 <figure class="play">
@@ -18,6 +20,10 @@
     aria-label="A blue arrow that you walk along, an orange arrow to a target, and the slanted box they make together"
   >
     <path class="grid" [d]="grid(-4.4, -3.4, 11.8, 7.8)" />
+    <path class="axis" [d]="axes(-4.4, -3.4, 11.8, 7.8)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.27" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <path class="ring" d="M-4.2 1.4L7.2 -2.4" />
     <path class="ring" [d]="'M' + AX + ' ' + -AY + 'L' + (AX + across) + ' ' + -(AY + up) + 'L' + across + ' ' + -up" />
     <path class="goal" [d]="'M0 0L' + AX + ' ' + -AY" />

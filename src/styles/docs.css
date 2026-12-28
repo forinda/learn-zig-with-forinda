@@ -668,13 +668,18 @@ figure.diagram svg {
   vector-effect: non-scaling-stroke;
   opacity: 0.7;
 }
-.play .axis-num,
-.maths-figure .axis-num {
+/* `text.axis-num`, not `.axis-num`: `.play text:not([fill])` above sets every unfilled label to --fg, and it would
+   otherwise win on specificity and paint the axis numbers as brightly as the point's own label - `.play text.axis-num`
+   ties with it and loses, being earlier in this file, so the `svg` is load-bearing. They are a scale to read against,
+   so they sit back from the figure. */
+.play svg text.axis-num,
+.maths-figure text.axis-num {
   fill: var(--muted);
+  opacity: 0.75;
   font-variant-numeric: tabular-nums;
 }
-.play .axis-point,
-.maths-figure .axis-point {
+.play svg text.axis-point,
+.maths-figure text.axis-point {
   fill: var(--brand);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
