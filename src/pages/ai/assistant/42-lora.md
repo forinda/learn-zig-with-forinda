@@ -34,7 +34,7 @@ property worth testing, and the test asks for equality rather than closeness:
 try std.testing.expectEqualSlices(f64, plain.at(bare).values, with.at(adapted).values);
 ```
 
-The run confirms it from the other end. Before its first step, `lift` prints the held-back loss as **2.4564** — the
+The run confirms it from the other end. Before its first step, `lift` prints the held-back loss as **2.4008** — the
 same number step 41 started from, to four decimals. A tuning method that quietly changes the model before it has
 learned anything is one whose results you cannot read.
 
@@ -88,26 +88,33 @@ Slopes are computed, land on the weights, and are thrown away. (With six helpers
 land, or two threads write to one buffer: each helper shares the model's numbers, which nobody writes to, and gets
 slopes of its own.)
 
-## The first run moved the loss and nothing else
+## The first run worked, and still came up short
 
 1,500 steps from the same checkpoint step 41 used, at the same rate it used:
 
 | | held-back loss | obeyed |
 |---|---|---|
-| the base model | 2.4564 | 8.9% |
-| LoRA, rank 4 | **2.3060** (6.1% better) | **9.4%** |
+| the base model | 2.4008 | 8.9% |
+| LoRA, rank 4 | **2.2594** (5.9% better) | **12.4%** |
 
-The loss went down. The behaviour did not. Asked for each of the eighteen things fifty times, with the same seeds,
-LoRA got 9.4% against the base model's 8.9% — and a paired test puts a difference that size at **0.7382**, which
-is to say it happens three times in four by chance.
+Both moved. Asked for each of the eighteen things fifty times, with the same seeds, LoRA got 12.4% against the base
+model's 8.9%, and a paired test puts a difference that size at **0.0125** — about one time in eighty by chance, so
+the behaviour really did change.
 
-::: warning This is the step's real lesson
-A falling loss is not evidence that a model does what you want. They are different claims, and here the first was
-true and the second was not. Step 41 made the same point from the other side: it checked obedience rather than
-trusting the loss. This run is what that check is for.
+But it is not the full fine-tune's 16.1%, and that gap is not chance either: the same test puts it at **0.0224**.
+So at this rate LoRA does the right kind of thing and not enough of it, which is a reason to look at the rate
+rather than at the method.
+
+::: tip An earlier version of this page said the opposite
+It reported the loss falling while obedience stayed put, and drew the lesson that a falling loss is not evidence
+that a model does what you want. That lesson is still true, and step 41 is still built around it. This run is no
+longer the demonstration of it, because the examples it learns from were wrong: one in six of them asked for a
+thing and showed an answer without that thing in it. Fixed, the low rate moves obedience as well. The numbers
+here are from the fixed examples, and the old reading is left in rather than quietly replaced, because a page
+that teaches measurement should show what happened when its own measurement changed.
 :::
 
-## The rate was wrong
+## The rate was still wrong
 
 Two things make LoRA want a bigger rate than a full fine-tune. `B` starts at zero, so the adapters begin with no
 say at all and have to climb out of nothing. And there are 7.6 times fewer numbers sharing the work, so each one
@@ -119,22 +126,24 @@ Ten times the rate, everything else the same:
 
 | | numbers moved | held-back loss | obeyed |
 |---|---|---|---|
-| the base model | — | 2.4564 | 8.9% |
-| LoRA at 1e-4 | 66,816 | 2.3060 | 9.4% |
-| **LoRA at 1e-3** | **66,816** | **2.2688** | **14.4%** |
-| the full fine-tune | 509,888 | 2.2441 | 15.2% |
+| the base model | — | 2.4008 | 8.9% |
+| LoRA at 1e-4 | 66,816 | 2.2594 | 12.4% |
+| **LoRA at 1e-3** | **66,816** | **2.2200** | **13.9%** |
+| the full fine-tune | 509,888 | 2.1950 | 16.1% |
 
 ```text
 if that pair were equally good, a difference this big or bigger would happen:
-  LoRA against the base model        0.0003 of the time
-  LoRA against the full fine-tune    0.6533 of the time
+  LoRA against the base model        0.0007 of the time
+  LoRA against the full fine-tune    0.1666 of the time
 ```
 
-So LoRA, moving 7.6 times fewer numbers, **matches the full fine-tune**. 14.4% against 15.2% is a gap, but it is
-a gap that chance produces two times in three, so there is no evidence the two differ.
+So LoRA, moving 7.6 times fewer numbers, **cannot be told apart from the full fine-tune**. 13.9% against 16.1% is
+a gap, and a wider one than the rate below it left, but chance produces a gap that size about one time in six, so
+there is no evidence the two differ. The rate is what changed that: at 1e-4 the gap to the full fine-tune was
+small enough to measure, and at 1e-3 it is not.
 
 Be careful about what that does and does not say. It is one rank, one task, one model, and 900 tries — enough to
-separate both of them from the base model, not enough to call a 0.8-point gap either way. The claim is "no evidence
+separate both rates from the base model, not enough to call a 2.2-point gap either way. The claim is "no evidence
 of a difference", which is not the same as "the same".
 
 ## What you get for it

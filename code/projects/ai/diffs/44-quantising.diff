@@ -29,7 +29,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -1040,8 +1045,122 @@ fn teachMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []
+@@ -1045,8 +1050,122 @@ fn teachMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []
  }
  
  

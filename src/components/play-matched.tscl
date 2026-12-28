@@ -67,7 +67,7 @@
   </p>
   <figcaption>
     Each bar is one thing, asked for {{ tries }} times with the same seeds for all three models. LoRA moved 66,816
-    numbers and the full fine-tune 509,888, and over 900 tries they land at 14.4% and 15.2%. A paired test puts a
-    gap that size at 0.65 — often enough by chance that this is no evidence of a difference between them.
+    numbers and the full fine-tune 509,888, and over 900 tries they land at 13.9% and 16.1%. A paired test puts a
+    gap that size at 0.17 — often enough by chance that this is no evidence of a difference between them.
   </figcaption>
 </figure>

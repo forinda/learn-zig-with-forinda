@@ -446,7 +446,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -1158,9 +1162,167 @@ fn shrunkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -1163,9 +1167,167 @@ fn shrunkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      }
  }
  

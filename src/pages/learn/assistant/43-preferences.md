@@ -47,14 +47,14 @@ The frozen reference is that same fine-tuned model, so `beta` measures the dista
 not from the base.
 :::
 
-::: quiz At 1e-3 the model preferred the better answer 64% of the time, up from 42%. What else was true?
-- [ ] Nothing: that is the result
-- [ ] Its loss on plain stories also improved, to 2.5
-- [x] Its loss on plain stories went from 2.58 to 15.59 — it could no longer write a sentence, and wrote the asked-for thing in 0 of 900 tries
-- [ ] It preferred the worse answer on the training pairs
+::: quiz The gentlest rate took the preference from 46% to 49%. At 1e-3 — ten times harder — what happened to it?
+- [ ] It rose much further, to about 64%
+- [ ] It stayed near 49%, and only the writing suffered
+- [x] It fell to 32.5%, below where it started, while the loss on plain stories went from 2.59 to 13.42 and the model wrote the asked-for thing in 0 of 900 tries
+- [ ] It preferred the worse answer on the training pairs, but not on held-back ones
 
-Both numbers come from the same run. Reporting only the first would be true and useless, which is the thing the
-step is about.
+Pushing harder on the proxy did not buy more of the proxy. The run paid for nothing, which is a worse deal than
+paying for something, and only the second number makes that visible.
 :::
 
 ## Predict
@@ -111,8 +111,8 @@ zig build run -Doptimize=ReleaseFast -- obey
 
 ### Going further
 
-The step found no setting where the preference rose and the writing held still, over seven runs. That is a search,
-not a proof.
+The step found no setting where the preference rose and the writing held still, over eight runs, and none where
+pushing harder bought more preference. That is a search, not a proof.
 
 Three things worth trying, each a different guess about why:
 

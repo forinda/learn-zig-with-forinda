@@ -1035,8 +1035,13 @@ fn teachMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []
     try out.print("\n  after:  picks the better answer {d:.1}% of the time, {d:.4} on plain stories\n", .{
         100 * after, wroteAfter,
     });
-    if (wroteAfter > wroteBefore * 1.5)
-        try out.writeAll("  the model can no longer write: the preference went up and the model came apart\n");
+    if (wroteAfter > wroteBefore * 1.5) try out.print(
+        // What came apart is the writing, which is what this compares. Whether the preference went up is a
+        // separate question, and at the rates where the writing breaks worst it goes down as well, so saying it
+        // rose here was a claim the numbers beside it could contradict.
+        "  the model can no longer write: {d:.4} on plain stories against {d:.4} before, and the preference it was trained for {s}\n",
+        .{ wroteAfter, wroteBefore, if (after > before) "did go up" else "fell too" },
+    );
     try out.print("  the loss started at log 2 = {d:.4} and ended at {d:.4}\n", .{ @log(2.0), loss });
 
     try run.save(io, "liked.net", state.net, .{

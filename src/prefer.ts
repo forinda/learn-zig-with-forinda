@@ -7,7 +7,7 @@
  */
 
 /** Where every run starts: the fine-tuned model, before any preference training. */
-export const start = { prefers: 0.42, stories: 2.5806 }
+export const start = { prefers: 0.46, stories: 2.5866 }
 
 /**
  * The controlled series: one beta, four rates. `prefers` is how often the model scores the better answer of a
@@ -15,28 +15,28 @@ export const start = { prefers: 0.42, stories: 2.5806 }
  * spent rather than improved.
  */
 export const curve: { rate: number; label: string; prefers: number; stories: number; broken: boolean }[] = [
-  { rate: 3e-5, label: '3e-5', prefers: 0.425, stories: 2.6052, broken: false },
-  { rate: 1e-4, label: '1e-4', prefers: 0.47, stories: 2.8357, broken: false },
-  { rate: 3e-4, label: '3e-4', prefers: 0.535, stories: 3.6782, broken: false },
-  { rate: 1e-3, label: '1e-3', prefers: 0.64, stories: 15.5883, broken: true },
+  { rate: 3e-5, label: '3e-5', prefers: 0.49, stories: 2.6103, broken: false },
+  { rate: 1e-4, label: '1e-4', prefers: 0.49, stories: 2.8041, broken: false },
+  { rate: 3e-4, label: '3e-4', prefers: 0.485, stories: 3.5876, broken: false },
+  { rate: 1e-3, label: '1e-3', prefers: 0.325, stories: 13.4214, broken: true },
 ]
 
 /** The same trade at other betas: holding the model closer does not buy a way out of it. */
 export const others = [
-  { rate: '1e-4', beta: 0.5, prefers: 0.44, stories: 2.662, broken: false },
-  { rate: '3e-4', beta: 0.5, prefers: 0.49, stories: 3.0909, broken: false },
-  { rate: '1e-3', beta: 0.5, prefers: 0.725, stories: null, broken: true },
-  { rate: '1e-3', beta: 1.0, prefers: 0.505, stories: 12.8389, broken: true },
+  { rate: '1e-4', beta: 0.5, prefers: 0.47, stories: 2.6554, broken: false },
+  { rate: '3e-4', beta: 0.5, prefers: 0.445, stories: 3.0206, broken: false },
+  { rate: '1e-3', beta: 0.5, prefers: 0.38, stories: 11.0147, broken: true },
+  { rate: '1e-3', beta: 1.0, prefers: 0.33, stories: 14.1408, broken: true },
 ]
 
 /** The beta the series holds fixed. */
 export const beta = 0.1
 
 /** How often each model, asked for a thing, wrote a story containing it. From `obey`, 900 tries each. */
-export const obeyed = { base: 0.089, tuned: 0.152, liked: 0.0 }
+export const obeyed = { base: 0.089, tuned: 0.161, liked: 0.0 }
 
-/** What the model that reached 72.5% on preferences writes. */
-export const wrote = 'Once upon a time!ked! C!!!!!"!!!!!! You!!" it,!!!her!ked!!!!! This!ked!! John!!!ked!!'
+/** What the model trained at 1e-3 writes afterwards. */
+export const wrote = 'Once upon a time!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'
 
 /** One pair, as `choosing` prints it. */
 export const example = {
@@ -46,4 +46,4 @@ export const example = {
 }
 
 /** The pairs, and how often the model picked well before any preference training. */
-export const pairs = { made: 16999, held: 1888, beforeAnything: 0.45 }
+export const pairs = { made: 14040, held: 1560, beforeAnything: 0.46 }

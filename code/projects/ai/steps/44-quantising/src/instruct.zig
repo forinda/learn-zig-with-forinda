@@ -117,6 +117,10 @@ pub fn make(
         const room = run.length + 1 - asked.len; // one spare: the answers are the next piece at each place
         const taken = @min(story.len, room);
         if (taken < least) continue;
+        // The thing was found in the whole story, but only this much of it is kept. If the thing is not in what
+        // is kept, the example asks for a dog and shows an answer with no dog in it, which teaches the opposite
+        // of what it is for. The instruction is no help here: it names the thing itself.
+        if (std.mem.indexOfScalar(u16, story[0..taken], wanted[which]) == null) continue;
 
         const both = try arena.alloc(u16, asked.len + taken);
         @memcpy(both[0..asked.len], asked);

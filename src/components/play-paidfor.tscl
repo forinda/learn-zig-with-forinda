@@ -70,9 +70,10 @@
     {{ (start.prefers * 100).toFixed(1) }}% and {{ start.stories.toFixed(4) }}
   </p>
   <figcaption>
-    Both lines start where the fine-tuned model does, marked at the left. Turning the rate up moves the preference
-    the right way at every step — and moves the story loss the wrong way, further each time. The last point is
-    drawn differently because at that rate the model does not write sentences any more: its loss on plain text is
-    15.59 against 2.58. There was no setting at which the first line rose and the second stayed put.
+    Both lines start where the fine-tuned model does, marked at the left. The gentlest rate moves the preference
+    three points the right way and then it stops moving, while the story loss moves the wrong way further at every
+    step. The last point is drawn differently because at that rate the model does not write sentences any more:
+    its loss on plain text is 13.42 against 2.59, and the preference it was trained for has fallen below where it
+    started. There was no setting at which the first line rose and the second stayed put.
   </figcaption>
 </figure>

@@ -113,7 +113,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -1319,10 +1323,98 @@ fn bestMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -1324,10 +1328,98 @@ fn bestMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      try out.print("  the rule and the model                kappa {d:6.3}  ({d:.1}% agree)\n", .{ hb.kappa().?, 100 * hb.rate() });
  }
  

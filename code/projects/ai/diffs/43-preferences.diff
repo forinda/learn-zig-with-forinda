@@ -157,7 +157,7 @@ diff --git src/main.zig src/main.zig
          confidence.luck(rolls.random(), againstFull.items, 20_000),
      });
  }
-@@ -905,6 +918,128 @@ fn liftMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
+@@ -905,6 +918,133 @@ fn liftMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
  }
  
  
@@ -269,8 +269,13 @@ diff --git src/main.zig src/main.zig
 +    try out.print("\n  after:  picks the better answer {d:.1}% of the time, {d:.4} on plain stories\n", .{
 +        100 * after, wroteAfter,
 +    });
-+    if (wroteAfter > wroteBefore * 1.5)
-+        try out.writeAll("  the model can no longer write: the preference went up and the model came apart\n");
++    if (wroteAfter > wroteBefore * 1.5) try out.print(
++        // What came apart is the writing, which is what this compares. Whether the preference went up is a
++        // separate question, and at the rates where the writing breaks worst it goes down as well, so saying it
++        // rose here was a claim the numbers beside it could contradict.
++        "  the model can no longer write: {d:.4} on plain stories against {d:.4} before, and the preference it was trained for {s}\n",
++        .{ wroteAfter, wroteBefore, if (after > before) "did go up" else "fell too" },
++    );
 +    try out.print("  the loss started at log 2 = {d:.4} and ended at {d:.4}\n", .{ @log(2.0), loss });
 +
 +    try run.save(io, "liked.net", state.net, .{
@@ -286,7 +291,7 @@ diff --git src/main.zig src/main.zig
  test {
      _ = @import("adjectives.zig");
      _ = @import("run.zig");
-@@ -915,6 +1050,7 @@ test {
+@@ -915,6 +1055,7 @@ test {
      _ = @import("cache.zig");
      _ = @import("instruct.zig");
      _ = @import("lora.zig");
@@ -298,7 +303,7 @@ diff --git src/prefer.zig src/prefer.zig
 new file mode 100644
 --- /dev/null
 +++ src/prefer.zig
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,317 @@
 +//! Learning from preferences: show the model two answers to the same instruction and make the better one more
 +//! likely than the worse one.
 +//!
@@ -377,6 +382,10 @@ new file mode 100644
 +
 +        for (mine, 0..) |story, i| {
 +            const wrong = byThing[other].items[i % byThing[other].items.len];
++            // As in `instruct.make`: the group comes from the whole story, but only `room` pieces of it are
++            // kept, and a better answer that drops the thing it was asked for is not a better answer. The worse
++            // side needs no such check, since the whole story it comes from never named the thing.
++            if (std.mem.indexOfScalar(u16, story[0..@min(story.len, room)], wanted[which]) == null) continue;
 +            const better = try join(arena, start, story, room) orelse continue;
 +            const worse = try join(arena, start, wrong, room) orelse continue;
 +            try pairs.append(arena, .{

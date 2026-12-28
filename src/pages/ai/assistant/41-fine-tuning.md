@@ -65,7 +65,7 @@ is piece 1142 — so "did it say it?" is an exact search, not a guess about word
 the eighteen things is thrown away: an instruction asking for one of them would have a right answer that mentions
 the other just as much.
 
-17,443 examples from 60,000 stories, with a tenth held back.
+14,413 examples from 60,000 stories, with a tenth held back.
 
 ::: tip The separator took a try to find
 Encoding `<|endoftext|>` with the tokenizer gives three pieces: 60, 383, 385. Splitting 490 million pieces on those
@@ -80,9 +80,9 @@ language, and this is a nudge, not a new start.
 
 | | held-back instructions | plain stories |
 |---|---|---|
-| before | 2.4564 | 2.6214 |
-| 300 steps | 2.2815 | 2.5925 |
-| 1,500 steps | **2.2441** | **2.5806** |
+| before | 2.4008 | 2.6260 |
+| 300 steps | 2.2349 | 2.5977 |
+| 1,500 steps | **2.1950** | **2.5866** |
 
 Both got better. That is worth stopping on, because it is not what fine-tuning usually does — normally a model
 bought for one job pays for it on the others. It does not happen here, and the reason is that the answers are
@@ -97,7 +97,7 @@ story contains what was asked for.
 <play-obey />
 
 ```text
-  all        8.9%   15.2%   of 900 tries each
+  all        8.9%   16.1%   of 900 tries each
 
   if the tuning changed nothing, a difference this big or bigger happens 0.0000 of the time
   so it is not luck
@@ -110,29 +110,29 @@ The first run I did was 300 steps, and it was not as clear:
 
 | | obeyed | could it be luck? |
 |---|---|---|
-| 300 steps | 12.0% | 0.0316 |
-| 1,500 steps | 15.2% | 0.0000 |
+| 300 steps | 12.1% | 0.0253 |
+| 1,500 steps | 16.1% | 0.0000 |
 
 At 300 steps the program printed *"probably real, but this is not a lot of evidence"* — and it was right to. A 3-point
-difference on 900 tries is the sort of thing that turns up by chance about once in thirty. Five times the tuning
+difference on 900 tries is the sort of thing that turns up by chance about once in forty. Five times the tuning
 made it a result instead of a hint.
 
-## Being honest about 15.2%
+## Being honest about 16.1%
 
-The model obeys about **one time in seven**. That is nearly twice as often as before, and it is still mostly not
+The model obeys about **one time in six**. That is nearly twice as often as before, and it is still mostly not
 obeying.
 
-Four of the eighteen things got *worse*, and three did not move at all. *apple* went 0 to 0; *fish* went 5 to 22.
-The obvious explanation is how many examples each one had, so that is worth checking rather than assuming — and it
-does not hold up. Across the eighteen, the relationship between examples and improvement is **r = +0.26**, which on
-eighteen points is not enough to claim anything. *car* had 657 examples and gained 7. *fish* had 233 and gained 17.
-*bird* had 597 and lost one.
+Three of the eighteen things got *worse*, and three did not move at all. *apple* went 0 to 1; *fish* went 5 to 19.
+The obvious explanation is how many examples each one had, so that is worth checking rather than assuming. Across
+the eighteen, the relationship between examples and improvement is **r = +0.44**, which on eighteen points gives
+$p = 0.07$: short of the usual line, so still not something to claim, but not nothing either. *car* had 658
+examples and gained 8. *fish* had 204 and gained 14. *duck* had 91 and lost one.
 
 So: the tuning worked, the amount is measured, and **why it worked for some words and not others is not something
 this page can tell you.** That is the honest position, and it is the stretch exercise at the end of the lesson.
 
 The plan for this stage says it plainly: from here on, a model this small is the wrong tool for an assistant. 509,888
-weights can learn that a given word should come back in the answer, roughly, one time in seven. What it cannot do is
+weights can learn that a given word should come back in the answer, roughly, one time in six. What it cannot do is
 be useful. The next steps are about the techniques; the size is a separate problem, and no amount of tuning fixes it.
 
 ## In the project

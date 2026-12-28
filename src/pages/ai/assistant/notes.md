@@ -45,22 +45,24 @@ the model wrote a story containing it.
 | | obeyed | what it cost |
 |---|---|---|
 | the base model | 8.9% | — |
-| [fine-tuning](/ai/assistant/41-fine-tuning), 1,500 steps | **15.2%** | all 509,888 weights |
-| [LoRA](/ai/assistant/42-lora), ten times the rate | 14.4% | 66,816 numbers — **7.6× fewer** |
+| [fine-tuning](/ai/assistant/41-fine-tuning), 1,500 steps | **16.1%** | all 509,888 weights |
+| [LoRA](/ai/assistant/42-lora), ten times the rate | 13.9% | 66,816 numbers — **7.6× fewer** |
 | [preferences](/ai/assistant/43-preferences) (DPO) | **0.0%** | the model's ability to write |
 
-**Fine-tuning worked.** 8.9% to 15.2%, and a paired test puts the chance of that being luck at 0.0000.
+**Fine-tuning worked.** 8.9% to 16.1%, and a paired test puts the chance of that being luck at 0.0000.
 
-**LoRA matched it on a fourteenth of the numbers** — 14.4% against 15.2%, and the test says those two are
-*indistinguishable* (0.6533). It needed ten times the learning rate to get there; at the fine-tune's own rate it
-moved the loss 6.1% and changed the behaviour not at all (0.7382, no evidence of anything). That near-miss is
-worth more than the success: the loss fell, and the thing we cared about did not move.
+**LoRA matched it on a fourteenth of the numbers** — 13.9% against 16.1%, and the test cannot tell those two
+apart (0.1666). It needed ten times the learning rate to get there. At the fine-tune's own rate it moved the loss
+5.9% and obedience to 12.4%, which is a real gain (0.0125) but short of the full fine-tune by a gap that is also
+real (0.0224). So the rate mattered, and the way to see that it mattered was to measure the behaviour and not
+only the loss.
 
-**Preferences failed, instructively.** Every setting that raised the preference score damaged the writing, and the
-damage outran the gain. One run reached 72.5% on "prefers the better answer" with a model that writes
-`Once upon a time!ked! C!!!!!` and scored **0 of 900** on obedience. Preferring the better of two *given* answers
-never asks the model to produce anything — so it can score well while assigning almost no probability to every
-text. Seven runs, three betas, no setting where the preference rose and the writing held still.
+**Preferences barely worked, instructively.** The best of eight runs took "prefers the better answer" from 46.0%
+to 49.0%, and every setting that pushed harder than that damaged the writing without buying any more preference.
+At 1e-3 the model prefers the better answer **less often than when it started**, 32.5%, writes
+`Once upon a time!!!!!!!!` and scores **0 of 900** on obedience. Preferring the better of two *given* answers never
+asks the model to produce anything — so a model can score well on it while assigning almost no probability to every
+text. Eight runs, three betas, no setting where the preference rose and the writing held still.
 
 Then [four-bit weights](/ai/assistant/44-quantising), which is a different axis: **12.8× smaller** for 0.286 nats,
 and it still writes stories, just with more broken words. Squashing the embedding, the blocks and the unembedding
