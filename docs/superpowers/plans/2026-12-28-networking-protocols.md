@@ -168,7 +168,8 @@ The concept page must state plainly, not in a footnote, that this must never ter
 Run: `pnpm check && pnpm test && pnpm diffs && node scripts/diff-steps.ts --check`
 
 ```bash
-git commit -am "feat(net): a TLS 1.3 handshake on std's primitives"
+git add code/projects/net/steps/02-tls src/pages/projects/protocols/02-tls.md src/pages/learn/protocols/02-tls.md src/layouts/home-layout.tscl
+git commit -m "feat(net): a TLS 1.3 handshake on std's primitives"
 ```
 
 ---
@@ -212,7 +213,7 @@ A row per loss rate — 0, 0.01, 0.05, 0.1, 0.2 — with delivered bytes, retran
 
 - [ ] **Step 5: Run all three gates, then capture the table**
 
-Run: `zig build && zig build test && zig build run > /tmp/claude-1000/s/552414405836/scratchpad/congestion.txt`
+Run: `zig build && zig build test && zig build run > congestion.txt`
 Expected: all pass; the file holds the five rows.
 
 - [ ] **Step 6: Write the two pages**
@@ -222,7 +223,8 @@ The page states that the loss and delay are simulated and the measured behaviour
 - [ ] **Step 7: Update counts, run the full suite, commit**
 
 ```bash
-git commit -am "feat(net): why TCP has the shape it does, measured"
+git add code/projects/net/steps/03-congestion src/pages/projects/protocols/03-congestion.md src/pages/learn/protocols/03-congestion.md src/layouts/home-layout.tscl
+git commit -m "feat(net): why TCP has the shape it does, measured"
 ```
 
 ---
@@ -274,7 +276,8 @@ Run: `zig build && zig build test && zig build run`
 `order: 4`, `step: 04-http2`.
 
 ```bash
-git commit -am "feat(net): HTTP/2 framing, streams and HPACK"
+git add code/projects/net/steps/04-http2 src/pages/projects/protocols/04-http2.md src/pages/learn/protocols/04-http2.md src/layouts/home-layout.tscl
+git commit -m "feat(net): HTTP/2 framing, streams and HPACK"
 ```
 
 ---
@@ -327,7 +330,8 @@ The page explains how the handshake folds into the transport and says explicitly
 - [ ] **Step 7: Update counts, run the full suite, commit**
 
 ```bash
-git commit -am "feat(net): QUIC streams that do not block one another"
+git add code/projects/net/steps/05-quic src/pages/projects/protocols/05-quic.md src/pages/learn/protocols/05-quic.md src/layouts/home-layout.tscl
+git commit -m "feat(net): QUIC streams that do not block one another"
 ```
 
 ---
@@ -373,7 +377,8 @@ Expected: no errors; tests pass; 423 pages built — 412 now, plus five concept 
 - [ ] **Step 7: Commit**
 
 ```bash
-git commit -am "feat(site): one networking home, fourteen steps"
+git add src/pages/projects/protocols/index.md src/schemas.ts src/pages/guide src/pages/projects/index.md
+git commit -m "feat(site): one networking home, fourteen steps"
 ```
 
 ---
