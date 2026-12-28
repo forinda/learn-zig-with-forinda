@@ -34,6 +34,21 @@ two requests and a reply, interleaved on one connection: 52 bytes
 Stream 1 and stream 3, their frames mixed together, each reassembled by its number. Odd numbers are the client's;
 the server uses even ones, so neither can pick the same id as the other.
 
+One detail in `readFrame` is not stylistic. The length is three bytes a sender chooses, and the largest value
+they can write is `0xffffff`. Adding the nine-byte header to that **does not fit in a three-byte integer** — so
+reading the length into its own narrow type and then adding gives a sender a way to crash the program with a
+frame header and no payload at all. A security review of the first version of this file found exactly that, and
+the test is the proof:
+
+```
+thread panic: integer overflow
+    if (bytes.len < header_len + length) return error.Incomplete;
+```
+
+Nine bytes from a peer, and the process is gone. The repair is to widen before adding, which makes the width of
+the arithmetic the check. This is the ordinary shape of a parser bug: not the elaborate case you were watching
+for, but the largest ordinary value, in the one place where the attacker picks the number.
+
 Note what `readFrame` does with the top bit of the stream id. It is reserved, a sender must leave it clear, and a
 receiver must read the id **as though it were not there** — so the code masks rather than rejecting. Protocols
 are full of this: rules about what to send are strict, and rules about what to accept are forgiving, because the
@@ -72,6 +87,19 @@ That shared numbering is why `get` refuses an index it does not have rather than
 keep their own copy of this table, built from the same stream of insertions. A receiver that guesses at one bad
 index does not decode one header wrongly — it decodes every header after it wrongly, because the tables have
 drifted apart and nothing says so.
+
+There is a subtler one in `insert`, also from the review. HPACK's commonest insertion names a header the table
+already holds and gives it a new value — so the name handed to `insert` often **points into the table's own
+storage**, at the entry the insertion is about to evict. The first version evicted before copying, and the test
+catches it exactly:
+
+```
+expected: x-trace
+   found: UUUUUUU
+```
+
+That is freed memory read straight back into the table, under a name that looks almost right. Copy first, evict
+second.
 
 The 32 bytes added to each entry's cost are the specification's, not an implementation detail: without them a
 table could be filled with empty headers for free.

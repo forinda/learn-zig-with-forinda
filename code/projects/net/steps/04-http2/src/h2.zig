@@ -60,6 +60,14 @@ test "a frame claiming more payload than arrived is refused" {
     try std.testing.expectError(error.Incomplete, readFrame(&header));
 }
 
+test "a frame claiming the largest payload the length field holds is refused, not a crash" {
+    // Three bytes of 0xff. The length and the nine-byte header do not fit in the length field's own type, so a
+    // narrow addition here is a panic a peer can trigger with a frame header and nothing else.
+    var header: [header_len]u8 = @splat(0);
+    std.mem.writeInt(u24, header[0..3], 0xff_ffff, .big);
+    try std.testing.expectError(error.Incomplete, readFrame(&header));
+}
+
 test "a stream cannot send past its flow-control window" {
     const gpa = std.testing.allocator;
     var connection: Connection = .init(gpa);
@@ -114,8 +122,10 @@ pub fn writeFrame(w: *std.Io.Writer, frame: Frame) !void {
 /// not there, which is why this masks rather than rejecting.
 pub fn readFrame(bytes: []const u8) !Frame {
     if (bytes.len < header_len) return error.Incomplete;
-    const length = std.mem.readInt(u24, bytes[0..3], .big);
-    if (bytes.len < header_len + length) return error.Incomplete;
+    // usize, not u24: a sender controls these three bytes, and 0xffffff + 9 does not fit in a u24. Adding in the
+    // narrow type panics on the largest length a peer can legally write, so the widening is the check.
+    const length: usize = std.mem.readInt(u24, bytes[0..3], .big);
+    if (bytes.len - header_len < length) return error.Incomplete;
     return .{
         .kind = @enumFromInt(bytes[3]),
         .flags = bytes[4],

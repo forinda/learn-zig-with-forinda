@@ -97,7 +97,7 @@ cd code/projects/net/steps/04-http2
 zig build test
 ```
 
-Six pass for the framing and streams, four for HPACK. The last framing test is the one that matters most, and it
+Seven pass for the framing and streams, five for HPACK. The last framing test is the one that matters most, and it
 is not about HTTP/2 at all: `one slow stream holds up the others on a single connection` measures what the next
 step exists to remove.
 

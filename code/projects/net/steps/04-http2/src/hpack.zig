@@ -44,6 +44,20 @@ test "a dynamic insert is found at the bottom of the table" {
     try std.testing.expectEqualStrings("x-trace", (try table.get(63)).name);
 }
 
+test "a header whose name comes from the entry being evicted survives the eviction" {
+    // HPACK's commonest insert names an existing header and gives it a new value, so the name handed to insert
+    // points into the table's own storage - at the entry this insert is about to evict.
+    var table: Table = .init(std.testing.allocator);
+    defer table.deinit();
+    table.capacity = 130;
+    try table.insert(.{ .name = "x-trace", .value = "first" });
+    try table.insert(.{ .name = "x-user", .value = "second" });
+    const oldest = try table.get(63); // x-trace, the next to go
+    try table.insert(.{ .name = oldest.name, .value = "third" });
+    try std.testing.expectEqualStrings("x-trace", (try table.get(62)).name);
+    try std.testing.expectEqualStrings("third", (try table.get(62)).value);
+}
+
 test "the oldest entries are dropped when the table runs out of room" {
     var table: Table = .init(std.testing.allocator);
     defer table.deinit();
@@ -178,11 +192,14 @@ pub const Table = struct {
             while (table.entries.items.len > 0) table.dropOldest();
             return;
         }
-        while (table.size + cost > table.capacity) table.dropOldest();
+        // Copy first, evict second. HPACK's commonest insert names a header already in the table and gives it a
+        // new value, so these slices can point into the very entry the eviction is about to free - and reading
+        // them afterwards hands the table a few bytes of freed memory under a name that looks right.
         const name = try table.gpa.dupe(u8, entry.name);
         errdefer table.gpa.free(name);
         const value = try table.gpa.dupe(u8, entry.value);
         errdefer table.gpa.free(value);
+        while (table.size + cost > table.capacity) table.dropOldest();
         try table.entries.insert(table.gpa, 0, .{ .name = name, .value = value });
         table.size += cost;
     }

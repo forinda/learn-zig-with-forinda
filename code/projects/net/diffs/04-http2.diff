@@ -2,7 +2,7 @@ diff --git src/h2.zig src/h2.zig
 new file mode 100644
 --- /dev/null
 +++ src/h2.zig
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,229 @@
 +//! HTTP/2: many conversations down one connection, in frames rather than lines of text.
 +//!
 +//! HTTP/1.1 put one request on one connection at a time, so a browser opened six and queued the rest. HTTP/2 puts
@@ -65,6 +65,14 @@ new file mode 100644
 +    try std.testing.expectError(error.Incomplete, readFrame(&header));
 +}
 +
++test "a frame claiming the largest payload the length field holds is refused, not a crash" {
++    // Three bytes of 0xff. The length and the nine-byte header do not fit in the length field's own type, so a
++    // narrow addition here is a panic a peer can trigger with a frame header and nothing else.
++    var header: [header_len]u8 = @splat(0);
++    std.mem.writeInt(u24, header[0..3], 0xff_ffff, .big);
++    try std.testing.expectError(error.Incomplete, readFrame(&header));
++}
++
 +test "a stream cannot send past its flow-control window" {
 +    const gpa = std.testing.allocator;
 +    var connection: Connection = .init(gpa);
@@ -118,8 +126,10 @@ new file mode 100644
 +/// not there, which is why this masks rather than rejecting.
 +pub fn readFrame(bytes: []const u8) !Frame {
 +    if (bytes.len < header_len) return error.Incomplete;
-+    const length = std.mem.readInt(u24, bytes[0..3], .big);
-+    if (bytes.len < header_len + length) return error.Incomplete;
++    // usize, not u24: a sender controls these three bytes, and 0xffffff + 9 does not fit in a u24. Adding in the
++    // narrow type panics on the largest length a peer can legally write, so the widening is the check.
++    const length: usize = std.mem.readInt(u24, bytes[0..3], .big);
++    if (bytes.len - header_len < length) return error.Incomplete;
 +    return .{
 +        .kind = @enumFromInt(bytes[3]),
 +        .flags = bytes[4],
@@ -220,7 +230,7 @@ diff --git src/hpack.zig src/hpack.zig
 new file mode 100644
 --- /dev/null
 +++ src/hpack.zig
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,213 @@
 +//! HPACK: the header compression HTTP/2 uses, which is mostly a pair of tables.
 +//!
 +//! HTTP headers repeat. Every request on a connection sends much the same set, and in HTTP/1.1 every one of them
@@ -265,6 +275,20 @@ new file mode 100644
 +    try table.insert(.{ .name = "x-user", .value = "7" });
 +    try std.testing.expectEqualStrings("x-user", (try table.get(62)).name);
 +    try std.testing.expectEqualStrings("x-trace", (try table.get(63)).name);
++}
++
++test "a header whose name comes from the entry being evicted survives the eviction" {
++    // HPACK's commonest insert names an existing header and gives it a new value, so the name handed to insert
++    // points into the table's own storage - at the entry this insert is about to evict.
++    var table: Table = .init(std.testing.allocator);
++    defer table.deinit();
++    table.capacity = 130;
++    try table.insert(.{ .name = "x-trace", .value = "first" });
++    try table.insert(.{ .name = "x-user", .value = "second" });
++    const oldest = try table.get(63); // x-trace, the next to go
++    try table.insert(.{ .name = oldest.name, .value = "third" });
++    try std.testing.expectEqualStrings("x-trace", (try table.get(62)).name);
++    try std.testing.expectEqualStrings("third", (try table.get(62)).value);
 +}
 +
 +test "the oldest entries are dropped when the table runs out of room" {
@@ -400,11 +424,14 @@ new file mode 100644
 +            while (table.entries.items.len > 0) table.dropOldest();
 +            return;
 +        }
-+        while (table.size + cost > table.capacity) table.dropOldest();
++        // Copy first, evict second. HPACK's commonest insert names a header already in the table and gives it a
++        // new value, so these slices can point into the very entry the eviction is about to free - and reading
++        // them afterwards hands the table a few bytes of freed memory under a name that looks right.
 +        const name = try table.gpa.dupe(u8, entry.name);
 +        errdefer table.gpa.free(name);
 +        const value = try table.gpa.dupe(u8, entry.value);
 +        errdefer table.gpa.free(value);
++        while (table.size + cost > table.capacity) table.dropOldest();
 +        try table.entries.insert(table.gpa, 0, .{ .name = name, .value = value });
 +        table.size += cost;
 +    }
