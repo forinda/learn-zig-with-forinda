@@ -2,7 +2,9 @@
      Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-5, 5), ticks(-3, 3), 0.27)
   import { browser, onDispose } from 'clarusjs/runtime'
   const FLAT = [1, 0.5, 2, 1]
   const points = [
@@ -64,12 +66,18 @@
     aria-label="Squared paper that is pressed onto a line, with three points on it that come together"
   >
     <path class="grid" [d]="grid(-6, -4, 12, 8)" />
+    <path class="axis" [d]="axes(-6, -4, 12, 8)" />
     <path class="ring" [d]="paper(now())" />
     @for (point of points; track point.name) {
       <circle class="rider" r="0.16" [cx]="moved(point).x" [cy]="moved(point).y" />
       <text font-size="0.7" text-anchor="middle" fill="currentColor" [x]="moved(point).x" [y]="moved(point).y - 0.35">
         {{ point.name }}
       </text>
+    }
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.27" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
     }
   </svg>
   <div class="play-controls">

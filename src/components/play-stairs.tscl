@@ -2,7 +2,9 @@
      docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-5, 5), ticks(-2, 4), 0.27)
   import { browser, onDispose } from 'clarusjs/runtime'
   let w = state(2)
   let b = state(1)
@@ -54,6 +56,11 @@
     <path class="goal" [d]="'M-6 ' + -at(-6) + 'L6 ' + -at(6)" />
     <path class="path" [d]="stairs()" />
     <circle class="rider" r="0.16" cx="0" [cy]="-b" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.27" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     <label

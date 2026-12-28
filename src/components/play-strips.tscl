@@ -1,7 +1,9 @@
 {{-- The area under x squared from strips, few or many (the Integrals page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-2, 5), ticks(0, 9), 0.2)
   import { browser, onDispose } from 'clarusjs/runtime'
   const LAST = 64
   let strips = state(6)
@@ -48,6 +50,11 @@
     <path class="ring" d="M-3 0H6M0 -9.5V0.5" />
     <path class="fill" [d]="bars()" />
     <polyline class="goal" [points]="curve" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.2" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     <button type="button" [aria-pressed]="middle" (click)="middle = true">Middle</button>
