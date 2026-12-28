@@ -72,6 +72,20 @@ This one was not in the review of the first draft; it turned up reading the fini
 has a window, this one had dropped the idea, and the page claiming streams are independent would have been
 describing code where one stream could exhaust the process.
 
+**And the first version of that bound was still wrong**, which is the more useful half of the story. It counted
+payload bytes. A frame carrying *nothing at all*, at an offset that leaves a gap, costs zero payload and still
+takes a slot in the list — so a sender that sends empty frames forever is bounded by nothing. Against a 256-byte
+limit the test accepted 2,475 of them.
+
+The repair is `piece_overhead`, 32 bytes charged for tracking a piece whatever it carries. If that number looks
+familiar it is because [HPACK's table](/projects/protocols/04-http2) charges 32 bytes an entry for exactly this
+reason, one step earlier, and this page's author wrote that comment and then made the same mistake anyway. A cap
+that counts the payload and not the bookkeeping is the normal way to get this wrong twice.
+
+The check is also a subtraction rather than an addition — `cost > limit - held`, not `held + cost > limit` —
+because adding first is how a cap gets overflowed by the very number it exists to bound. That is [step 4's frame
+length](/projects/protocols/04-http2) again, in a different costume.
+
 Two other cases matter as much and are easy to get wrong. A retransmitted frame may **overlap** what is already in
 place, because the sender did not know how much arrived — so an overlap is trimmed, not refused. And a frame
 entirely behind what has been read is a plain duplicate, which costs nothing. A receiver that errored on either

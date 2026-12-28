@@ -95,7 +95,7 @@ cd code/projects/net/steps/05-quic
 zig build test
 ```
 
-Eight pass. The one that matters most is the point of the whole track: the same eight frames and the same lost frame as step 4,
+Nine pass. The one that matters most is the point of the whole track: the same eight frames and the same lost frame as step 4,
 counted from the receiver's own buffers, now costing two delayed frames in one stream instead of four across two.
 
 ### Exercise

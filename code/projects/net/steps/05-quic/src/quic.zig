@@ -79,7 +79,7 @@ test "a stream will not buffer unlimited bytes a sender placed out of order" {
     const gpa = std.testing.allocator;
     var stream: Stream = .init(gpa, 0);
     defer stream.deinit();
-    stream.limit = 16;
+    stream.limit = 96; // two eight-byte pieces, tracking included, and no room for a third
     // Every frame leaves a gap in front of it, so every one is held. Nothing is ever readable, and without a
     // bound a sender choosing offsets decides how much memory the receiver spends.
     try stream.receive(.{ .stream = 0, .offset = 100, .fin = false, .data = "01234567" });
@@ -91,6 +91,26 @@ test "a stream will not buffer unlimited bytes a sender placed out of order" {
         .fin = false,
         .data = "x",
     }));
+}
+
+test "empty frames that leave gaps cannot fill the buffer for free" {
+    const gpa = std.testing.allocator;
+    var stream: Stream = .init(gpa, 0);
+    defer stream.deinit();
+    stream.limit = 256;
+    // Not one payload byte between them. Each still costs a piece to track, so a bound counting only payload is
+    // no bound at all - the same hole HPACK's 32-byte allowance exists to close, one step earlier.
+    var offset: u62 = 100;
+    var sent: usize = 0;
+    while (offset < 10_000) : (offset += 4) {
+        stream.receive(.{ .stream = 0, .offset = offset, .fin = false, .data = "" }) catch |err| {
+            try std.testing.expectEqual(error.TooMuchHeld, err);
+            try std.testing.expect(sent < 32); // bounded by the limit, not by how many were sent
+            return;
+        };
+        sent += 1;
+    }
+    return error.TestUnboundedBuffer;
 }
 
 test "a stalled stream does not hold up another" {
@@ -150,7 +170,7 @@ pub const Stream = struct {
     in_order: std.ArrayList(u8),
     /// Pieces past the first gap, kept until what precedes them arrives.
     waiting: std.ArrayList(Piece),
-    /// How many bytes may be held out of order at once.
+    /// How many bytes may be held out of order at once, tracking included.
     ///
     /// A gap is the sender's to create: it picks the offsets, so without a bound it decides how much memory the
     /// receiver spends on bytes nobody can read yet. This is QUIC's per-stream flow control, the same idea as
@@ -158,6 +178,13 @@ pub const Stream = struct {
     /// filling its own buffer does not take the others' room.
     limit: usize = 64 * 1024,
     held: usize = 0,
+
+    /// What tracking one held piece costs against `limit`, over and above its bytes.
+    ///
+    /// Without it a sender sends frames carrying nothing at all, at offsets that each leave a gap: no payload,
+    /// so no cost, and a list that grows as long as it keeps sending. HPACK charges 32 bytes an entry for
+    /// exactly this reason one step earlier, and this is the same allowance for the same hole.
+    const piece_overhead = 32;
 
     const Piece = struct { offset: u62, data: []u8 };
 
@@ -186,11 +213,12 @@ pub const Stream = struct {
             return;
         }
         // Past the end of what is contiguous: keep it until the gap in front of it is filled.
-        if (stream.held + frame.data.len > stream.limit) return error.TooMuchHeld;
+        const cost = frame.data.len + piece_overhead;
+        if (cost > stream.limit - stream.held) return error.TooMuchHeld;
         const copy = try stream.gpa.dupe(u8, frame.data);
         errdefer stream.gpa.free(copy);
         try stream.waiting.append(stream.gpa, .{ .offset = frame.offset, .data = copy });
-        stream.held += frame.data.len;
+        stream.held += cost;
     }
 
     /// Moves anything that is now contiguous out of `waiting` and into place, repeatedly: filling one gap can
@@ -209,7 +237,7 @@ pub const Stream = struct {
                 }
                 const skip = have - piece.offset;
                 if (skip < piece.data.len) try stream.in_order.appendSlice(stream.gpa, piece.data[skip..]);
-                stream.held -= piece.data.len;
+                stream.held -= piece.data.len + piece_overhead;
                 stream.gpa.free(piece.data);
                 _ = stream.waiting.orderedRemove(i);
                 moved = true;
