@@ -68,7 +68,7 @@ diff --git src/instruct.zig src/instruct.zig
 new file mode 100644
 --- /dev/null
 +++ src/instruct.zig
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,307 @@
 +//! Fine-tuning: going on training, with examples of an instruction and its answer.
 +//!
 +//! The model from stage 8 writes stories. It does not do what it is told, because nothing ever told it anything —
@@ -185,6 +185,10 @@ new file mode 100644
 +        const room = run.length + 1 - asked.len; // one spare: the answers are the next piece at each place
 +        const taken = @min(story.len, room);
 +        if (taken < least) continue;
++        // The thing was found in the whole story, but only this much of it is kept. If the thing is not in what
++        // is kept, the example asks for a dog and shows an answer with no dog in it, which teaches the opposite
++        // of what it is for. The instruction is no help here: it names the thing itself.
++        if (std.mem.indexOfScalar(u16, story[0..taken], wanted[which]) == null) continue;
 +
 +        const both = try arena.alloc(u16, asked.len + taken);
 +        @memcpy(both[0..asked.len], asked);
@@ -399,7 +403,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -601,6 +607,188 @@ fn name(how: choose.How) []const u8 {
+@@ -607,6 +613,191 @@ fn name(how: choose.How) []const u8 {
      };
  }
  
@@ -526,7 +530,10 @@ diff --git src/main.zig src/main.zig
 +        };
 +        _ = run.load(io, arena, file, &state.net, .everything) catch |err| {
 +            if (err == error.FileNotFound) {
-+                try out.print("{s} isn't here: run `tune` first.\n", .{file});
++                // Each checkpoint has its own command: saying `tune` for all three sent people to one that
++                // cannot write the file they are missing.
++                const writes = if (std.mem.eql(u8, file, "run.net")) "train" else if (std.mem.eql(u8, file, "tuned.net")) "tune" else "teach";
++                try out.print("{s} isn't here: run `{s}` first.\n", .{ file, writes });
 +                return;
 +            }
 +            return err;
@@ -588,7 +595,7 @@ diff --git src/main.zig src/main.zig
  test {
      _ = @import("adjectives.zig");
      _ = @import("run.zig");
-@@ -609,6 +797,7 @@ test {
+@@ -615,6 +806,7 @@ test {
      _ = @import("order.zig");
      _ = @import("stories.zig");
      _ = @import("cache.zig");

@@ -59,14 +59,16 @@ and the saving is correspondingly larger.
 
 ## Predict
 
-::: quiz LoRA at 1e-4 improved the held-back loss by 6.1%, and obeyed 9.4% against the base model's 8.9%, with a luck figure of 0.7382. What do you conclude?
-- [ ] That LoRA works, since the loss improved
+::: quiz LoRA at 1e-4 improved the held-back loss by 5.9% and obeyed 12.4% against the base model's 8.9%, with a luck figure of 0.0125. Against the full fine-tune's 16.1% the figure is 0.0224. What do you conclude?
+- [ ] That LoRA matches the full fine-tune, since both beat the base model
 - [ ] That the obedience measurement is broken
-- [x] That the loss fell and the behaviour did not change — a difference that size happens three times in four by chance, so there is no evidence it learned to obey anything
+- [x] That it learned to obey — one time in eighty by chance — but fell short of the full fine-tune by a gap too big to be chance either, so something about this run is holding it back
 - [ ] That LoRA cannot work at any rate
 
-And the next thing to suspect is the rate, not the method: `B` starts at zero and 7.6× fewer numbers share the
-work, so the rate a full fine-tune wants is too small. At ten times it, LoRA reaches 14.4%.
+Both figures matter. The first says the method works; the second says this run of it is behind. And the thing to
+suspect is the rate, not the method: `B` starts at zero and 7.6× fewer numbers share the work, so the rate a full
+fine-tune wants is too small. At ten times it, LoRA reaches 13.9%, and the gap to the full fine-tune can no longer
+be told from chance.
 :::
 
 ## Fix it

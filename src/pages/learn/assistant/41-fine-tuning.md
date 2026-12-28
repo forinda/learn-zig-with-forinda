@@ -59,13 +59,13 @@ property of these particular examples, not of fine-tuning.
 
 ## Predict
 
-::: quiz 300 steps of tuning moved obedience from 8.9% to 12.0%, with a luck figure of 0.0316. What does that number mean, and what should you do with it?
-- [ ] That the result is 3.16% better than chance
-- [ ] That the result is wrong 3.16% of the time
-- [x] That if the tuning changed nothing, a difference this big or bigger would turn up about once in thirty by chance — which is weak evidence, so gather more
-- [ ] That the result is certain, since 0.0316 is below 0.05
+::: quiz 300 steps of tuning moved obedience from 8.9% to 12.1%, with a luck figure of 0.0253. What does that number mean, and what should you do with it?
+- [ ] That the result is 2.53% better than chance
+- [ ] That the result is wrong 2.53% of the time
+- [x] That if the tuning changed nothing, a difference this big or bigger would turn up about once in forty by chance — which is weak evidence, so gather more
+- [ ] That the result is certain, since 0.0253 is below 0.05
 
-Which is exactly what happened: five times the tuning took it to 15.2% with a luck figure of 0.0000. A result that
+Which is exactly what happened: five times the tuning took it to 16.1% with a luck figure of 0.0000. A result that
 only just clears a threshold is a reason to look again, not a reason to celebrate.
 :::
 

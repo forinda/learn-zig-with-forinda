@@ -133,7 +133,7 @@ Four counters, and everything else follows from them. If a model never says yes,
 
 <<< @/code/projects/ai/steps/17-precision-and-recall/src/rare.zig#counts
 
-The area goes through all pairs, just as it's defined. And the cheapest line simply tries out 100 of them:
+The area goes through all pairs, just as it's defined. And the cheapest line simply tries out every hundredth one, from just below 0 to 1. Both ends matter: a payment counts as caught when its score is *above* the line, so a line of 1 is what it takes to call nothing fraud, and only a line below 0 calls everything fraud. On some sets one of those two is the cheapest answer there is.
 
 <<< @/code/projects/ai/steps/17-precision-and-recall/src/rare.zig#area
 

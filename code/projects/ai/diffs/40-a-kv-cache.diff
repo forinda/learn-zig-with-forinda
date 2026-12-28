@@ -9,7 +9,7 @@ diff --git src/block.zig src/block.zig
  const graphs = @import("graph.zig");
  const places = @import("places.zig");
  const recall = @import("recall.zig");
-@@ -66,6 +67,24 @@ pub const Block = struct {
+@@ -70,6 +71,24 @@ pub const Block = struct {
          return .{ .shares = shares, .words = try block.added(graph, looked, try graph.dot(inside, rest[5])) };
      }
  
@@ -579,7 +579,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -315,6 +319,8 @@ fn fieldMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -321,6 +325,8 @@ fn fieldMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      });
  
      // Walk the finished story again and measure the field the model offered at each place.
@@ -588,7 +588,7 @@ diff --git src/main.zig src/main.zig
      const room = try arena.alloc(f64, run.options.words);
      try out.print("the model at step {d}, over {d} places\n\n", .{ teller.step, story.len - teller.start.len });
      try out.writeAll("  place  top word   top-p 0.9 keeps   the tail (2,048 - 40) holds\n");
-@@ -428,6 +434,173 @@ fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -434,6 +440,173 @@ fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      try out.print("{d:.4} bits a character, at 3.92 bytes a piece\n", .{run.bitsPerCharacter(loss, 3.92)});
  }
  
@@ -762,7 +762,7 @@ diff --git src/main.zig src/main.zig
  test {
      _ = @import("adjectives.zig");
      _ = @import("run.zig");
-@@ -435,6 +608,7 @@ test {
+@@ -441,6 +614,7 @@ test {
      _ = @import("speed.zig");
      _ = @import("order.zig");
      _ = @import("stories.zig");

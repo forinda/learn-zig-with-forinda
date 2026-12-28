@@ -1,6 +1,6 @@
 ---
 title: "Preferences"
-description: "Show the model a better answer and a worse one and make the better one likelier. The method works — and on a model this small, every point of preference is paid for out of its ability to write."
+description: "Show the model a better answer and a worse one and make the better one likelier. On a model this small it buys three points, paid for out of the writing — and pushing harder loses the preference too."
 group: "Assistant"
 order: 3
 step: 43-preferences
@@ -37,8 +37,8 @@ cat, a story with a cat in it is the better answer, and a story with a dog in it
 The worse answer is a perfectly good story. It is worse in exactly one way: it is not what was asked for. That
 keeps the measurement about the method rather than about anyone's taste.
 
-16,999 pairs, a tenth held back. And a number worth having before starting: asked which of a held-back pair it
-prefers, the model gets it right **45% of the time**. A coin gets 50. Writing stories well teaches a model nothing
+14,040 pairs, a tenth held back. And a number worth having before starting: asked which of a held-back pair it
+prefers, the model gets it right **46% of the time**. A coin gets 50. Writing stories well teaches a model nothing
 about doing what it was told.
 
 ## The loss
@@ -66,7 +66,7 @@ Every run here starts from step 41's `tuned.net`, not from the base model. A pre
 already answers instructions; it is not a cheaper way to teach it to answer them in the first place.
 :::
 
-## It works, and here is the bill
+## It works a little, and here is the bill
 
 Four runs, 400 steps each, same pairs, same beta, only the learning rate changed:
 
@@ -74,40 +74,49 @@ Four runs, 400 steps each, same pairs, same beta, only the learning rate changed
 
 | rate | prefers the better answer | loss on plain stories |
 |---|---|---|
-| *(start)* | 42.0% | 2.5806 |
-| 3e-5 | 42.5% | 2.6052 |
-| 1e-4 | 47.0% | 2.8357 |
-| 3e-4 | 53.5% | 3.6782 |
-| 1e-3 | **64.0%** | **15.5883** |
+| *(start)* | 46.0% | 2.5866 |
+| 3e-5 | 49.0% | 2.6103 |
+| 1e-4 | 49.0% | 2.8041 |
+| 3e-4 | 48.5% | 3.5876 |
+| 1e-3 | **32.5%** | **13.4214** |
 
-Read the two columns together, because either one alone tells a lie. The preference goes up at every rate — the
-method works, and the mechanism is doing what it was built to do. And the model's ordinary writing gets worse at
-every rate, faster than the preference improves.
+Read the two columns together, because either one alone tells a lie. The preference rises by three points at the
+gentlest rate and then stops rising: 49.0, 49.0, 48.5, and at the largest rate it falls to 32.5, well below the
+coin it started near. The writing, meanwhile, gets worse at every rate without exception, and the worse the rate
+treats the writing the less the preference has to show for it.
 
-At 1e-3 the model prefers the better answer 64% of the time and **cannot write a sentence**:
+So the mechanism does work — three points is a real gain, and it is the gain the method was built to produce — but
+on this model it is a small one, and there is no rate at which pushing harder buys more of it.
+
+At 1e-3 the model prefers the better answer less often than when it started and **cannot write a sentence**:
 
 ```text
-Once upon a time!ked! C!!!!!"!!!!!! You!!" it,!!!her!ked!!!!! This!ked!! John!!!ked!!
+Once upon a time!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 ```
 
 Asked for each of the eighteen things fifty times, that model produced the thing asked for in **0 of 900** stories.
-The base model manages 8.9% and step 41's fine-tune 15.2%.
+The base model manages 8.9% and step 41's fine-tune 16.1%.
 
-## Why the gauge can rise while the model falls
+## Why the gauge tells you so little
 
 Preferring the better answer is a comparison between **two answers you are given**. The model never has to produce
 anything. It only has to score one text above another, and it can do that while assigning almost no probability to
 every text — as long as the worse one gets even less.
 
-So "prefers the better answer" is a proxy. Optimising it hard gets you a model that is excellent at the proxy and
-useless at the job. That is the whole failure, and it is visible only because the loss on plain stories was
-measured alongside.
+So "prefers the better answer" is a proxy, and a loose one. Optimising it gently moves it three points; optimising
+it hard destroys the model and, at this size, does not even move the proxy the right way. Either result is
+invisible without the loss on plain stories beside it, which is the point worth taking from this step.
 
 ::: warning The first version of this step did not measure that
-It reported 72.5% on preferences and called it a success. The model behind that number writes the line above.
+It reported a preference score in the seventies and called it a success, on a model that writes the line above.
 Step 41 measured plain-story loss beside the instruction loss for exactly this reason, and dropping it here is
 what let a broken run look like a good one. The program now prints the story loss every hundred steps and says so
 outright when the model comes apart.
+
+The numbers on this page have since been measured again, because the pairs these runs learn from were built with a
+bug: one in six of them showed a *better* answer that did not contain the thing it was asked for. With that fixed,
+no setting reaches the seventies at all, and the highest scores now sit at the gentlest rates rather than the
+harshest. The shape of the lesson survived the correction; the figure that made it dramatic did not.
 :::
 
 A `beta` of 0.1 is what holds the model to the one it started as, so the obvious response is to raise it. It does
@@ -115,13 +124,16 @@ not buy a way out:
 
 | rate | beta | prefers | plain stories |
 |---|---|---|---|
-| 1e-4 | 0.5 | 44.0% | 2.6620 |
-| 3e-4 | 0.5 | 49.0% | 3.0909 |
-| 1e-3 | 0.5 | 72.5% | model destroyed |
-| 1e-3 | 1.0 | 50.5% | 12.8389 |
+| 1e-4 | 0.5 | 47.0% | 2.6554 |
+| 3e-4 | 0.5 | 44.5% | 3.0206 |
+| 1e-3 | 0.5 | 38.0% | 11.0147 |
+| 1e-3 | 1.0 | 33.0% | 14.1408 |
 
-Every one of the seven runs sits on the same trade. **There was no setting at which the preference rose and the
-writing held still.**
+Holding the model closer does soften the damage — 11.0147 at beta 0.5 against 13.4214 at 0.1, for the same rate —
+but it buys no preference with it. Across all eight runs the best the preference ever reaches is 49.0%, three
+points above where it started, and it gets there at the two gentlest rates, which are also the two that leave the
+writing nearly alone. Every setting past those is worse on both counts at once. **There was no setting at which the
+preference rose and the writing held still, and no setting where pushing harder bought more preference.**
 
 ## What this does and does not show
 

@@ -312,7 +312,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -221,6 +231,186 @@ fn joltMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -227,6 +237,186 @@ fn joltMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      }
  }
  
@@ -499,7 +499,7 @@ diff --git src/main.zig src/main.zig
  fn checkMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      var state = Run.init(io, arena, 6, 1) catch |err| {
          if (try missing(out, err)) return;
-@@ -245,6 +435,8 @@ test {
+@@ -251,6 +441,8 @@ test {
      _ = @import("speed.zig");
      _ = @import("order.zig");
      _ = @import("stories.zig");

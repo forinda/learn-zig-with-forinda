@@ -50,7 +50,14 @@ pub fn clean(out: *std.Io.Writer, text: []const u8, counts: *Counts) !void {
             i += 1;
             continue;
         };
-        if (i + length > text.len) break;
+        if (i + length > text.len) {
+            // A letter's first byte with its rest cut off by the end of the text. Only that byte is bad, so it
+            // goes the way every other bad byte goes: counted, stepped over, and the text read on. Stopping here
+            // threw away whatever followed it, which on a text ending mid-letter was the whole of the rest.
+            counts.dropped += 1;
+            i += 1;
+            continue;
+        }
         const letter = std.unicode.utf8Decode(text[i .. i + length]) catch {
             counts.dropped += 1;
             i += 1;
@@ -107,7 +114,8 @@ pub fn save(io: std.Io, name: []const u8, pieces: []const u16) !void {
 
 /// And back. The file is read as it stands, so this computer has to count the same way round as the one that wrote it.
 pub fn load(io: std.Io, arena: Allocator, name: []const u8) ![]const u16 {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, name, arena, .limited(4_000_000_000));
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, name, std.heap.page_allocator, .limited(4_000_000_000));
+    defer std.heap.page_allocator.free(bytes); // finished with once the numbers are read out of it
     if (bytes.len % 2 != 0) return error.WrongLength;
     const pieces = try arena.alloc(u16, bytes.len / 2);
     for (pieces, 0..) |*piece, i| piece.* = std.mem.readInt(u16, bytes[2 * i ..][0..2], .little);
@@ -168,6 +176,25 @@ test "cleaning leaves plain text, whatever comes in" {
     try std.testing.expectEqual(4, counts.swapped); // two quotes, a dash and the three dots
     try std.testing.expectEqual(2, counts.dropped); // the hat, and the byte that isn't text
     for (out.written()) |byte| try std.testing.expect(byte < 128);
+}
+
+test "a letter cut off by the end of the text costs only its own bytes" {
+    var counts: Counts = .{};
+    var room: [64]u8 = undefined;
+
+    // "\xe2" begins a three-byte letter, so its rest is missing. What follows it is ordinary text and has to
+    // survive: the cleaner used to stop at the cut and drop everything after it.
+    var into: std.Io.Writer = .fixed(&room);
+    try clean(&into, "ok\xe2A", &counts);
+    try std.testing.expectEqualStrings("okA", into.buffered());
+    try std.testing.expectEqual(@as(usize, 1), counts.dropped);
+
+    // And with nothing after the cut, the byte is still counted rather than passed over in silence.
+    var alone: Counts = .{};
+    var other: std.Io.Writer = .fixed(&room);
+    try clean(&other, "ok\xe2", &alone);
+    try std.testing.expectEqualStrings("ok", other.buffered());
+    try std.testing.expectEqual(@as(usize, 1), alone.dropped);
 }
 
 test "the stories come out one at a time, and the empty ones are left out" {

@@ -78,8 +78,12 @@ pub fn area(scores: []const f64, answers: []const bool) f64 {
 pub fn cheapest(scores: []const f64, answers: []const bool, miss: f64, alarm: f64) struct { line: f64, cost: f64 } {
     var line: f64 = 0;
     var cost = std.math.inf(f64);
-    for (0..100) |i| {
-        const at = @as(f64, @floatFromInt(i)) / 100;
+    // From just below 0 to 1, not 0 to 0.99: `Counts.of` keeps a score only when it is above the line, so the
+    // old range left out both flat answers. Calling nothing fraud needs a line of 1, and calling everything fraud
+    // needs one below every score. On some sets one of those two is the cheapest answer there is, and the line
+    // that came back cost more than doing nothing.
+    for (0..102) |i| {
+        const at = (@as(f64, @floatFromInt(i)) - 1) / 100;
         const counts: Counts = .of(scores, answers, at);
         const now = miss * @as(f64, @floatFromInt(counts.missed)) + alarm * @as(f64, @floatFromInt(counts.alarms));
         if (now < cost) {
@@ -146,6 +150,25 @@ test "a lower line never finds fewer, and the scores are honest probabilities" {
         if (answer) yes += 1;
     };
     try std.testing.expectApproxEqAbs(@as(f64, 0.5), yes / all, 0.08);
+}
+
+test "calling everything fraud, and calling nothing fraud, are both considered" {
+    // `Counts.of` calls a payment fraud when its score is above the line, so with scores sitting exactly on the
+    // ends of the range neither flat answer is reachable from inside it. Both of these used to cost 2.
+
+    // Two honest payments both scored 1: only a line of 1 leaves them alone.
+    const high = [_]f64{ 1, 1 };
+    const honest = [_]bool{ false, false };
+    const nothing = cheapest(&high, &honest, 1, 1);
+    try std.testing.expectEqual(@as(f64, 0), nothing.cost);
+    try std.testing.expectEqual(@as(f64, 1), nothing.line);
+
+    // Two frauds both scored 0: only a line below 0 catches them.
+    const low = [_]f64{ 0, 0 };
+    const fraud = [_]bool{ true, true };
+    const everything = cheapest(&low, &fraud, 1, 1);
+    try std.testing.expectEqual(@as(f64, 0), everything.cost);
+    try std.testing.expect(everything.line < 0);
 }
 
 test "if a miss costs 20 times as much, the cheapest line is far below a half" {

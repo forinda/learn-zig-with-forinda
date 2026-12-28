@@ -76,8 +76,8 @@
   </p>
   <figcaption>
     Each bar is one thing, asked for {{ tries }} times with the same seeds for both models, at the step-25,000
-    checkpoint after 1,500 tuning steps. Four of the eighteen got worse and three did not move. How many examples a
-    thing had does not explain which ones improved: <em>car</em> had 657 examples and gained 7, <em>fish</em> had 233
-    and gained 17, <em>bird</em> had 597 and lost one.
+    checkpoint after 1,500 tuning steps. Three of the eighteen got worse and three did not move. How many examples a
+    thing had barely explains which ones improved: <em>car</em> had 658 examples and gained 8, <em>fish</em> had 204
+    and gained 14, <em>duck</em> had 91 and lost one.
   </figcaption>
 </figure>

@@ -77,6 +77,10 @@ pub fn make(
 
         for (mine, 0..) |story, i| {
             const wrong = byThing[other].items[i % byThing[other].items.len];
+            // As in `instruct.make`: the group comes from the whole story, but only `room` pieces of it are
+            // kept, and a better answer that drops the thing it was asked for is not a better answer. The worse
+            // side needs no such check, since the whole story it comes from never named the thing.
+            if (std.mem.indexOfScalar(u16, story[0..@min(story.len, room)], wanted[which]) == null) continue;
             const better = try join(arena, start, story, room) orelse continue;
             const worse = try join(arena, start, wrong, room) orelse continue;
             try pairs.append(arena, .{

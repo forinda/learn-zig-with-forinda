@@ -42,12 +42,18 @@ pub const Reader = struct {
     rolls: std.Random.DefaultPrng,
 
     pub fn init(pieces: []const u16, seed: u64) Reader {
+        // A window needs `length` pieces and the one after the last, so the shortest file that holds even one
+        // window is `length + 1` pieces long.
+        std.debug.assert(pieces.len > length);
         return .{ .pieces = pieces, .rolls = .init(seed) };
     }
 
     pub fn next(reader: *Reader, arena: Allocator) !Window {
-        const last = reader.pieces.len - length - 1;
-        return Window.at(arena, reader.pieces, reader.rolls.random().uintLessThan(usize, last));
+        // A window may start anywhere that leaves `length` pieces and one more after them, so there are
+        // `pieces.len - length` places it can start, not one fewer: the old bound never used the last place, and
+        // on a file of exactly `length + 1` pieces it left no places at all.
+        const places = reader.pieces.len - length;
+        return Window.at(arena, reader.pieces, reader.rolls.random().uintLessThan(usize, places));
     }
 };
 
@@ -104,9 +110,18 @@ const magic = "zigrun1\n";
 
 /// The weights, Adam's two averages, and the mark, in one file.
 pub fn save(io: std.Io, name: []const u8, net: Gpt, mark: Mark) !void {
+    // Written beside the checkpoint and moved over it only once it is whole. Creating the file truncates it, so
+    // writing in place would throw away a good checkpoint before knowing the new one can be written: a full disk
+    // or a stopped process in the middle of those megabytes would leave nothing to go back to, and a training run
+    // is hours long.
     var buffer: [64 * 1024]u8 = undefined;
-    var file = try std.Io.Dir.cwd().createFile(io, name, .{});
-    defer file.close(io);
+    const working = try std.fmt.allocPrint(std.heap.page_allocator, "{s}.writing", .{name});
+    defer std.heap.page_allocator.free(working);
+    var file = try std.Io.Dir.cwd().createFile(io, working, .{});
+    errdefer {
+        file.close(io);
+        std.Io.Dir.cwd().deleteFile(io, working) catch {};
+    }
     var writer = file.writer(io, &buffer);
     const out = &writer.interface;
     try out.writeAll(magic);
@@ -118,6 +133,9 @@ pub fn save(io: std.Io, name: []const u8, net: Gpt, mark: Mark) !void {
     try out.writeAll(std.mem.sliceAsBytes(net.optimizer.means));
     try out.writeAll(std.mem.sliceAsBytes(net.optimizer.squares));
     try out.flush();
+    file.close(io);
+    // Only now is there a whole checkpoint to put in place of the old one.
+    try std.Io.Dir.cwd().rename(working, std.Io.Dir.cwd(), name, io);
 }
 
 /// How much of a checkpoint to read back. `weights_only` is what a run saves if nobody thinks about Adam, and the step
@@ -261,6 +279,54 @@ test "the same seed reads the same windows" {
         try std.testing.expectEqualSlices(u16, a.text, b.text);
         try std.testing.expectEqualSlices(usize, a.answers, b.answers);
     }
+}
+
+test "the shortest file that holds a window is read, and every place in a file is used" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    // Exactly one window's worth plus the piece after it: the only place a window can start is 0. The old bound
+    // worked out to zero places here and `uintLessThan` rejects that, so this file could not be read at all.
+    const just_one = try arena.allocator().alloc(u16, length + 1);
+    for (just_one, 0..) |*piece, i| piece.* = @intCast(i % 2048);
+    var tight: Reader = .init(just_one, 3);
+    const only = try tight.next(arena.allocator());
+    try std.testing.expectEqualSlices(u16, just_one[0..length], only.text);
+
+    // One piece longer, so a window can start at 0 or at 1. The old bound never used the last place, so start 1
+    // was never read; over enough draws both have to turn up.
+    const two_places = try arena.allocator().alloc(u16, length + 2);
+    for (two_places, 0..) |*piece, i| piece.* = @intCast(i % 2048);
+    var reader: Reader = .init(two_places, 3);
+    var seen: [2]bool = @splat(false);
+    for (0..200) |_| {
+        const window = try reader.next(arena.allocator());
+        seen[window.text[0] - two_places[0]] = true;
+    }
+    try std.testing.expect(seen[0] and seen[1]);
+}
+
+test "a half-written checkpoint never replaces a good one" {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const small: Gpt.Options = .{ .words = 32, .size = 8, .heads = 2, .depth = 1 };
+    var rolls: std.Random.DefaultPrng = .init(5);
+    const net: Gpt = try .init(arena.allocator(), rolls.random(), small);
+
+    const path = ".test-atomic.net";
+    defer std.Io.Dir.cwd().deleteFile(io, path) catch {};
+    defer std.Io.Dir.cwd().deleteFile(io, path ++ ".writing") catch {};
+    try save(io, path, net, .{ .step = 5, .seed = 1, .count = 2, .loss = 0.5 });
+
+    // The checkpoint is written beside itself and moved into place, so nothing is left behind once it is whole.
+    // That move is what keeps the previous checkpoint readable until the new one exists: writing in place would
+    // empty it first, and a run that stops in the middle of those megabytes would have nothing to go back to.
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().access(io, path ++ ".writing", .{}));
+
+    var back: Gpt = try .init(arena.allocator(), rolls.random(), small);
+    const mark = try load(io, arena.allocator(), path, &back, .everything);
+    try std.testing.expectEqual(@as(usize, 5), mark.step);
 }
 
 test "every answer is the word after the one read" {

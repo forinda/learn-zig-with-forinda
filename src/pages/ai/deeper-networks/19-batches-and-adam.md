@@ -26,8 +26,8 @@ rows   off by
    1   0.0286
    4   0.0138
   16   0.0073
-  64   0.0034
- 256   0.0017
+  64   0.0039
+ 256   0.0018
 ```
 
 It's the law with the square root again. Four times as many rows, and you're only half as far off. So a batch of 256 costs four times as much as one of 64, and isn't four times as good.

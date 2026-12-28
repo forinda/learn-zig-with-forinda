@@ -109,7 +109,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -696,6 +699,16 @@ fn tuneMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
+@@ -702,6 +705,16 @@ fn tuneMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
      for (0..steps) |at| {
          loss = try instruct.tune(arena, &state.net, crew, lessons.pairs, at, schedule.rate(at), 1);
          if (at % 25 == 0 or at + 1 == steps) try out.print("  step {d:>4}  {d:.4}\n", .{ at, loss });
@@ -126,7 +126,7 @@ diff --git src/main.zig src/main.zig
          try out.flush();
      }
  
-@@ -725,7 +738,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -731,7 +744,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      const tries = 50;
  
      var nets: [3]Gpt = undefined;
@@ -135,7 +135,7 @@ diff --git src/main.zig src/main.zig
      for (&nets, names) |*net, file| {
          var state = Run.init(io, arena, 6, 1) catch |err| {
              if (try missing(out, err)) return;
-@@ -753,7 +766,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -762,7 +775,7 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      var differences: std.ArrayList(f64) = .empty;
      var againstFull: std.ArrayList(f64) = .empty;
      try out.print("asked for each of {d} things, {d} times each, the same seeds for both\n\n", .{ instruct.things.len, tries });
@@ -144,7 +144,7 @@ diff --git src/main.zig src/main.zig
  
      for (instruct.things, lessons.wanted) |thing, piece| {
          const start = try lessons.tokenizer.encode(arena, try instruct.ask(arena, thing));
-@@ -791,10 +804,10 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -800,10 +813,10 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
  
      var rolls: std.Random.DefaultPrng = .init(20_261_227);
      try out.writeAll("\nif that pair were equally good, a difference this big or bigger would happen:\n");
@@ -157,7 +157,7 @@ diff --git src/main.zig src/main.zig
          confidence.luck(rolls.random(), againstFull.items, 20_000),
      });
  }
-@@ -896,6 +909,128 @@ fn liftMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
+@@ -905,6 +918,133 @@ fn liftMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []c
  }
  
  
@@ -269,8 +269,13 @@ diff --git src/main.zig src/main.zig
 +    try out.print("\n  after:  picks the better answer {d:.1}% of the time, {d:.4} on plain stories\n", .{
 +        100 * after, wroteAfter,
 +    });
-+    if (wroteAfter > wroteBefore * 1.5)
-+        try out.writeAll("  the model can no longer write: the preference went up and the model came apart\n");
++    if (wroteAfter > wroteBefore * 1.5) try out.print(
++        // What came apart is the writing, which is what this compares. Whether the preference went up is a
++        // separate question, and at the rates where the writing breaks worst it goes down as well, so saying it
++        // rose here was a claim the numbers beside it could contradict.
++        "  the model can no longer write: {d:.4} on plain stories against {d:.4} before, and the preference it was trained for {s}\n",
++        .{ wroteAfter, wroteBefore, if (after > before) "did go up" else "fell too" },
++    );
 +    try out.print("  the loss started at log 2 = {d:.4} and ended at {d:.4}\n", .{ @log(2.0), loss });
 +
 +    try run.save(io, "liked.net", state.net, .{
@@ -286,7 +291,7 @@ diff --git src/main.zig src/main.zig
  test {
      _ = @import("adjectives.zig");
      _ = @import("run.zig");
-@@ -906,6 +1041,7 @@ test {
+@@ -915,6 +1055,7 @@ test {
      _ = @import("cache.zig");
      _ = @import("instruct.zig");
      _ = @import("lora.zig");
@@ -298,7 +303,7 @@ diff --git src/prefer.zig src/prefer.zig
 new file mode 100644
 --- /dev/null
 +++ src/prefer.zig
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,317 @@
 +//! Learning from preferences: show the model two answers to the same instruction and make the better one more
 +//! likely than the worse one.
 +//!
@@ -377,6 +382,10 @@ new file mode 100644
 +
 +        for (mine, 0..) |story, i| {
 +            const wrong = byThing[other].items[i % byThing[other].items.len];
++            // As in `instruct.make`: the group comes from the whole story, but only `room` pieces of it are
++            // kept, and a better answer that drops the thing it was asked for is not a better answer. The worse
++            // side needs no such check, since the whole story it comes from never named the thing.
++            if (std.mem.indexOfScalar(u16, story[0..@min(story.len, room)], wanted[which]) == null) continue;
 +            const better = try join(arena, start, story, room) orelse continue;
 +            const worse = try join(arena, start, wrong, room) orelse continue;
 +            try pairs.append(arena, .{

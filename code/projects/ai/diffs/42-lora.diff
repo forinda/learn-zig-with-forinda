@@ -41,7 +41,7 @@ diff --git src/lora.zig src/lora.zig
 new file mode 100644
 --- /dev/null
 +++ src/lora.zig
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,282 @@
 +//! LoRA: leave the trained weights alone and learn a small change beside them.
 +//!
 +//! A weight grid `W` of `rows × cols` is replaced, in the forward pass, by `W + A·B`, where `A` is `rows × rank`
@@ -309,6 +309,7 @@ new file mode 100644
 +    var sum: f64 = 0;
 +    const count = @min(most, pairs.len);
 +    for (pairs[0..count]) |pair| {
++        defer _ = scratch.reset(.retain_capacity); // one graph at a time, not one per example
 +        var graph: Graph = .{ .arena = scratch.allocator() };
 +        const scores = try net.scores(&graph, try lora.leaves(&graph, net.*), pair.text);
 +        sum += graph.at(try graph.costFrom(scores, pair.answers, pair.from)).values[0];
@@ -347,7 +348,7 @@ diff --git src/main.zig src/main.zig
      }
  }
  
-@@ -721,8 +724,8 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -727,8 +730,8 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
      const lessons = (try Lessons.init(io, arena, out, 2_000)) orelse return;
      const tries = 50;
  
@@ -358,7 +359,7 @@ diff --git src/main.zig src/main.zig
      for (&nets, names) |*net, file| {
          var state = Run.init(io, arena, 6, 1) catch |err| {
              if (try missing(out, err)) return;
-@@ -740,18 +743,23 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -749,18 +752,23 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
  
      var scratch: std.heap.ArenaAllocator = .init(arena);
      defer scratch.deinit();
@@ -387,7 +388,7 @@ diff --git src/main.zig src/main.zig
              for (&nets, &stores, 0..) |*net, *store, which| {
                  var rolls: std.Random.DefaultPrng = .init(@intCast(seed + 1));
                  const told = try tell.fast(arena, &scratch, net, rolls.random(), .{
-@@ -764,28 +772,127 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
+@@ -773,28 +781,127 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
                      got[which] = 1;
                  }
              }
@@ -530,7 +531,7 @@ diff --git src/main.zig src/main.zig
  }
  
  
-@@ -798,6 +905,7 @@ test {
+@@ -807,6 +914,7 @@ test {
      _ = @import("stories.zig");
      _ = @import("cache.zig");
      _ = @import("instruct.zig");

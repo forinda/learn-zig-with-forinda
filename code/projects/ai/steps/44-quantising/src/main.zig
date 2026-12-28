@@ -189,7 +189,10 @@ fn resumeMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: [
     state.reader = .init(state.train, mark.seed);
     var scratch: std.heap.ArenaAllocator = .init(arena);
     defer scratch.deinit();
-    for (0..mark.step * (run.batch)) |_| _ = try state.reader.next(scratch.allocator());
+    for (0..mark.step * (run.batch)) |_| {
+        _ = try state.reader.next(scratch.allocator());
+        _ = scratch.reset(.retain_capacity); // the window is thrown away; only the reader's place in it is wanted
+    }
     try out.print("carrying on from step {d}, where the loss was {d:.3}\n\n", .{ mark.step, mark.loss });
     try loop(io, arena, out, &state, .{ .steps = steps }, mark.step, steps);
 }
@@ -238,7 +241,10 @@ fn joltMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
         var scratch: std.heap.ArenaAllocator = .init(arena);
         defer scratch.deinit();
         state.reader = .init(state.train, mark.seed);
-        for (0..mark.step * run.batch) |_| _ = try state.reader.next(scratch.allocator());
+        for (0..mark.step * run.batch) |_| {
+            _ = try state.reader.next(scratch.allocator());
+            _ = scratch.reset(.retain_capacity); // as above: replayed only to move the reader on
+        }
         const schedule: run.Schedule = .{ .steps = 60_000 };
         for (&losses[which]) |*loss| {
             const did = try run.step(io, arena, &state.net, state.crew, &state.reader, schedule, mark.step, 1);
@@ -751,7 +757,10 @@ fn obeyMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer) !void {
         };
         _ = run.load(io, arena, file, &state.net, .everything) catch |err| {
             if (err == error.FileNotFound) {
-                try out.print("{s} isn't here: run `tune` first.\n", .{file});
+                // Each checkpoint has its own command: saying `tune` for all three sent people to one that
+                // cannot write the file they are missing.
+                const writes = if (std.mem.eql(u8, file, "run.net")) "train" else if (std.mem.eql(u8, file, "tuned.net")) "tune" else "teach";
+                try out.print("{s} isn't here: run `{s}` first.\n", .{ file, writes });
                 return;
             }
             return err;
@@ -1022,8 +1031,13 @@ fn teachMode(io: std.Io, arena: std.mem.Allocator, out: *std.Io.Writer, args: []
     try out.print("\n  after:  picks the better answer {d:.1}% of the time, {d:.4} on plain stories\n", .{
         100 * after, wroteAfter,
     });
-    if (wroteAfter > wroteBefore * 1.5)
-        try out.writeAll("  the model can no longer write: the preference went up and the model came apart\n");
+    if (wroteAfter > wroteBefore * 1.5) try out.print(
+        // What came apart is the writing, which is what this compares. Whether the preference went up is a
+        // separate question, and at the rates where the writing breaks worst it goes down as well, so saying it
+        // rose here was a claim the numbers beside it could contradict.
+        "  the model can no longer write: {d:.4} on plain stories against {d:.4} before, and the preference it was trained for {s}\n",
+        .{ wroteAfter, wroteBefore, if (after > before) "did go up" else "fell too" },
+    );
     try out.print("  the loss started at log 2 = {d:.4} and ended at {d:.4}\n", .{ @log(2.0), loss });
 
     try run.save(io, "liked.net", state.net, .{
