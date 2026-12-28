@@ -66,6 +66,13 @@ $$
 \text{braking} = 2 \times \sqrt{k}
 $$
 
+Where that comes from: a spring settles in one of two ways, wobbling or creeping, and critical damping is the single
+braking where the two meet. Write the motion out and they meet exactly when $\text{braking}^2 = 4k$, which is the
+line above.
+
+It assumes the mass is 1, and that is what `advance` does - `pull` goes straight onto the speed, with nothing
+dividing it. For a real mass $m$ the number would be $2\sqrt{km}$.
+
 For 100 that's 2 × 10 = 20. So really you only choose **one** number, the stiffness: how quick it should be. Then you work out the braking. For a bit of life in it, take a little less, about 0.7 times as much. It goes past by a few percent and
 comes back, and that looks very natural.
 

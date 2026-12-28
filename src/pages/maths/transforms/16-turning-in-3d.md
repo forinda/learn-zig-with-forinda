@@ -68,7 +68,12 @@ $$
 
 And no turn at all is $w = 1$ with $v = 0, 0, 0$.
 
-**Why half the angle?** To turn a point, a quaternion is used twice, once from each side. Each time does half of the turn. You can see the two uses in the formula, where $v$ is crossed with something twice:
+**Why half the angle?** Because the quaternion is applied twice. The real rule sandwiches the point: $q$ on the left
+and $q$ reversed on the right, and each side turns it by the angle the quaternion carries. Two halves make the whole
+turn, so each half is what gets stored.
+
+The formula below is that sandwich already multiplied out, which is why no $q$ appears on either side of a $p$ here.
+What is left of the two applications is $v$ crossed with something twice:
 
 $$
 \begin{aligned}

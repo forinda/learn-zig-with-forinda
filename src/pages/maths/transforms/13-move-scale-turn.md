@@ -81,8 +81,13 @@ Two 2 × 2 matrices always fit, both ways round. But the answers are usually **n
 
 ## How much larger?
 
-The cross product of the two arrows is the area of the box they make. That box was 1 large before, so it tells you how many times larger **every** area gets. It's
-called the **determinant**:
+The cross product of the two arrows is the area of the box they make. That box was 1 large before, so the cross
+product is how many times larger that one box got.
+
+It holds for **every** area, not only that box, and the reason is worth a line. A matrix does the same thing to every
+part of a drawing: there is no place where it stretches more than another. So cover a shape with tiny squares, and
+each one comes out as the same slanted box, grown by the same number. Add them up and the shape's own area has grown
+by that number too. It's called the **determinant**:
 
 $$
 \det = a_x u_y - a_y u_x

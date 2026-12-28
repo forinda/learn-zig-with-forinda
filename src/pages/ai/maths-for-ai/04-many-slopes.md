@@ -52,7 +52,14 @@ $$
 5a + 6b
 $$
 
-because the two changes add up. That's a [dot product](/projects/neural-network/01-a-neuron#vectors-and-the-dot-product): the gradient times your step. You know when it's largest: when both arrows point the same way. So **the gradient points straight uphill**, where it's steepest. Exactly the other way it goes down the fastest. And at right angles to it, the dot product is 0, and you stay at the same height.
+because the two changes add up.
+
+They add up because, close enough in, the hillside is a flat plane - that is what having a slope at the place means
+at all. On a plane, walking east and then north raises you by exactly what each leg raises you by on its own, and
+the order makes no difference. Step far enough for the surface to bend and this stops being true, which is why the
+gradient describes only what happens near the place you measured it.
+
+That's a [dot product](/projects/neural-network/01-a-neuron#vectors-and-the-dot-product): the gradient times your step. You know when it's largest: when both arrows point the same way. So **the gradient points straight uphill**, where it's steepest. Exactly the other way it goes down the fastest. And at right angles to it, the dot product is 0, and you stay at the same height.
 
 <play-compass />
 
