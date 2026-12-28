@@ -59,7 +59,7 @@ diff --git src/tls.zig src/tls.zig
 new file mode 100644
 --- /dev/null
 +++ src/tls.zig
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,335 @@
 +//! TLS 1.3: agreeing on a key nobody watching can work out, then talking under it.
 +//!
 +//! The cryptography here is all `std.crypto`'s. What this file adds is the part a specification describes and a
@@ -331,8 +331,10 @@ new file mode 100644
 +    const record = try readRecord(sealed);
 +    if (record.body.len < Aead.tag_length) return error.Incomplete;
 +    const cipher_len = record.body.len - Aead.tag_length;
++    // defer, not errdefer: this buffer is scratch on every path. The content is copied out at the end, so the
++    // success path frees it too - and an errdefer beside a manual free on an error path frees it twice.
 +    const out = try gpa.alloc(u8, cipher_len);
-+    errdefer gpa.free(out);
++    defer gpa.free(out);
 +    const tag: [Aead.tag_length]u8 = record.body[cipher_len..][0..Aead.tag_length].*;
 +    Aead.decrypt(
 +        out,
@@ -346,18 +348,46 @@ new file mode 100644
 +    // backwards is the only way, which is why the padding is zeros and the type byte is last.
 +    var end = out.len;
 +    while (end > 0 and out[end - 1] == 0) end -= 1;
-+    if (end == 0) {
-+        gpa.free(out);
-+        return error.BadRecord; // nothing but padding: no content type, so nothing says what this was
-+    }
++    if (end == 0) return error.BadRecord; // nothing but padding: no content type, so nothing says what this was
 +    const content_type = out[end - 1];
-+    if (content_type != @intFromEnum(std.crypto.tls.ContentType.application_data)) {
-+        gpa.free(out);
-+        return error.UnexpectedContentType;
-+    }
++    if (content_type != @intFromEnum(std.crypto.tls.ContentType.application_data)) return error.UnexpectedContentType;
 +    // A fresh buffer of the right size rather than a shortened slice of this one: freeing a slice that is not
 +    // the whole allocation is the caller's problem later, and a copy here costs nothing worth the risk.
-+    const content = try gpa.dupe(u8, out[0 .. end - 1]);
-+    gpa.free(out);
-+    return content;
++    return gpa.dupe(u8, out[0 .. end - 1]);
++}
++
++test "a record whose inner type is not application data is refused, and frees once" {
++    const gpa = std.testing.allocator;
++    const keys = schedule(@splat(7), sha("t"));
++    const key, const iv = keys.of(.client);
++    // Build a record by hand whose hidden content type is alert (21) rather than application_data.
++    const inner = [_]u8{ 'h', 'i', 21 };
++    var out: [std.crypto.tls.record_header_len + inner.len + 16]u8 = undefined;
++    out[0] = @intFromEnum(std.crypto.tls.ContentType.application_data);
++    out[1] = 0x03;
++    out[2] = 0x03;
++    std.mem.writeInt(u16, out[3..5], inner.len + 16, .big);
++    var tag: [16]u8 = undefined;
++    const body = out[std.crypto.tls.record_header_len..];
++    Aead.encrypt(body[0..inner.len], &tag, &inner, out[0..std.crypto.tls.record_header_len], nonce(iv, 0), key);
++    @memcpy(body[inner.len..], &tag);
++    // The testing allocator fails this test if the error path frees the buffer twice.
++    try std.testing.expectError(error.UnexpectedContentType, open(gpa, keys, .client, 0, &out));
++}
++
++test "a record that decrypts to nothing but padding is refused, and frees once" {
++    const gpa = std.testing.allocator;
++    const keys = schedule(@splat(7), sha("t"));
++    const key, const iv = keys.of(.client);
++    const inner = [_]u8{ 0, 0, 0 }; // all padding, so no byte says what this was
++    var out: [std.crypto.tls.record_header_len + inner.len + 16]u8 = undefined;
++    out[0] = @intFromEnum(std.crypto.tls.ContentType.application_data);
++    out[1] = 0x03;
++    out[2] = 0x03;
++    std.mem.writeInt(u16, out[3..5], inner.len + 16, .big);
++    var tag: [16]u8 = undefined;
++    const body = out[std.crypto.tls.record_header_len..];
++    Aead.encrypt(body[0..inner.len], &tag, &inner, out[0..std.crypto.tls.record_header_len], nonce(iv, 0), key);
++    @memcpy(body[inner.len..], &tag);
++    try std.testing.expectError(error.BadRecord, open(gpa, keys, .client, 0, &out));
 +}

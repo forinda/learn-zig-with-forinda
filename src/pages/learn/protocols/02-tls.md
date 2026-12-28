@@ -113,7 +113,7 @@ cd code/projects/net/steps/02-tls
 zig build test
 ```
 
-Eleven pass for TLS and sixteen for the resolver beside it. Then break the repair above on purpose: make `of` ignore
+Thirteen pass for TLS and sixteen for the resolver beside it. Then break the repair above on purpose: make `of` ignore
 its `side` and return the client's key both times. The test `a record sealed by one side does not open as the
 other's` stops erroring and hands back `attack at dawn` — the plaintext, opened with the wrong direction's key.
 
