@@ -70,7 +70,9 @@ Every month: 1/12 twelve times, and it's 2.613. Every day: 2.715. It does get mo
 
 <play-growth />
 
-It never gets past one certain number. That number is called **e**, and it's about 2.71828. It's what 1 becomes in one round, if it grows by its own size all the time:
+It never gets past one certain number. That it settles at all, rather than creeping up for ever, is the part this
+page asks you to watch rather than proves: each extra split adds less than the one before, and they shrink fast
+enough that the whole pile stays under a bound. That number is called **e**, and it's about 2.71828. It's what 1 becomes in one round, if it grows by its own size all the time:
 
 $$
 \left(1 + \frac{1}{n}\right)^n \to e \quad \text{as } n \text{ gets larger and larger}

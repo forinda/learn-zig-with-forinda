@@ -78,7 +78,7 @@ Nobody shrinks $h$ anew for each function. You do it once for the simple ones an
 | $x^2$ | $2x$ | see above |
 | $x^n$ | $n x^{n-1}$ | the same sum with more brackets |
 
-For example $\frac{x^3}{4} - 2x$, the second one in the figure. $x^3$ has the slope $3x^2$, so the whole has $\frac{3}{4} x^2 - 2$. At $x = 2$ that's $3 - 2 = 1$.
+For example $\frac{x^3}{4} - 2x$, the second curve the slope figure above offers. $x^3$ has the slope $3x^2$, so the whole has $\frac{3}{4} x^2 - 2$. At $x = 2$ that's $3 - 2 = 1$.
 
 ### Products
 
@@ -104,7 +104,7 @@ $$
 (e^x)' = e^x
 $$
 
-It's its own slope. In the figure above, the dots lie exactly on the graph. That's why everyone uses e, and not 2 or 10: $2^x$ has a slope of $0.693 \times 2^x$, and you'd have to carry that number, which is $\ln 2$, through every formula.
+It's its own slope. Go back to the figure with the touching line, two sections up, and choose $e^x$: the dots, which draw the slope at each place, land on the graph itself. That's why everyone uses e, and not 2 or 10: $2^x$ has a slope of $0.693 \times 2^x$, and you'd have to carry that number, which is $\ln 2$, through every formula.
 
 And $\ln$ is the mirror image of $e^x$, so up and across have changed places. Its slope is that of $e^x$ turned upside down. At $\ln x$, $e$ to that power is $x$, and upside down:
 

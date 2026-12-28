@@ -37,7 +37,10 @@ $$
 \begin{pmatrix} -a_y \\ a_x \end{pmatrix} \cdot \begin{pmatrix} b_x \\ b_y \end{pmatrix} = -a_y b_x + a_x b_y
 $$
 
-That's the cross product, with its two parts the other way round. And as the dot product is about the cosine, this one is about the sine:
+That's the cross product, with its two parts the other way round. And the turn is also why this one is about the
+sine where the dot product is about the cosine: turning `a` by a quarter takes the angle between the two arrows from
+$\theta$ to $\theta - 90°$, and $\cos(\theta - 90°)$ is $\sin(\theta)$. The dot product's cosine becomes a sine on
+the way through:
 
 $$
 a \times b = |a| \times |b| \times \sin(\text{angle from } a \text{ to } b)

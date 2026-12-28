@@ -142,7 +142,7 @@ src/main.zig:42:33: error: expected type 'table.Table(2,3)', found 'table.Table(
 
 In Python you'd find that out while the program runs. Here the compiler knows the shapes.
 
-With `move`, the program works out the product one number at a time, like the figure above:
+With `move`, the program works out the product one number at a time, the way the two grids higher up do, a lit row meeting a lit column:
 
 ```sh
 zig build run -- move   # Ctrl+C stops it

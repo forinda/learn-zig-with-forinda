@@ -121,11 +121,11 @@
   },
   "/ai/maths-for-ai/01-functions-and-graphs": {
     "datePublished": "2026-12-26T14:11:57.000Z",
-    "dateModified": "2026-12-26T14:19:37.000Z"
+    "dateModified": "2026-12-28T17:03:34.000Z"
   },
   "/ai/maths-for-ai/02-derivatives": {
     "datePublished": "2026-12-26T14:19:37.000Z",
-    "dateModified": "2026-12-26T14:19:37.000Z"
+    "dateModified": "2026-12-28T16:56:25.000Z"
   },
   "/ai/maths-for-ai/03-matrices-as-movement": {
     "datePublished": "2026-12-26T14:29:26.000Z",
@@ -133,7 +133,7 @@
   },
   "/ai/maths-for-ai/04-many-slopes": {
     "datePublished": "2026-12-26T14:41:05.000Z",
-    "dateModified": "2026-12-26T14:41:05.000Z"
+    "dateModified": "2026-12-28T17:03:34.000Z"
   },
   "/ai/maths-for-ai/05-curvature": {
     "datePublished": "2026-12-26T14:45:37.000Z",
@@ -1333,7 +1333,7 @@
   },
   "/maths/angles/01-distance": {
     "datePublished": "2026-12-26T01:59:58.000Z",
-    "dateModified": "2026-12-28T16:21:00.000Z"
+    "dateModified": "2026-12-28T16:34:46.000Z"
   },
   "/maths/angles/02-radians": {
     "datePublished": "2026-12-26T01:59:58.000Z",
@@ -1433,7 +1433,7 @@
   },
   "/maths/motion/20-springs": {
     "datePublished": "2026-12-26T05:00:33.000Z",
-    "dateModified": "2026-12-26T05:00:33.000Z"
+    "dateModified": "2026-12-28T17:03:34.000Z"
   },
   "/maths/motion/21-a-road-through-points": {
     "datePublished": "2026-12-26T05:05:36.000Z",
@@ -1501,11 +1501,11 @@
   },
   "/maths/transforms/12-what-a-matrix-is": {
     "datePublished": "2026-12-26T04:19:08.000Z",
-    "dateModified": "2026-12-26T04:36:33.000Z"
+    "dateModified": "2026-12-28T17:03:34.000Z"
   },
   "/maths/transforms/13-move-scale-turn": {
     "datePublished": "2026-12-26T04:19:08.000Z",
-    "dateModified": "2026-12-26T04:36:33.000Z"
+    "dateModified": "2026-12-28T17:03:34.000Z"
   },
   "/maths/transforms/14-one-matrix-for-all": {
     "datePublished": "2026-12-26T04:22:20.000Z",
@@ -1517,7 +1517,7 @@
   },
   "/maths/transforms/16-turning-in-3d": {
     "datePublished": "2026-12-26T04:33:07.000Z",
-    "dateModified": "2026-12-26T04:36:33.000Z"
+    "dateModified": "2026-12-28T17:03:34.000Z"
   },
   "/maths/vectors/07-points-and-arrows": {
     "datePublished": "2026-12-26T02:42:00.000Z",
@@ -1529,11 +1529,11 @@
   },
   "/maths/vectors/09-dot-product": {
     "datePublished": "2026-12-26T03:16:17.000Z",
-    "dateModified": "2026-12-26T04:36:33.000Z"
+    "dateModified": "2026-12-28T16:56:25.000Z"
   },
   "/maths/vectors/10-cross-product": {
     "datePublished": "2026-12-26T03:46:54.000Z",
-    "dateModified": "2026-12-26T04:36:33.000Z"
+    "dateModified": "2026-12-28T17:03:34.000Z"
   },
   "/maths/vectors/11-did-it-hit": {
     "datePublished": "2026-12-26T03:55:25.000Z",

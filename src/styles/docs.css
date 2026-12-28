@@ -678,8 +678,18 @@ figure.diagram svg {
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
 }
+/* `paint-order` puts a page-coloured outline behind the glyphs, so a name that lands on a grid line, on one of the
+   figure's own lines, or on a faint axis number is still readable. Without it the only way to keep these labels
+   clear would be to move them somewhere that says nothing about the line they name. */
 .play svg text.axis-point,
 .maths-figure text.axis-point {
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  /* Without this the width is read in the figure's own units, and these figures are a dozen units wide: a 2.5 there
+     is a white blot that swallows the drawing. */
+  vector-effect: non-scaling-stroke;
   fill: var(--brand);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
