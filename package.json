@@ -10,14 +10,15 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/page-dates.ts && vite build",
     "preview": "vite preview",
     "check": "clarusjs check --strict && tsc --noEmit --runExternalCode",
     "test": "node --test \"tests/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "steps": "node scripts/check-steps.ts",
     "diffs": "node scripts/diff-steps.ts",
     "format": "prettier --write \"src/**/*.tscl\"",
-    "format:check": "prettier --check \"src/**/*.tscl\""
+    "format:check": "prettier --check \"src/**/*.tscl\"",
+    "dates": "node scripts/page-dates.ts"
   },
   "dependencies": {
     "@clarusjs/theme-docs": "0.18.0",

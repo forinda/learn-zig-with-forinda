@@ -1,9 +1,13 @@
 {
   "version": 1,
-  "races": 1,
+  "races": 3,
   "wins": [
     {
       "name": "Buffer",
+      "wins": 2
+    },
+    {
+      "name": "Heap",
       "wins": 1
     }
   ]
