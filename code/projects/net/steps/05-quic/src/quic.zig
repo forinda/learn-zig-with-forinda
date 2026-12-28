@@ -279,6 +279,10 @@ pub const Connection = struct {
         connection.* = undefined;
     }
 
+    /// The stream with this id, opening it if it is new.
+    ///
+    /// The pointer is good until the next `open`, which may move the list: use it before calling again, or keep
+    /// the id and ask afresh. (A real implementation holds the streams somewhere that does not move them.)
     pub fn open(connection: *Connection, id: u62) !*Stream {
         for (connection.streams.items) |*existing| if (existing.id == id) return existing;
         try connection.streams.append(connection.gpa, .init(connection.gpa, id));

@@ -55,7 +55,7 @@ diff --git src/quic.zig src/quic.zig
 new file mode 100644
 --- /dev/null
 +++ src/quic.zig
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,318 @@
 +//! QUIC: the same streams as HTTP/2, over UDP, where one stream's loss is nobody else's problem.
 +//!
 +//! The handshake is **not** implemented here. QUIC folds TLS into its transport, which is most of a rewrite of
@@ -332,6 +332,10 @@ new file mode 100644
 +        connection.* = undefined;
 +    }
 +
++    /// The stream with this id, opening it if it is new.
++    ///
++    /// The pointer is good until the next `open`, which may move the list: use it before calling again, or keep
++    /// the id and ask afresh. (A real implementation holds the streams somewhere that does not move them.)
 +    pub fn open(connection: *Connection, id: u62) !*Stream {
 +        for (connection.streams.items) |*existing| if (existing.id == id) return existing;
 +        try connection.streams.append(connection.gpa, .init(connection.gpa, id));
