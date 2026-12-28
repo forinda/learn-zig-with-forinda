@@ -1053,19 +1053,19 @@
   },
   "/learn/protocols/01-dns": {
     "datePublished": "2026-12-28T03:44:27.000Z",
-    "dateModified": "2026-12-28T03:54:35.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/learn/protocols/02-tls": {
     "datePublished": "2026-12-28T03:54:35.000Z",
-    "dateModified": "2026-12-28T04:01:30.000Z"
+    "dateModified": "2026-12-28T06:28:07.000Z"
   },
   "/learn/protocols/03-congestion": {
     "datePublished": "2026-12-28T04:01:30.000Z",
-    "dateModified": "2026-12-28T04:07:12.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/learn/protocols/04-http2": {
     "datePublished": "2026-12-28T04:07:12.000Z",
-    "dateModified": "2026-12-28T04:25:51.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/learn/protocols/05-quic": {
     "datePublished": "2026-12-28T04:25:51.000Z",
@@ -1645,7 +1645,7 @@
   },
   "/projects/protocols": {
     "datePublished": "2026-12-28T04:33:36.000Z",
-    "dateModified": "2026-12-28T05:23:30.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/projects/protocols/01-dns": {
     "datePublished": "2026-12-28T03:44:27.000Z",
@@ -1653,19 +1653,19 @@
   },
   "/projects/protocols/02-tls": {
     "datePublished": "2026-12-28T03:54:35.000Z",
-    "dateModified": "2026-12-28T03:54:35.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/projects/protocols/03-congestion": {
     "datePublished": "2026-12-28T04:01:30.000Z",
-    "dateModified": "2026-12-28T04:01:30.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/projects/protocols/04-http2": {
     "datePublished": "2026-12-28T04:07:12.000Z",
-    "dateModified": "2026-12-28T04:10:36.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/projects/protocols/05-quic": {
     "datePublished": "2026-12-28T04:25:51.000Z",
-    "dateModified": "2026-12-28T04:37:56.000Z"
+    "dateModified": "2026-12-28T06:25:24.000Z"
   },
   "/projects/redis-server/01-resp": {
     "datePublished": "2026-12-01T15:26:50.000Z",
