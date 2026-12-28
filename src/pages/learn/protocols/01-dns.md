@@ -118,10 +118,3 @@ Then check your resolver reads it, and work out from `readName` what the returne
 after the first pointer, or after the name it eventually found? Only one of those leaves the next record where the
 parser expects it.
 
-## Stretch
-
-The cache keeps a list and walks it. Ten thousand names make every lookup a scan of ten thousand entries.
-
-Swap the list for a `std.StringHashMap`, keyed by the name and the kind together, and keep the expiry behaviour
-exactly as it is: a record past its time to live is not a hit. Then prove you have not changed what the cache
-means — the existing test must still pass unaltered, because its subject is the lifetime, not the lookup.

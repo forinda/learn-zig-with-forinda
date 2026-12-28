@@ -1,4 +1,4 @@
-//! net: a resolver, run against a packet kept in the program rather than a server.
+//! net: a resolver, and the handshake that hides what follows it.
 //!
 //!     net
 //!
@@ -8,6 +8,7 @@
 const std = @import("std");
 const dns = @import("dns.zig");
 const fixtures = @import("fixtures.zig");
+const tls = @import("tls.zig");
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -53,6 +54,38 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     // #endregion cache
+
+    // #region handshake
+    // Two key pairs, fixed rather than random so the output is the same every run. A real handshake generates
+    // these per connection, and reusing one would hand every past conversation to anyone who later learns it.
+    const client = std.crypto.dh.X25519.KeyPair.generateDeterministic(@splat(1));
+    const server = std.crypto.dh.X25519.KeyPair.generateDeterministic(@splat(2));
+    const shared = try std.crypto.dh.X25519.scalarmult(client.secret_key, server.public_key);
+    try out.writeAll("\nthe handshake, with both sides' keys fixed so this prints the same every time:\n");
+    try out.print("  shared secret:  {x}\n", .{shared[0..8]});
+
+    var transcript: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash("client hello | server hello", &transcript, .{});
+    const keys = tls.schedule(shared, transcript);
+    try out.print("  client key:     {x}\n", .{keys.client_key});
+    try out.print("  server key:     {x}\n", .{keys.server_key});
+    try out.writeAll("  the two directions never share a key, so a record cannot be played back the way it came\n");
+    // #endregion handshake
+
+    // #region record
+    const request = "GET / HTTP/1.1";
+    const sealed = try tls.seal(gpa, keys, .client, 0, request);
+    try out.print("\n{d} bytes of request become a {d}-byte record:\n", .{ request.len, sealed.len });
+    try out.print("  on the wire:    {x}\n", .{sealed[0..@min(sealed.len, 16)]});
+    const opened = try tls.open(gpa, keys, .client, 0, sealed);
+    try out.print("  opened again:   {s}\n", .{opened});
+    // The number is never sent: both ends count. A record replayed at the wrong count fails its tag.
+    if (tls.open(gpa, keys, .client, 1, sealed)) |_| {
+        try out.writeAll("  replayed:       opened, which would be a hole\n");
+    } else |err| {
+        try out.print("  replayed at the next sequence: {t}\n", .{err});
+    }
+    // #endregion record
 }
 
 /// The ttl of the first answer, for the line that says why the cache let it go.

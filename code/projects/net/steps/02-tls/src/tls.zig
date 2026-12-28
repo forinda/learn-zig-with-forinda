@@ -12,11 +12,18 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 const Hkdf = std.crypto.kdf.hkdf.HkdfSha256;
 const Aead = std.crypto.aead.aes_gcm.Aes128Gcm;
 
+/// The transcript hash of some bytes: what the handshake messages so far add up to.
+fn sha(text: []const u8) [Sha256.digest_length]u8 {
+    var out: [Sha256.digest_length]u8 = undefined;
+    Sha256.hash(text, &out, .{});
+    return out;
+}
+
 test "the key schedule agrees with the one std uses to talk to real servers" {
     // `std.crypto.tls.hkdfExpandLabel` is what `std.crypto.tls.Client` derives its keys with, so agreeing with it
     // is agreeing with an implementation that completes handshakes against real servers.
     const secret: [32]u8 = @splat(0x0b);
-    const hash = Sha256.hash("a transcript", &.{}, .{});
+    const hash = sha("a transcript");
     const mine = expandLabel(secret, "c hs traffic", &hash, 32);
     const theirs = std.crypto.tls.hkdfExpandLabel(Hkdf, secret, "c hs traffic", &hash, 32);
     try std.testing.expectEqualSlices(u8, &theirs, &mine);
@@ -28,7 +35,7 @@ test "both sides of an exchange derive the same keys" {
     const shared_c = try std.crypto.dh.X25519.scalarmult(client.secret_key, server.public_key);
     const shared_s = try std.crypto.dh.X25519.scalarmult(server.secret_key, client.public_key);
     try std.testing.expectEqualSlices(u8, &shared_s, &shared_c);
-    const transcript = Sha256.hash("client hello | server hello", &.{}, .{});
+    const transcript = sha("client hello | server hello");
     const a = schedule(shared_c, transcript);
     const b = schedule(shared_s, transcript);
     try std.testing.expectEqualSlices(u8, &b.client_key, &a.client_key);
@@ -39,25 +46,26 @@ test "both sides of an exchange derive the same keys" {
 
 test "a different transcript gives different keys" {
     const shared: [32]u8 = @splat(7);
-    const a = schedule(shared, Sha256.hash("one hello", &.{}, .{}));
-    const b = schedule(shared, Sha256.hash("another hello", &.{}, .{}));
+    const a = schedule(shared, sha("one hello"));
+    const b = schedule(shared, sha("another hello"));
     try std.testing.expect(!std.mem.eql(u8, &a.client_key, &b.client_key));
 }
 
 test "a sealed record opens to what went in" {
     const gpa = std.testing.allocator;
-    const keys = schedule(@splat(3), Sha256.hash("hello", &.{}, .{}));
+    const keys = schedule(@splat(3), sha("hello"));
     const message = "the quick brown fox jumps over the lazy dog, ten times over, at some length";
-    const sealed = try seal(gpa, keys, 0, message);
+    const sealed = try seal(gpa, keys, .client, 0, message);
     defer gpa.free(sealed);
-    const opened = try open(gpa, keys, 0, sealed);
+    const opened = try open(gpa, keys, .client, 0, sealed);
     defer gpa.free(opened);
     try std.testing.expectEqualStrings(message, opened);
 }
 
 test "a record claiming more bytes than arrived is refused" {
     // Five bytes of header saying 300 bytes follow, and ten that did.
-    const short = [_]u8{ 0x17, 0x03, 0x03, 0x01, 0x2c } ++ [_]u8{0} ** 10;
+    var short: [15]u8 = @splat(0);
+    short[0..5].* = .{ 0x17, 0x03, 0x03, 0x01, 0x2c };
     try std.testing.expectError(error.Incomplete, readRecord(&short));
 }
 
@@ -67,21 +75,47 @@ test "a record longer than the maximum is refused" {
     try std.testing.expectError(error.RecordTooBig, readRecord(&header));
 }
 
+test "a record sealed by one side does not open as the other's" {
+    // The schedule derives a key per direction precisely so this cannot work. A record layer that reaches for
+    // one of them whatever direction it is handed throws that away and never touches the other key at all.
+    const gpa = std.testing.allocator;
+    const keys = schedule(@splat(3), sha("hello"));
+    const sealed = try seal(gpa, keys, .client, 0, "attack at dawn");
+    defer gpa.free(sealed);
+    try std.testing.expectError(error.AuthenticationFailed, open(gpa, keys, .server, 0, sealed));
+    // and it does open as what it is
+    const opened = try open(gpa, keys, .client, 0, sealed);
+    defer gpa.free(opened);
+    try std.testing.expectEqualStrings("attack at dawn", opened);
+}
+
 test "a sealed record opened with the wrong sequence fails" {
     const gpa = std.testing.allocator;
-    const keys = schedule(@splat(3), Sha256.hash("hello", &.{}, .{}));
-    const sealed = try seal(gpa, keys, 0, "attack at dawn");
+    const keys = schedule(@splat(3), sha("hello"));
+    const sealed = try seal(gpa, keys, .client, 0, "attack at dawn");
     defer gpa.free(sealed);
-    try std.testing.expectError(error.AuthenticationFailed, open(gpa, keys, 1, sealed));
+    try std.testing.expectError(error.AuthenticationFailed, open(gpa, keys, .client, 1, sealed));
 }
 
 // #region schedule
+/// Which end of the connection a record came from. A record travels under the key of the side that sent it, so
+/// this is not bookkeeping: pick the wrong one and the tag does not match, which is the point.
+pub const Side = enum { client, server };
+
 /// The four things a connection needs once the handshake is done: a key and a starting nonce each way.
 pub const Keys = struct {
     client_key: [Aead.key_length]u8,
     server_key: [Aead.key_length]u8,
     client_iv: [Aead.nonce_length]u8,
     server_iv: [Aead.nonce_length]u8,
+
+    /// The key and starting nonce for one direction.
+    pub fn of(keys: Keys, side: Side) struct { [Aead.key_length]u8, [Aead.nonce_length]u8 } {
+        return switch (side) {
+            .client => .{ keys.client_key, keys.client_iv },
+            .server => .{ keys.server_key, keys.server_iv },
+        };
+    }
 };
 
 /// HKDF-Expand-Label from RFC 8446: HKDF, with the label and the transcript hash fed in as a structure rather
@@ -97,7 +131,8 @@ fn expandLabel(secret: [32]u8, comptime label: []const u8, context: []const u8, 
 /// anywhere - a single byte of either hello - end with different keys, and a recording of one is useless against
 /// the other.
 pub fn schedule(shared: [32]u8, transcript: [Sha256.digest_length]u8) Keys {
-    const early = Hkdf.extract(&.{0}, &[_]u8{0} ** 32);
+    const zeros: [32]u8 = @splat(0);
+    const early = Hkdf.extract(&.{0}, &zeros);
     const derived = expandLabel(early, "derived", &emptyHash(), 32);
     const handshake = Hkdf.extract(&derived, &shared);
     const client_secret = expandLabel(handshake, "c hs traffic", &transcript, 32);
@@ -111,7 +146,7 @@ pub fn schedule(shared: [32]u8, transcript: [Sha256.digest_length]u8) Keys {
 }
 
 fn emptyHash() [Sha256.digest_length]u8 {
-    return Sha256.hash("", &.{}, .{});
+    return sha("");
 }
 // #endregion schedule
 
@@ -151,7 +186,8 @@ fn nonce(iv: [Aead.nonce_length]u8, seq: u64) [Aead.nonce_length]u8 {
 }
 
 /// Encrypts `plain` as one record: the header, the ciphertext, and the tag that proves neither was changed.
-pub fn seal(gpa: Allocator, keys: Keys, seq: u64, plain: []const u8) ![]u8 {
+pub fn seal(gpa: Allocator, keys: Keys, side: Side, seq: u64, plain: []const u8) ![]u8 {
+    const key, const iv = keys.of(side);
     const total = std.crypto.tls.record_header_len + plain.len + Aead.tag_length;
     const out = try gpa.alloc(u8, total);
     errdefer gpa.free(out);
@@ -162,14 +198,15 @@ pub fn seal(gpa: Allocator, keys: Keys, seq: u64, plain: []const u8) ![]u8 {
     const body = out[std.crypto.tls.record_header_len..];
     var tag: [Aead.tag_length]u8 = undefined;
     // The header is authenticated but not encrypted: changing the length in flight breaks the tag.
-    Aead.encrypt(body[0..plain.len], &tag, plain, out[0..std.crypto.tls.record_header_len], nonce(keys.client_iv, seq), keys.client_key);
+    Aead.encrypt(body[0..plain.len], &tag, plain, out[0..std.crypto.tls.record_header_len], nonce(iv, seq), key);
     @memcpy(body[plain.len..], &tag);
     return out;
 }
 
 /// Decrypts one record, or fails. There is no third outcome: a record whose tag does not match is not partly
 /// readable, and returning what it decrypted to anyway is how padding oracles are built.
-pub fn open(gpa: Allocator, keys: Keys, seq: u64, sealed: []const u8) ![]u8 {
+pub fn open(gpa: Allocator, keys: Keys, side: Side, seq: u64, sealed: []const u8) ![]u8 {
+    const key, const iv = keys.of(side);
     const record = try readRecord(sealed);
     if (record.body.len < Aead.tag_length) return error.Incomplete;
     const cipher_len = record.body.len - Aead.tag_length;
@@ -181,8 +218,8 @@ pub fn open(gpa: Allocator, keys: Keys, seq: u64, sealed: []const u8) ![]u8 {
         record.body[0..cipher_len],
         tag,
         sealed[0..std.crypto.tls.record_header_len],
-        nonce(keys.client_iv, seq),
-        keys.client_key,
+        nonce(iv, seq),
+        key,
     ) catch return error.AuthenticationFailed;
     return out;
 }
