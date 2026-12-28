@@ -1,7 +1,9 @@
 {{-- The slope from all rows, and what small batches say it is (the Batches and Adam page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-8, 8), ticks(-6, 6), 0.41)
   import { browser, onDispose } from 'clarusjs/runtime'
   import { chance } from '~/chance.ts'
   const MOST = 120
@@ -61,11 +63,17 @@
 <figure class="play">
   <svg viewBox="-9 -7 18 14" role="img" aria-label="Many thin arrows from the middle, spread around one thick arrow">
     <path class="grid" [d]="grid(-9, -7, 18, 14)" />
+    <path class="axis" [d]="axes(-9, -7, 18, 14)" />
     @for (one of batches(); track $index) {
       <path class="ring" [d]="'M0 0L' + one[0].toFixed(2) + ' ' + (-one[1]).toFixed(2)" />
     }
     <path class="path" d="M0 0L3 -1.5" />
     <circle class="rider" r="0.2" cx="3" cy="-1.5" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.41" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     <label

@@ -1,7 +1,9 @@
 {{-- What comes out of more and more layers, with and without a road past them (the Residual connections page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-3, 3), ticks(-3, 3), 0.18)
   import { browser, onDispose } from 'clarusjs/runtime'
   import { chance } from '~/chance.ts'
   const MOST = 40
@@ -51,6 +53,11 @@
     <path class="ring" d="M-4 0H4M0 -4V4" />
     <polyline class="goal" [points]="line(plain)" />
     <polyline class="path" [points]="line(road)" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.18" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     <label

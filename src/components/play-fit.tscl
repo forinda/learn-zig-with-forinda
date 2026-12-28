@@ -1,7 +1,9 @@
 {{-- A bell that walks uphill until it fits twelve numbers (the Maximum likelihood page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-3, 3), ticks(0, 4), 0.18)
   import { browser, onDispose } from 'clarusjs/runtime'
   const mornings = [-0.5, 1.2, 0.3, 2.1, 1.0, -1.1, 1.6, 0.8, 2.9, 0.1, 1.4, 0.6]
   let mean = state(-2)
@@ -65,11 +67,16 @@
     aria-label="A bell curve over twelve points, and a line up from each point to the curve"
   >
     <path class="grid" [d]="grid(-4, -5, 8, 5.5)" />
-    <path class="ring" d="M-4 0H4" />
+    <path class="axis" [d]="axes(-4, -5, 8, 5.5)" />
     <path class="ring" [d]="drops()" />
     <polyline class="goal" [points]="curve()" />
     @for (x of mornings; track $index) {
       <circle class="rider" r="0.09" cy="0" [cx]="x" />
+    }
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.18" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
     }
   </svg>
   <div class="play-controls">

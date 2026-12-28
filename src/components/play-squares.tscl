@@ -1,7 +1,9 @@
 {{-- A line through points, with a small bell on it at each of them (the Maximum likelihood page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(0, 8), ticks(-1, 7), 0.2)
   import { browser, onDispose } from 'clarusjs/runtime'
   const rides = [
     [0, 1.3],
@@ -82,11 +84,17 @@
     aria-label="Eight points, a slanted line, and a bell on its side at each point"
   >
     <path class="grid" [d]="grid(-0.5, -7.5, 9, 9)" />
+    <path class="axis" [d]="axes(-0.5, -7.5, 9, 9)" />
     <path class="ring" [d]="bells()" />
     <path class="goal" [d]="'M-0.5 ' + -(b - 0.5 * w) + 'L8.5 ' + -(b + 8.5 * w)" />
     <path class="path" [d]="reach()" />
     @for (ride of rides; track ride[0]) {
       <circle class="rider" r="0.12" [cx]="ride[0]" [cy]="-ride[1]" />
+    }
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.2" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
     }
   </svg>
   <div class="play-controls">
