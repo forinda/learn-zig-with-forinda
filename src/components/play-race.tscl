@@ -1,7 +1,9 @@
 {{-- Three ways down the same valley: plain steps, momentum and Adam (the Batches and Adam page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-4, 4), ticks(-2, 2), 0.2)
   import { browser, onDispose } from 'clarusjs/runtime'
   import { contour } from '~/land.ts'
   const LAST = 60
@@ -72,6 +74,7 @@
 <figure class="play">
   <svg viewBox="-4.5 -3 9 6" role="img" aria-label="A long, narrow valley, and three paths to its lowest place">
     <path class="grid" [d]="grid(-4.5, -3, 9, 6, 0.5)" />
+    <path class="axis" [d]="axes(-4.5, -3, 9, 6)" />
     <path class="ring" [d]="rings()" />
     <polyline class="goal" stroke-dasharray="0.1 0.1" [points]="line(plain())" />
     <polyline class="goal" [points]="line(momentum())" />
@@ -79,6 +82,11 @@
     <circle class="dot" r="0.1" [cx]="plain().at(-1)![0]" [cy]="-plain().at(-1)![1]!" />
     <circle class="dot" r="0.1" [cx]="momentum().at(-1)![0]" [cy]="-momentum().at(-1)![1]!" />
     <circle class="rider" r="0.1" [cx]="adam().at(-1)![0]" [cy]="-adam().at(-1)![1]!" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.2" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     <label

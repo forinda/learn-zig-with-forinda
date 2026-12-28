@@ -1,7 +1,9 @@
 {{-- The map of the loss for a weight and a bias, and how scaling the input changes its shape (the Linear regression page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-4, 4), ticks(-3, 3), 0.23)
   import { browser, onDispose } from 'clarusjs/runtime'
   import { contour } from '~/land.ts'
   const LAST = 40
@@ -63,10 +65,16 @@
 <figure class="play">
   <svg viewBox="-5 -4 10 8" role="img" aria-label="Rings of equal loss, stretched or round, and a path to their middle">
     <path class="grid" [d]="grid(-5, -4, 10, 8)" />
+    <path class="axis" [d]="axes(-5, -4, 10, 8)" />
     <path class="ring" [d]="rings()" />
     <polyline class="path" [points]="path().map(([w, b]) => w.toFixed(3) + ',' + (-b).toFixed(3)).join(' ')" />
     @for (p of path(); track $index) {
       <circle class="rider" r="0.09" [cx]="p[0]" [cy]="-p[1]" />
+    }
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.23" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
     }
   </svg>
   <div class="play-controls">
