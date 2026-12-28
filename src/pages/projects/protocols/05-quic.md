@@ -62,6 +62,16 @@ bytes 8 to 15 arrive first; readable so far: ""
 then 0 to 7 arrives and both come at once: "0123456789abcdef"
 ```
 
+A gap is the **sender's** to create, though, and that is worth stopping on. The sender picks the offsets, so
+without a bound it decides how much memory the receiver spends holding bytes that nobody can read yet: frames at
+offsets a hundred, two hundred, three hundred, none of them ever readable, all of them kept. `limit` is the
+answer, and it is step 4's per-stream window again, for the same reason and at the same granularity — per
+stream, so a sender filling its own buffer does not take the others' room.
+
+This one was not in the review of the first draft; it turned up reading the finished code back. The step before it
+has a window, this one had dropped the idea, and the page claiming streams are independent would have been
+describing code where one stream could exhaust the process.
+
 Two other cases matter as much and are easy to get wrong. A retransmitted frame may **overlap** what is already in
 place, because the sender did not know how much arrived — so an overlap is trimmed, not refused. And a frame
 entirely behind what has been read is a plain duplicate, which costs nothing. A receiver that errored on either

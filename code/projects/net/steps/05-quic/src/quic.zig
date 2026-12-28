@@ -75,6 +75,24 @@ test "a frame overlapping what has already been read is trimmed, not refused" {
     try std.testing.expectEqualStrings("01234567", stream.readable());
 }
 
+test "a stream will not buffer unlimited bytes a sender placed out of order" {
+    const gpa = std.testing.allocator;
+    var stream: Stream = .init(gpa, 0);
+    defer stream.deinit();
+    stream.limit = 16;
+    // Every frame leaves a gap in front of it, so every one is held. Nothing is ever readable, and without a
+    // bound a sender choosing offsets decides how much memory the receiver spends.
+    try stream.receive(.{ .stream = 0, .offset = 100, .fin = false, .data = "01234567" });
+    try stream.receive(.{ .stream = 0, .offset = 200, .fin = false, .data = "89abcdef" });
+    try std.testing.expectEqualStrings("", stream.readable());
+    try std.testing.expectError(error.TooMuchHeld, stream.receive(.{
+        .stream = 0,
+        .offset = 300,
+        .fin = false,
+        .data = "x",
+    }));
+}
+
 test "a stalled stream does not hold up another" {
     // The same eight frames and the same loss as step 4's measurement, over per-stream reassembly instead of one
     // ordered connection. Step 4 had four frames waiting across two streams. Here the stream that lost nothing
@@ -132,6 +150,14 @@ pub const Stream = struct {
     in_order: std.ArrayList(u8),
     /// Pieces past the first gap, kept until what precedes them arrives.
     waiting: std.ArrayList(Piece),
+    /// How many bytes may be held out of order at once.
+    ///
+    /// A gap is the sender's to create: it picks the offsets, so without a bound it decides how much memory the
+    /// receiver spends on bytes nobody can read yet. This is QUIC's per-stream flow control, the same idea as
+    /// step 4's window and for the same reason - and per stream rather than per connection, so one sender
+    /// filling its own buffer does not take the others' room.
+    limit: usize = 64 * 1024,
+    held: usize = 0,
 
     const Piece = struct { offset: u62, data: []u8 };
 
@@ -150,7 +176,7 @@ pub const Stream = struct {
     ///
     /// A frame wholly behind what is already in place is a duplicate and costs nothing; one that overlaps is
     /// trimmed rather than refused, because a sender that retransmits does not know how much arrived. Only a
-    /// frame that would leave a gap is held back.
+    /// frame that would leave a gap is held back, and only up to `limit` bytes of it.
     pub fn receive(stream: *Stream, frame: StreamFrame) !void {
         const have = stream.in_order.items.len;
         if (frame.offset <= have) {
@@ -160,9 +186,11 @@ pub const Stream = struct {
             return;
         }
         // Past the end of what is contiguous: keep it until the gap in front of it is filled.
+        if (stream.held + frame.data.len > stream.limit) return error.TooMuchHeld;
         const copy = try stream.gpa.dupe(u8, frame.data);
         errdefer stream.gpa.free(copy);
         try stream.waiting.append(stream.gpa, .{ .offset = frame.offset, .data = copy });
+        stream.held += frame.data.len;
     }
 
     /// Moves anything that is now contiguous out of `waiting` and into place, repeatedly: filling one gap can
@@ -181,6 +209,7 @@ pub const Stream = struct {
                 }
                 const skip = have - piece.offset;
                 if (skip < piece.data.len) try stream.in_order.appendSlice(stream.gpa, piece.data[skip..]);
+                stream.held -= piece.data.len;
                 stream.gpa.free(piece.data);
                 _ = stream.waiting.orderedRemove(i);
                 moved = true;
