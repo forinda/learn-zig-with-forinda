@@ -8,6 +8,11 @@ step: 56-tcp
 
 # TCP sockets
 
+::: tip Part of a larger subject
+These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
+specification — are laid out together in [Networking, end to end](/projects/protocols).
+:::
+
 Everything so far happens inside one program on one computer. The results are in `tour.db`, and only the game can
 read them. With the map from [the last page](/guide/networking/55-how-networks-work) in hand, this one opens the game
 up: a server that other programs connect to and ask, first from a terminal, later from a web browser. It's the

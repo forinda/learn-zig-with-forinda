@@ -8,6 +8,11 @@ step: 61-socket-io-packets
 
 # Socket.IO packets, and comptime
 
+::: tip Part of a larger subject
+These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
+specification — are laid out together in [Networking, end to end](/projects/protocols).
+:::
+
 Engine.IO carries messages. Socket.IO gives them meaning: **events** with names, and **acknowledgements**, answers
 that come back to the one question that asked. A browser writes `socket.emitWithAck("top", "Compile Pass")` and
 gets the fastest five back as the promise's value. This page parses those packets, and then uses a feature Zig is

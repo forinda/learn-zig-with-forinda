@@ -8,6 +8,11 @@ step: 57-many-clients
 
 # Many clients at once
 
+::: tip Part of a larger subject
+These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
+specification — are laid out together in [Networking, end to end](/projects/protocols).
+:::
+
 The board from the last step has a flaw you can see with two terminals: while one client is connected, the next
 waits. The server is in `serveClient`, reading the first client's next line, and won't call `accept` again until
 that client leaves. One slow or idle client, and nobody else gets in.

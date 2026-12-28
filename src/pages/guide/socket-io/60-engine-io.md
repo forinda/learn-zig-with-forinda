@@ -8,6 +8,11 @@ step: 60-engine-io
 
 # Engine.IO
 
+::: tip Part of a larger subject
+These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
+specification — are laid out together in [Networking, end to end](/projects/protocols).
+:::
+
 The board can already stream a race over a WebSocket. But every browser page that wants live data would need its
 own little protocol on top: how to name messages, how to ask a question and get *its* answer back, how to notice a
 connection that has quietly died. **Socket.IO** is the protocol most of the web uses for that, with clients for

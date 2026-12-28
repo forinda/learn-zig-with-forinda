@@ -1,0 +1,499 @@
+diff --git src/h2.zig src/h2.zig
+new file mode 100644
+--- /dev/null
++++ src/h2.zig
+@@ -0,0 +1,229 @@
++//! HTTP/2: many conversations down one connection, in frames rather than lines of text.
++//!
++//! HTTP/1.1 put one request on one connection at a time, so a browser opened six and queued the rest. HTTP/2 puts
++//! them all on one connection as numbered streams, interleaved frame by frame.
++//!
++//! It also inherits the problem the next step exists to remove, and the last test here measures it.
++
++const std = @import("std");
++
++/// The nine bytes in front of every frame: three of length, one of kind, one of flags, four of stream.
++pub const header_len = 9;
++
++/// The frames this step uses. The numbers are the ones on the wire.
++pub const Kind = enum(u8) {
++    data = 0,
++    headers = 1,
++    settings = 4,
++    window_update = 8,
++    _,
++};
++
++/// One frame: what it is, which stream it belongs to, and its payload.
++pub const Frame = struct {
++    kind: Kind,
++    flags: u8,
++    /// Zero means the connection itself rather than any one stream.
++    stream: u31,
++    payload: []const u8,
++};
++
++test "a frame round-trips through its nine-byte header" {
++    const gpa = std.testing.allocator;
++    var out: std.Io.Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    const sent: Frame = .{ .kind = .headers, .flags = 0x04, .stream = 1, .payload = "hello" };
++    try writeFrame(&out.writer, sent);
++    try std.testing.expectEqual(@as(usize, header_len + 5), out.written().len);
++    const read = try readFrame(out.written());
++    try std.testing.expectEqual(sent.kind, read.kind);
++    try std.testing.expectEqual(sent.flags, read.flags);
++    try std.testing.expectEqual(sent.stream, read.stream);
++    try std.testing.expectEqualStrings(sent.payload, read.payload);
++}
++
++test "the top bit of the stream id is reserved and ignored" {
++    const gpa = std.testing.allocator;
++    var out: std.Io.Writer.Allocating = .init(gpa);
++    defer out.deinit();
++    try writeFrame(&out.writer, .{ .kind = .data, .flags = 0, .stream = 1, .payload = "x" });
++    // Set the reserved bit a sender must leave clear; a receiver must read the id as though it were not there.
++    var bytes = try gpa.dupe(u8, out.written());
++    defer gpa.free(bytes);
++    bytes[5] |= 0x80;
++    try std.testing.expectEqual(@as(u31, 1), (try readFrame(bytes)).stream);
++}
++
++test "a frame claiming more payload than arrived is refused" {
++    var header: [header_len]u8 = @splat(0);
++    std.mem.writeInt(u24, header[0..3], 100, .big); // a hundred bytes of payload, and none of them here
++    try std.testing.expectError(error.Incomplete, readFrame(&header));
++}
++
++test "a frame claiming the largest payload the length field holds is refused, not a crash" {
++    // Three bytes of 0xff. The length and the nine-byte header do not fit in the length field's own type, so a
++    // narrow addition here is a panic a peer can trigger with a frame header and nothing else.
++    var header: [header_len]u8 = @splat(0);
++    std.mem.writeInt(u24, header[0..3], 0xff_ffff, .big);
++    try std.testing.expectError(error.Incomplete, readFrame(&header));
++}
++
++test "a stream cannot send past its flow-control window" {
++    const gpa = std.testing.allocator;
++    var connection: Connection = .init(gpa);
++    defer connection.deinit();
++    try connection.open(1);
++    connection.streams.items[0].window = 10;
++    try connection.send(1, "0123456789"); // exactly the window
++    try std.testing.expectEqual(@as(u31, 0), connection.windowAvailable(1));
++    try std.testing.expectError(error.WouldBlock, connection.send(1, "x"));
++    // A window update from the receiver lets it continue.
++    try connection.update(1, 5);
++    try std.testing.expectEqual(@as(u31, 5), connection.windowAvailable(1));
++    try connection.send(1, "abcde");
++}
++
++test "sending on a stream that was never opened is an error" {
++    const gpa = std.testing.allocator;
++    var connection: Connection = .init(gpa);
++    defer connection.deinit();
++    try std.testing.expectError(error.NoSuchStream, connection.send(3, "x"));
++}
++
++test "one slow stream holds up the others on a single connection" {
++    // Two streams' frames, interleaved, down one ordered connection. The first stream's second frame is lost.
++    //
++    // TCP delivers in order and will not hand over anything behind a gap, so everything after that frame waits -
++    // including the second stream's frames, which arrived and have nothing to do with the loss. Both streams pay.
++    //
++    // This number is what the next step removes.
++    const cost = headOfLine(.{ .frames = 8, .lost = 3 });
++    // Eight frames, four each. Frame 3 is lost, so frames 4 to 7 sit in the receiver's buffer and cannot be
++    // handed over: four frames wait on one that went missing, and they belong to both streams.
++    try std.testing.expectEqual(@as(usize, 4), cost.delayed_frames);
++    try std.testing.expectEqual(@as(usize, 2), cost.delayed_streams);
++}
++
++/// Writes one frame: its nine-byte header, then its payload.
++pub fn writeFrame(w: *std.Io.Writer, frame: Frame) !void {
++    if (frame.payload.len > std.math.maxInt(u24)) return error.FrameTooBig;
++    try w.writeInt(u24, @intCast(frame.payload.len), .big);
++    try w.writeByte(@intFromEnum(frame.kind));
++    try w.writeByte(frame.flags);
++    try w.writeInt(u32, frame.stream, .big);
++    try w.writeAll(frame.payload);
++}
++
++/// Reads one frame's header and the payload it promised.
++///
++/// The length is three bytes the sender chose, so what arrived is checked against what was claimed. The top bit
++/// of the stream id is reserved: a sender must leave it clear and a receiver must read the id as though it were
++/// not there, which is why this masks rather than rejecting.
++pub fn readFrame(bytes: []const u8) !Frame {
++    if (bytes.len < header_len) return error.Incomplete;
++    // usize, not u24: a sender controls these three bytes, and 0xffffff + 9 does not fit in a u24. Adding in the
++    // narrow type panics on the largest length a peer can legally write, so the widening is the check.
++    const length: usize = std.mem.readInt(u24, bytes[0..3], .big);
++    if (bytes.len - header_len < length) return error.Incomplete;
++    return .{
++        .kind = @enumFromInt(bytes[3]),
++        .flags = bytes[4],
++        .stream = @truncate(std.mem.readInt(u32, bytes[5..9], .big)),
++        .payload = bytes[header_len..][0..length],
++    };
++}
++
++/// One conversation on the connection.
++pub const Stream = struct {
++    id: u31,
++    /// How many more bytes this stream may send before the receiver says otherwise.
++    ///
++    /// Per stream, not per connection: without it one large download would fill the connection and every other
++    /// stream on it would stop, which is the thing streams exist to avoid.
++    window: u31 = 65_535,
++    sent: usize = 0,
++};
++
++pub const Connection = struct {
++    gpa: std.mem.Allocator,
++    streams: std.ArrayList(Stream),
++
++    pub fn init(gpa: std.mem.Allocator) Connection {
++        return .{ .gpa = gpa, .streams = .empty };
++    }
++
++    pub fn deinit(connection: *Connection) void {
++        connection.streams.deinit(connection.gpa);
++        connection.* = undefined;
++    }
++
++    pub fn open(connection: *Connection, id: u31) !void {
++        try connection.streams.append(connection.gpa, .{ .id = id });
++    }
++
++    fn find(connection: *Connection, id: u31) !*Stream {
++        for (connection.streams.items) |*stream| if (stream.id == id) return stream;
++        return error.NoSuchStream;
++    }
++
++    /// How many more bytes this stream may send.
++    pub fn windowAvailable(connection: *Connection, id: u31) u31 {
++        const stream = connection.find(id) catch return 0;
++        return stream.window;
++    }
++
++    /// Sends bytes on a stream, or refuses when its window will not take them.
++    pub fn send(connection: *Connection, id: u31, bytes: []const u8) !void {
++        const stream = try connection.find(id);
++        if (bytes.len > stream.window) return error.WouldBlock;
++        stream.window -= @intCast(bytes.len);
++        stream.sent += bytes.len;
++    }
++
++    /// The receiver has read some of what was sent, so the stream may send that much more.
++    pub fn update(connection: *Connection, id: u31, by: u31) !void {
++        const stream = try connection.find(id);
++        stream.window = std.math.add(u31, stream.window, by) catch return error.WindowTooBig;
++    }
++};
++
++/// What one lost frame costs when every stream shares one ordered connection.
++pub const Cost = struct {
++    /// Frames that arrived but could not be delivered, because something in front of them had not.
++    delayed_frames: usize,
++    /// How many separate streams those frames belonged to.
++    delayed_streams: usize,
++};
++
++pub const Pattern = struct {
++    /// How many frames are sent, alternating between stream 1 and stream 2.
++    frames: usize,
++    /// Which frame (counting from zero) the link eats.
++    lost: usize,
++};
++
++/// Interleaves frames from two streams, loses one, and counts what waits behind it.
++///
++/// Nothing here is about HTTP/2's own rules. It is about the connection underneath: TCP hands bytes to the
++/// program in the order they were sent and will not skip a gap, so a receiver cannot be given frame five while
++/// frame four is missing - even when frame five belongs to another stream entirely and is sitting in its buffer.
++pub fn headOfLine(pattern: Pattern) Cost {
++    var delayed: usize = 0;
++    var streams: [2]bool = .{ false, false };
++    for (0..pattern.frames) |i| {
++        if (i <= pattern.lost) continue; // the lost frame itself is not "delayed", it is gone until resent
++        delayed += 1;
++        streams[i % 2] = true;
++    }
++    var count: usize = 0;
++    for (streams) |touched| if (touched) {
++        count += 1;
++    };
++    return .{ .delayed_frames = delayed, .delayed_streams = count };
++}
+diff --git src/hpack.zig src/hpack.zig
+new file mode 100644
+--- /dev/null
++++ src/hpack.zig
+@@ -0,0 +1,213 @@
++//! HPACK: the header compression HTTP/2 uses, which is mostly a pair of tables.
++//!
++//! HTTP headers repeat. Every request on a connection sends much the same set, and in HTTP/1.1 every one of them
++//! was sent again in full as text. HPACK replaces a header with a number where it can.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++
++/// One header: its name and its value.
++pub const HeaderField = struct {
++    name: []const u8,
++    value: []const u8,
++};
++
++test "a static table index gives the header the RFC assigns it" {
++    var table: Table = .init(std.testing.allocator);
++    defer table.deinit();
++    const method = try table.get(2);
++    try std.testing.expectEqualStrings(":method", method.name);
++    try std.testing.expectEqualStrings("GET", method.value);
++    const status = try table.get(8);
++    try std.testing.expectEqualStrings(":status", status.name);
++    try std.testing.expectEqualStrings("200", status.value);
++}
++
++test "an index never inserted is an error" {
++    var table: Table = .init(std.testing.allocator);
++    defer table.deinit();
++    // 62 is the first dynamic slot, and nothing has been inserted.
++    try std.testing.expectError(error.BadIndex, table.get(62));
++    try std.testing.expectError(error.BadIndex, table.get(0));
++}
++
++test "a dynamic insert is found at the bottom of the table" {
++    var table: Table = .init(std.testing.allocator);
++    defer table.deinit();
++    try table.insert(.{ .name = "x-trace", .value = "abc123" });
++    const found = try table.get(62);
++    try std.testing.expectEqualStrings("x-trace", found.name);
++    try std.testing.expectEqualStrings("abc123", found.value);
++    // A second insert takes 62 and pushes the first to 63: newest first.
++    try table.insert(.{ .name = "x-user", .value = "7" });
++    try std.testing.expectEqualStrings("x-user", (try table.get(62)).name);
++    try std.testing.expectEqualStrings("x-trace", (try table.get(63)).name);
++}
++
++test "a header whose name comes from the entry being evicted survives the eviction" {
++    // HPACK's commonest insert names an existing header and gives it a new value, so the name handed to insert
++    // points into the table's own storage - at the entry this insert is about to evict.
++    var table: Table = .init(std.testing.allocator);
++    defer table.deinit();
++    table.capacity = 130;
++    try table.insert(.{ .name = "x-trace", .value = "first" });
++    try table.insert(.{ .name = "x-user", .value = "second" });
++    const oldest = try table.get(63); // x-trace, the next to go
++    try table.insert(.{ .name = oldest.name, .value = "third" });
++    try std.testing.expectEqualStrings("x-trace", (try table.get(62)).name);
++    try std.testing.expectEqualStrings("third", (try table.get(62)).value);
++}
++
++test "the oldest entries are dropped when the table runs out of room" {
++    var table: Table = .init(std.testing.allocator);
++    defer table.deinit();
++    table.capacity = 130; // each entry below costs 10 + 20 + 32 = 62: room for two, not three
++    try table.insert(.{ .name = "aaaaaaaaaa", .value = "aaaaaaaaaaaaaaaaaaaa" }); // 32 + 30 = 62
++    try table.insert(.{ .name = "bbbbbbbbbb", .value = "bbbbbbbbbbbbbbbbbbbb" });
++    try std.testing.expectEqual(@as(usize, 2), table.entries.items.len);
++    try table.insert(.{ .name = "cccccccccc", .value = "cccccccccccccccccccc" });
++    // The newest two survive; the first is gone.
++    try std.testing.expectEqual(@as(usize, 2), table.entries.items.len);
++    try std.testing.expectEqualStrings("cccccccccc", (try table.get(62)).name);
++    try std.testing.expectEqualStrings("bbbbbbbbbb", (try table.get(63)).name);
++}
++
++/// The 61 headers every HTTP/2 connection starts knowing, from RFC 7541's static table. A request that is
++/// entirely `:method GET`, `:scheme https`, `:path /` and `:authority ...` costs a handful of bytes.
++const static_table = [_]HeaderField{
++    .{ .name = ":authority", .value = "" },
++    .{ .name = ":method", .value = "GET" },
++    .{ .name = ":method", .value = "POST" },
++    .{ .name = ":path", .value = "/" },
++    .{ .name = ":path", .value = "/index.html" },
++    .{ .name = ":scheme", .value = "http" },
++    .{ .name = ":scheme", .value = "https" },
++    .{ .name = ":status", .value = "200" },
++    .{ .name = ":status", .value = "204" },
++    .{ .name = ":status", .value = "206" },
++    .{ .name = ":status", .value = "304" },
++    .{ .name = ":status", .value = "400" },
++    .{ .name = ":status", .value = "404" },
++    .{ .name = ":status", .value = "500" },
++    .{ .name = "accept-charset", .value = "" },
++    .{ .name = "accept-encoding", .value = "gzip, deflate" },
++    .{ .name = "accept-language", .value = "" },
++    .{ .name = "accept-ranges", .value = "" },
++    .{ .name = "accept", .value = "" },
++    .{ .name = "access-control-allow-origin", .value = "" },
++    .{ .name = "age", .value = "" },
++    .{ .name = "allow", .value = "" },
++    .{ .name = "authorization", .value = "" },
++    .{ .name = "cache-control", .value = "" },
++    .{ .name = "content-disposition", .value = "" },
++    .{ .name = "content-encoding", .value = "" },
++    .{ .name = "content-language", .value = "" },
++    .{ .name = "content-length", .value = "" },
++    .{ .name = "content-location", .value = "" },
++    .{ .name = "content-range", .value = "" },
++    .{ .name = "content-type", .value = "" },
++    .{ .name = "cookie", .value = "" },
++    .{ .name = "date", .value = "" },
++    .{ .name = "etag", .value = "" },
++    .{ .name = "expect", .value = "" },
++    .{ .name = "expires", .value = "" },
++    .{ .name = "from", .value = "" },
++    .{ .name = "host", .value = "" },
++    .{ .name = "if-match", .value = "" },
++    .{ .name = "if-modified-since", .value = "" },
++    .{ .name = "if-none-match", .value = "" },
++    .{ .name = "if-range", .value = "" },
++    .{ .name = "if-unmodified-since", .value = "" },
++    .{ .name = "last-modified", .value = "" },
++    .{ .name = "link", .value = "" },
++    .{ .name = "location", .value = "" },
++    .{ .name = "max-forwards", .value = "" },
++    .{ .name = "proxy-authenticate", .value = "" },
++    .{ .name = "proxy-authorization", .value = "" },
++    .{ .name = "range", .value = "" },
++    .{ .name = "referer", .value = "" },
++    .{ .name = "refresh", .value = "" },
++    .{ .name = "retry-after", .value = "" },
++    .{ .name = "server", .value = "" },
++    .{ .name = "set-cookie", .value = "" },
++    .{ .name = "strict-transport-security", .value = "" },
++    .{ .name = "transfer-encoding", .value = "" },
++    .{ .name = "user-agent", .value = "" },
++    .{ .name = "vary", .value = "" },
++    .{ .name = "via", .value = "" },
++    .{ .name = "www-authenticate", .value = "" },
++};
++
++/// An entry's cost against the table's capacity: its bytes plus 32, the allowance RFC 7541 sets for the
++/// bookkeeping around it. Without that allowance a table could be filled with empty headers for nothing.
++const entry_overhead = 32;
++
++/// The static table, and the entries this connection has added.
++///
++/// Indices run from 1: 1 to 61 are the static table, and 62 upward are the dynamic entries, newest first. The two
++/// tables share one numbering, which is why a dynamic entry's index changes as more arrive.
++pub const Table = struct {
++    gpa: Allocator,
++    entries: std.ArrayList(HeaderField),
++    /// How many bytes of entries may be kept. A sender and a receiver must agree on this or they decode
++    /// different headers from the same bytes.
++    capacity: usize = 4096,
++    size: usize = 0,
++
++    pub fn init(gpa: Allocator) Table {
++        return .{ .gpa = gpa, .entries = .empty };
++    }
++
++    pub fn deinit(table: *Table) void {
++        for (table.entries.items) |entry| table.free(entry);
++        table.entries.deinit(table.gpa);
++        table.* = undefined;
++    }
++
++    fn free(table: *Table, entry: HeaderField) void {
++        table.gpa.free(entry.name);
++        table.gpa.free(entry.value);
++    }
++
++    /// The header at `index`, or `error.BadIndex`.
++    ///
++    /// An index is a number the sender chose, and a stream must fail rather than read a slot that was never
++    /// filled: both ends keep their own copy of this table, and a receiver that invents an entry for an index it
++    /// does not have decodes every later header differently from the sender.
++    pub fn get(table: *const Table, index: usize) !HeaderField {
++        if (index == 0) return error.BadIndex; // zero is not an index in HPACK
++        if (index <= static_table.len) return static_table[index - 1];
++        const at = index - static_table.len - 1;
++        if (at >= table.entries.items.len) return error.BadIndex;
++        return table.entries.items[at];
++    }
++
++    /// Adds a header at the front, dropping the oldest while the table is over capacity.
++    pub fn insert(table: *Table, entry: HeaderField) !void {
++        const cost = entry.name.len + entry.value.len + entry_overhead;
++        // An entry bigger than the whole table empties it and is not kept: the specification says so explicitly,
++        // which is friendlier than it sounds, since the alternative is an error in the middle of a header block.
++        if (cost > table.capacity) {
++            while (table.entries.items.len > 0) table.dropOldest();
++            return;
++        }
++        // Copy first, evict second. HPACK's commonest insert names a header already in the table and gives it a
++        // new value, so these slices can point into the very entry the eviction is about to free - and reading
++        // them afterwards hands the table a few bytes of freed memory under a name that looks right.
++        const name = try table.gpa.dupe(u8, entry.name);
++        errdefer table.gpa.free(name);
++        const value = try table.gpa.dupe(u8, entry.value);
++        errdefer table.gpa.free(value);
++        while (table.size + cost > table.capacity) table.dropOldest();
++        try table.entries.insert(table.gpa, 0, .{ .name = name, .value = value });
++        table.size += cost;
++    }
++
++    fn dropOldest(table: *Table) void {
++        const last = table.entries.pop() orelse return;
++        table.size -= last.name.len + last.value.len + entry_overhead;
++        table.free(last);
++    }
++};
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,4 +1,4 @@
+-//! net: a resolver, a handshake, and the behaviour of the link underneath them.
++//! net: a resolver, a handshake, the link beneath them, and many conversations down one connection.
+ //!
+ //!     net
+ //!
+@@ -11,6 +11,8 @@ const fixtures = @import("fixtures.zig");
+ const tls = @import("tls.zig");
+ const link = @import("link.zig");
+ const congestion = @import("congestion.zig");
++const h2 = @import("h2.zig");
++const hpack = @import("hpack.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+@@ -103,6 +105,43 @@ pub fn main(init: std.process.Init) !void {
+     }
+     try out.writeAll("\neverything arrives at every rate: that is what the retransmissions buy.\n");
++
++    var framed: std.Io.Writer.Allocating = .init(gpa);
++    try h2.writeFrame(&framed.writer, .{ .kind = .headers, .flags = 0x04, .stream = 1, .payload = "GET /" });
++    try h2.writeFrame(&framed.writer, .{ .kind = .headers, .flags = 0x04, .stream = 3, .payload = "GET /style.css" });
++    try h2.writeFrame(&framed.writer, .{ .kind = .data, .flags = 0, .stream = 1, .payload = "<html>" });
++    try out.print("\ntwo requests and a reply, interleaved on one connection: {d} bytes\n", .{framed.written().len});
++    var at: usize = 0;
++    while (at < framed.written().len) {
++        const frame = try h2.readFrame(framed.written()[at..]);
++        try out.print("  stream {d:>2}  {t:<8} {d:>3} bytes  {s}\n", .{
++            frame.stream, frame.kind, frame.payload.len, frame.payload,
++        });
++        at += h2.header_len + frame.payload.len;
++    }
++
++    var table: hpack.Table = .init(gpa);
++    const method = try table.get(2);
++    const scheme = try table.get(7);
++    const spelled = method.name.len + method.value.len + scheme.name.len + scheme.value.len;
++    try out.print("\nindex 2 is {s} {s} and index 7 is {s} {s}: 2 bytes where the text is {d}\n", .{
++        method.name, method.value, scheme.name, scheme.value, spelled,
++    });
++    try table.insert(.{ .name = "x-trace", .value = "abc123" });
++    const traced = try table.get(62);
++    try out.print("  a header this connection added is index 62: {s} {s}\n", .{ traced.name, traced.value });
++
++    // The cost HTTP/2 could not remove, because it is the connection's doing and not the protocol's.
++    const cost = h2.headOfLine(.{ .frames = 8, .lost = 3 });
++    try out.print("\neight frames down one connection, two streams, one frame lost:\n", .{});
++    try out.print("  {d} frames arrived and waited, across {d} streams\n", .{ cost.delayed_frames, cost.delayed_streams });
++    try out.writeAll("  the second stream lost nothing and still waited: that is head-of-line blocking\n");
+ }
+ 
+ /// The ttl of the first answer, for the line that says why the cache let it go.
