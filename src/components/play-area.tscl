@@ -37,11 +37,11 @@
 
 <figure class="play">
   <svg
-    viewBox="-0.5 -0.5 7 6"
+    viewBox="-1.3 -0.5 7.8 6"
     role="img"
     aria-label="A rectangle u by v, a strip u’h wide at its right side, a strip v’h high below it, and a small corner u’h by v’h between the strips"
   >
-    <path class="grid" [d]="grid(-0.5, -0.5, 7, 6)" />
+    <path class="grid" [d]="grid(-1.3, -0.5, 7.8, 6)" />
     <rect fill="var(--accent)" fill-opacity="0.3" width="3" height="2" />
     <rect fill="var(--brand)" fill-opacity="0.75" x="3" height="2" [width]="a * h" />
     <rect fill="var(--brand)" fill-opacity="0.75" y="2" width="3" [height]="b * h" />
@@ -52,10 +52,17 @@
          because a strip is a sliver when h is small and no label would fit inside it. --}}
     <text class="axis-point" font-size="0.34" x="1.5" y="-0.16" text-anchor="middle">u</text>
     <text class="axis-point" font-size="0.34" x="-0.16" y="1.1" text-anchor="end">v</text>
-    <text class="axis-point" font-size="0.34" [x]="3 + a * h + 0.18" y="1.1" text-anchor="start">u’h</text>
-    <text class="axis-point" font-size="0.34" x="1.5" [y]="2 + b * h + 0.42" text-anchor="middle">v’h</text>
-    @if (a * h > 0.05 && b * h > 0.05) {
-      <text class="axis-num" font-size="0.3" [x]="3 + a * h + 0.18" [y]="2 + b * h / 2 + 0.1" text-anchor="start"
+    @if (a * h > 0.15) {
+      <text class="axis-point" font-size="0.34" [x]="3 + (a * h) / 2" y="-0.16" text-anchor="middle">u’h</text>
+    }
+    @if (b * h > 0.15) {
+      <text class="axis-point" font-size="0.34" x="-0.16" [y]="2 + (b * h) / 2 + 0.12" text-anchor="end">v’h</text>
+    }
+    {{-- Every label stays inside the picture at the sliders' ends. The strip labels ride each strip's own middle,
+         and the corner's sits under it, held off the bottom edge: beside the corner it ran out of the viewBox once
+         u’ = 2 met h = 1.5. --}}
+    @if (a * h > 0.15 && b * h > 0.15) {
+      <text class="axis-num" font-size="0.3" [x]="3 + (a * h) / 2" [y]="Math.min(2 + b * h + 0.4, 5.3)" text-anchor="middle"
         >the corner</text
       >
     }

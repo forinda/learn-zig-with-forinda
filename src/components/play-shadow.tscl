@@ -15,6 +15,18 @@
   const where = () => (dot() > 0 ? 'in front' : dot() < 0 ? 'behind' : 'neither in front nor behind')
   // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
   const axisNumbers = plane(ticks(-5, 5), ticks(-5, 5), 0.25)
+  // Where the two labels sit. Each rides the middle of the line it names - an end can reach the edge of the
+  // picture, a middle cannot - and each is pushed off that line at a right angle, the two in opposite directions.
+  // The direction is chosen from where the middles already lie, so the labels always move apart: a fixed pair of
+  // directions pushed them together whenever the arrow hung below its own shadow.
+  const perp = () => {
+    const apart = (across / 2 - (dot() * dx()) / 2) * dy() + (-up / 2 + (dot() * dy()) / 2) * dx()
+    return apart < 0 ? -0.8 : 0.8
+  }
+  const shadowX = () => (dot() * dx()) / 2 - perp() * dy()
+  const shadowY = () => (-dot() * dy()) / 2 - perp() * dx() + 0.1
+  const arrowX = () => across / 2 + perp() * dy()
+  const arrowY = () => -up / 2 + perp() * dx() + 0.1
 </script>
 
 <figure class="play">
@@ -34,17 +46,8 @@
     <path class="path" [d]="'M0 0L' + dot() * dx() + ' ' + -dot() * dy()" />
     <circle class="ring" r="0.12" [cx]="5 * dx()" [cy]="-5 * dy()" />
     <circle class="rider" r="0.12" [cx]="dot() * dx()" [cy]="-dot() * dy()" />
-    {{-- Three lines cross here and the prose names one of them "the shadow", so the figure says which. The label
-         rides the end of the shadow, pushed clear of the line it lies on. --}}
-    <text
-      class="axis-point"
-      font-size="0.3"
-      [x]="dot() * dx() - 0.45 * dy()"
-      [y]="-dot() * dy() - 0.45 * dx() + 0.1"
-      [text-anchor]="dot() * dx() < 0 ? 'end' : 'start'"
-      >the shadow</text
-    >
-    <text class="axis-point" font-size="0.3" [x]="across + 0.2" [y]="-up - 0.2">the arrow</text>
+    <text class="axis-point" font-size="0.3" [x]="arrowX()" [y]="arrowY()" text-anchor="middle">the arrow</text>
+    <text class="axis-point" font-size="0.3" [x]="shadowX()" [y]="shadowY()" text-anchor="middle">the shadow</text>
   </svg>
   <div class="play-controls">
     <label
