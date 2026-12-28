@@ -2,7 +2,7 @@
      page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   const X = -4 // where the ray starts, at height 0
   const BX = 1 // the middle of the circle
   const BY = 1
@@ -19,6 +19,8 @@
   }
   const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
   const result = () => (far() >= 0 ? `hits after ${show(far())}` : along() < 0 ? 'the circle is behind' : 'passes by')
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-5, 4), ticks(-3, 3), 0.25)
 </script>
 
 <figure class="play">
@@ -28,6 +30,10 @@
     aria-label="A ray from the left, a circle, the place on the ray beside the circle's middle, and the point where the ray hits"
   >
     <path class="grid" [d]="grid(-5.6, -4.2, 10.8, 8.4)" />
+    <path class="axis" [d]="axes(-5.6, -4.2, 10.8, 8.4)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.25" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <path class="ring" [d]="'M' + X + ' 0L' + (X + 14 * dx()) + ' ' + -14 * dy()" />
     <circle class="goal" [cx]="BX" [cy]="-BY" [r]="radius" />
     <path

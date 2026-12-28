@@ -2,7 +2,7 @@
      (the Adding angles page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   let across = state(3)
   let up = state(1)
   let degrees = state(30)
@@ -11,6 +11,8 @@
   const x = () => across * c() - up * s()
   const y = () => across * s() + up * c()
   const show = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-4, 4), ticks(-4, 4), 0.24)
 </script>
 
 <figure class="play">
@@ -20,6 +22,10 @@
     aria-label="A point reached by steps across and steps up, and the same steps after both directions have turned"
   >
     <path class="grid" [d]="grid(-5.2, -4.6, 10.4, 9.2)" />
+    <path class="axis" [d]="axes(-5.2, -4.6, 10.4, 9.2)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.24" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <path class="ring" d="M-5 0H5M0 -4.4V4.4" />
     <path class="ring" [d]="'M0 0H' + across + 'V' + -up" />
     <circle class="ring" r="0.13" [cx]="across" [cy]="-up" />

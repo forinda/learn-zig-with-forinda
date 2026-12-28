@@ -1,7 +1,7 @@
 {{-- An arrow, and the arrow of length 1 that points the same way (the Length and direction page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   let across = state(3)
   let up = state(2)
   const len = () => Math.hypot(across, up)
@@ -12,6 +12,8 @@
     len() === 0
       ? 'length 0: it points nowhere'
       : `length ${len().toFixed(2)}, direction (${ux().toFixed(2)}, ${uy().toFixed(2)})`
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-4, 4), ticks(-3, 3), 0.21)
 </script>
 
 <figure class="play">
@@ -21,6 +23,10 @@
     aria-label="An arrow from the middle, a circle of radius 1, and the arrow of length 1 that points the same way"
   >
     <path class="grid" [d]="grid(-4.6, -3.6, 9.2, 7.2)" />
+    <path class="axis" [d]="axes(-4.6, -3.6, 9.2, 7.2)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.21" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <path class="ring" d="M-4.4 0H4.4M0 -3.4V3.4" />
     <circle class="ring" r="1" />
     <path class="goal" [d]="'M0 0L' + across + ' ' + -up" />

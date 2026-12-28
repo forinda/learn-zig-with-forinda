@@ -2,7 +2,7 @@
      Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
   let steps = state(60)
   let years = state(2)
   let start = state(4)
@@ -33,6 +33,8 @@
     Math.max(...places.map(([x, y]) => Math.hypot(x, y))).toFixed(1)
   const lost = () => planet(true)
   const kept = () => planet(false)
+  // Numbered axes, so a reader takes the figure's values off the picture rather than off the controls.
+  const axisNumbers = plane(ticks(-8, 8), ticks(-6, 6), 0.41)
 </script>
 
 <figure class="play">
@@ -42,6 +44,10 @@
     aria-label="Two paths round a sun in the middle: an orange one that spirals out, and a blue one that stays"
   >
     <path class="grid" [d]="grid(-9, -7, 18, 14)" />
+    <path class="axis" [d]="axes(-9, -7, 18, 14)" />
+    @for (n of axisNumbers; track n.text + n.anchor) {
+      <text class="axis-num" font-size="0.41" [x]="n.x" [y]="n.y" [text-anchor]="n.anchor">{{ n.text }}</text>
+    }
     <polyline class="path" [points]="line(lost())" />
     <polyline class="goal" [points]="line(kept())" />
     <circle class="rider" r="0.25" cx="0" cy="0" />

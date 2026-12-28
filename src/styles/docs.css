@@ -654,6 +654,36 @@ figure.diagram svg {
   vector-effect: non-scaling-stroke;
   opacity: 0.16;
 }
+/* The two axes of a figure drawn on a Cartesian plane, and the numbers along them: darker than the grid, so a reader
+   can see where zero is and read a point's two numbers straight off the picture.
+
+   Neither class sets a font size. These figures are drawn in the units of the maths they show - the Distance page's
+   grid runs from -6 to 8 - so one size cannot suit them all, and each figure sets `font-size` on the text itself.
+   (`.tick`, the size used by the charts, is 1.7px and belongs to figures whose viewBox is tens of units wide.) */
+.play .axis,
+.maths-figure .axis {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.7;
+}
+/* `text.axis-num`, not `.axis-num`: `.play text:not([fill])` above sets every unfilled label to --fg, and it would
+   otherwise win on specificity and paint the axis numbers as brightly as the point's own label - `.play text.axis-num`
+   ties with it and loses, being earlier in this file, so the `svg` is load-bearing. They are a scale to read against,
+   so they sit back from the figure. */
+.play svg text.axis-num,
+.maths-figure text.axis-num {
+  fill: var(--muted);
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.play svg text.axis-point,
+.maths-figure text.axis-point {
+  fill: var(--brand);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 /* Bars, for the three figures on Choosing words well: one bar is one piece the model offers. `ghost` is the share
    before a cut and `grew` the same piece after it; `outside` and `tail` are pieces a cut leaves out. */
 .play .bar {
@@ -891,6 +921,24 @@ figure.diagram svg {
 .maths-figure .inner {
   fill: var(--accent-soft);
   stroke: var(--brand);
+}
+/* One of the four copies of the triangle in a proof-by-area figure. Tinted away from `.inner`, the middle square, so
+   the four are countable by eye: the figure's whole argument is that the corners and the middle are different
+   pieces of one area. */
+.maths-figure .tri {
+  fill: var(--muted);
+  fill-opacity: 0.22;
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-opacity: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+.maths-figure .grid {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.16;
 }
 
 /* Formulas (MathML, made at build time: vite.config.ts). A wide one scrolls on its own, not the page. Brackets and roots

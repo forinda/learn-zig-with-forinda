@@ -40,32 +40,45 @@ The number that gives 25 when multiplied by itself is the **square root** of 25,
 
 ## Why it's true
 
-Don't take it on trust. Draw a large square with sides of `along + up`, and put four copies of the triangle in its
-corners, so that their long sides make a tilted square in the middle:
+Don't take it on trust. The proof is a picture, and you check it by counting the same area twice.
 
-<svg class="maths-figure" viewBox="-0.2 -0.2 7.4 7.4" role="img" aria-label="A square with sides of 3 + 4, four copies of the triangle in its corners, and a tilted square with sides of 5 in the middle"><path class="edge" d="M0 0H7V7H0Z" /><path class="inner" d="M3 0L7 3L4 7L0 4Z" /></svg>
+Draw a square whose side is `along + up` — here 3 + 4, so 7 by 7. Put one copy of our triangle in each corner, every
+copy turned a quarter turn from the one before. Their long sides then meet and fence off a tilted square in the middle,
+and each side of that middle square is a long side of the triangle: `away`.
 
-Now count the area in two ways:
+<svg class="maths-figure" viewBox="-1.1 -1.1 9.2 9.2" role="img" aria-label="A square 7 by 7 holding four copies of the 3-4-5 triangle in its corners, with a tilted square of side 5 in the middle"><path class="grid" d="M0 0H7M0 1H7M0 2H7M0 3H7M0 4H7M0 5H7M0 6H7M0 7H7M0 0V7M1 0V7M2 0V7M3 0V7M4 0V7M5 0V7M6 0V7M7 0V7" /><path class="tri" d="M0 0H3L0 4Z" /><path class="tri" d="M3 0H7V3Z" /><path class="tri" d="M7 3V7H4Z" /><path class="tri" d="M4 7H0V4Z" /><path class="inner" d="M3 0L7 3L4 7L0 4Z" /><path class="edge" d="M0 0H7V7H0Z" /><text class="axis-num" font-size="0.42" x="1.5" y="-0.35" text-anchor="middle">3</text><text class="axis-num" font-size="0.42" x="5" y="-0.35" text-anchor="middle">4</text><text class="axis-num" font-size="0.42" x="7.35" y="1.7" text-anchor="start">3</text><text class="axis-num" font-size="0.42" x="7.35" y="5.3" text-anchor="start">4</text><text class="axis-point" font-size="0.5" x="5.65" y="1.2" text-anchor="middle">5</text><text class="axis-point" font-size="0.5" x="3.5" y="3.9" text-anchor="middle">25</text></svg>
+
+Count the big square two ways.
+
+**Straight across:** it is 7 by 7, so 49.
+
+**Piece by piece:** four triangles and the middle. A right-angled triangle is half the rectangle around it, so each one
+is 3 × 4 / 2 = 6, and the four together are 24. The middle is `away` by `away`. The pieces come to 24 + $\text{away}^2$.
+
+Both counts measure the same square, so they are the same number:
 
 $$
 \begin{aligned}
-\text{the large square} &= (\text{along} + \text{up})^2 = 7 \times 7 = 49 \\
-\text{its parts} &= 4 \text{ triangles} + \text{the middle} = 4 \times 6 + \text{away}^2 = 24 + \text{away}^2
+49 &= 24 + \text{away}^2 \\
+\text{so} \quad \text{away}^2 &= 25
 \end{aligned}
 $$
 
-A triangle's area is half of along × up: here 3 × 4 / 2 = 6. Both ways count the same area, so $\text{away}^2$ is 49 - 24 = 25.
-With letters instead of 3 and 4 it goes the same way:
+And 25 is 9 + 16, which is $3^2 + 4^2$ — the theorem, for this triangle.
+
+Now notice what the counting never used: that the sides were 3 and 4. Call them `a` and `b` and do it again. The big
+square is $(a + b)^2$, which multiplies out to $a^2 + 2ab + b^2$. Each triangle is $ab / 2$, so four of them are $2ab$,
+and the pieces come to $2ab + \text{away}^2$. Setting the two counts equal:
 
 $$
 \begin{aligned}
-(a + b)^2 &= a^2 + 2ab + b^2 \\
-4 \text{ triangles} + \text{away}^2 &= 2ab + \text{away}^2 \\
-\text{so} \quad \text{away}^2 &= a^2 + b^2
+a^2 + 2ab + b^2 &= 2ab + \text{away}^2 \\
+a^2 + b^2 &= \text{away}^2
 \end{aligned}
 $$
 
-The `2ab` is on both sides and drops out. Nothing here depended on 3 and 4, so it holds for every right-angled triangle.
+The $2ab$ was on both sides, so it drops out, and what is left is the theorem — for every right-angled triangle, not
+only for 3 and 4.
 
 ## From any point to any other
 
