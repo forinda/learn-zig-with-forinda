@@ -21,6 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        # The whole history: scripts/page-dates.ts reads each page's first and last commit out of it for the
+        # datePublished and dateModified in its JSON-LD, and a shallow checkout has neither to read.
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:

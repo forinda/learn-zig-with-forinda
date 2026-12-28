@@ -6,25 +6,52 @@ const Matrix = @import("matrix.zig").Matrix;
 // #region strongest
 /// A direction that a matrix only stretches, and how much: an eigenvector and its eigenvalue.
 pub fn Pair(comptime size: usize) type {
-    return struct { stretch: f64, direction: [size]f64, rounds: usize };
+    return struct {
+        stretch: f64,
+        direction: [size]f64,
+        rounds: usize,
+        /// False when no starting direction settled: the answer is the last guess, not an eigenpair. A matrix whose
+        /// two strongest stretches are the same size apart from their sign has no single strongest direction, and
+        /// this method cannot find one however long it runs.
+        settled: bool = true,
+    };
 }
 
 /// The direction that gets stretched most, for a matrix that's its own mirror image (`m[i][j] == m[j][i]`): use it again and
 /// again, and make the arrow 1 long each time.
 pub fn strongest(comptime size: usize, m: Matrix(size, size)) Pair(size) {
-    var v: [size]f64 = undefined;
-    for (&v, 1..) |*number, i| number.* = 1 / @as(f64, @floatFromInt(i)); // not in line with any special direction, one hopes
-    v = unit(v);
-    for (1..10_000) |round| {
-        const moved = m.move(v);
-        const next = unit(moved);
-        // Twice in a row the same, or exactly turned round: it has arrived.
-        const same = 1 - @abs(dot(next, v)) < 1e-15;
-        const stretch = dot(moved, v);
-        v = next;
-        if (same) return .{ .stretch = stretch, .direction = v, .rounds = round };
+    // One starting direction is not always enough. A start the matrix sends to zero stays zero for ever, and the
+    // answer that comes back is a stretch of 0 in no direction at all: the covariance of the rows [1, -2] and
+    // [-1, 2] does that to the first start below, and its real answer is 5. And where the two strongest stretches
+    // are the same size with opposite signs, the arrow swings between two directions and never settles, however
+    // long it is left. So each start is tried in turn, and the first that settles is the answer. The first start
+    // is the one this has always used, so a matrix that worked before gives the same answer, to the last digit.
+    var attempt: usize = 0;
+    while (attempt <= size) : (attempt += 1) {
+        var v: [size]f64 = @splat(0);
+        if (attempt == 0) {
+            for (&v, 1..) |*number, i| number.* = 1 / @as(f64, @floatFromInt(i)); // not in line with any special direction, one hopes
+        } else {
+            v[attempt - 1] = 1; // along one axis, which no two of these share
+        }
+        v = unit(v);
+        const sent = m.move(v);
+        if (dot(sent, sent) == 0) continue; // this start is sent to zero: nothing to iterate on
+        for (1..10_000) |round| {
+            const moved = m.move(v);
+            const next = unit(moved);
+            // Twice in a row the same, or exactly turned round: it has arrived.
+            const same = 1 - @abs(dot(next, v)) < 1e-15;
+            const stretch = dot(moved, v);
+            v = next;
+            if (same) return .{ .stretch = stretch, .direction = v, .rounds = round };
+        }
     }
-    return .{ .stretch = dot(m.move(v), v), .direction = v, .rounds = 10_000 };
+    // Nothing settled from any start. Saying so is the point: a stretch returned from here has not been checked
+    // against the matrix, and treating it as an eigenvalue is how a wrong number gets believed.
+    var v: [size]f64 = @splat(0);
+    v[0] = 1;
+    return .{ .stretch = dot(m.move(v), v), .direction = v, .rounds = 10_000, .settled = false };
 }
 
 /// The matrix without what it does in this direction. Then the second strongest is the strongest.
@@ -85,6 +112,33 @@ test "the matrix only stretches its own directions" {
     }
     // They stand at right angles to each other.
     try std.testing.expectApproxEqAbs(0, dot(first.direction, second.direction), 1e-6);
+}
+
+test "a start the matrix flattens is not the answer" {
+    // The covariance of the rows [1, -2] and [-1, 2]. The first start lies in a direction this sends to zero, so
+    // every round after it stayed zero and the answer that came back was a stretch of 0 pointing nowhere.
+    const m: Matrix(2, 2) = .{ .numbers = .{ .{ 1, -2 }, .{ -2, 4 } } };
+    const pair = strongest(2, m);
+    try std.testing.expect(pair.settled);
+    try std.testing.expectApproxEqAbs(@as(f64, 5), pair.stretch, 1e-9);
+    // And it really is a direction the matrix only stretches.
+    const moved = m.move(pair.direction);
+    for (moved, pair.direction) |after, before| {
+        try std.testing.expectApproxEqAbs(pair.stretch * before, after, 1e-9);
+    }
+}
+
+test "two stretches of the same size, one each way, still give an answer that holds" {
+    // Stretches of 1 and -1: the arrow swings between two directions from the usual start and never settles, so
+    // what used to come back after ten thousand rounds was 0.6, which the matrix does not stretch anything by.
+    const m: Matrix(2, 2) = .{ .numbers = .{ .{ 1, 0 }, .{ 0, -1 } } };
+    const pair = strongest(2, m);
+    try std.testing.expect(pair.settled);
+    try std.testing.expectApproxEqAbs(@as(f64, 1), @abs(pair.stretch), 1e-12);
+    const moved = m.move(pair.direction);
+    for (moved, pair.direction) |after, before| {
+        try std.testing.expectApproxEqAbs(pair.stretch * before, after, 1e-12);
+    }
 }
 
 test "all stretches together are the sum of the diagonal" {

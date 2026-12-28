@@ -2,6 +2,9 @@
 // and any site-wide JSON-LD, so this is where things that depend on the route go.
 import { breadcrumbs as trail } from 'clarusjs/seo'
 import { sections } from './groups.ts'
+// When each page was first written and last changed, read out of git by scripts/page-dates.ts. A page the file
+// does not know, because it is new or because the checkout was shallow, simply says nothing about its dates.
+import pageDates from './page-dates.json' with { type: 'json' }
 
 /** What clarusjs hands the transform: the route it is serving, and the source file it came from. */
 type Page = { route: string; path: string }
@@ -76,12 +79,19 @@ function structured(head: string, route: string) {
   const description = descriptionOf(head)
   if (!name) return head
 
+  const when: { datePublished?: string; dateModified?: string } =
+    (pageDates as Record<string, { datePublished: string; dateModified: string }>)[
+      route.replace(/\/+$/, '') || '/'
+    ] ?? {}
+
   const common = {
     '@context': 'https://schema.org',
     '@type': '',
     name,
     description: description || undefined,
     url: site + route,
+    datePublished: when.datePublished,
+    dateModified: when.dateModified,
     inLanguage: 'en',
     isAccessibleForFree: true,
     about: zig,
