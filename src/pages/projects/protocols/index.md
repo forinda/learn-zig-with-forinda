@@ -70,5 +70,14 @@ Each of the five carries at least one thing that only showed up because the code
 - HPACK's commonest insertion names a header the table already holds, so copying after eviction reads freed
   memory back into the table under a name that looks almost right.
 
+::: details How the five fit together, if you want the whole argument first
+Steps 1 and 2 are the two things that happen before any request: a name becomes an address, and two ends agree on
+a key. Step 3 is the behaviour of the link underneath both.
+
+Steps 4 and 5 are a question and its answer. HTTP/2 puts many conversations on one connection and leaves one
+delay behind; QUIC removes that delay by not using TCP. Read them in that order or the answer arrives before the
+question.
+:::
+
 Start with [a resolver](/projects/protocols/01-dns), or with [how networks work](/guide/networking/55-how-networks-work)
 if you have not opened a socket before.

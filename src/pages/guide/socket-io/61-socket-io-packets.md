@@ -10,7 +10,7 @@ step: 61-socket-io-packets
 
 ::: tip Part of a larger subject
 These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
-specification — are laid out together in [Networking, end to end](/projects/protocols/).
+specification — are laid out together in [Networking, end to end](/projects/protocols).
 :::
 
 Engine.IO carries messages. Socket.IO gives them meaning: **events** with names, and **acknowledgements**, answers

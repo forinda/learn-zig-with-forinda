@@ -10,7 +10,7 @@ step: 60-engine-io
 
 ::: tip Part of a larger subject
 These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
-specification — are laid out together in [Networking, end to end](/projects/protocols/).
+specification — are laid out together in [Networking, end to end](/projects/protocols).
 :::
 
 The board can already stream a race over a WebSocket. But every browser page that wants live data would need its

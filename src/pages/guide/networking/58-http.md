@@ -10,7 +10,7 @@ step: 58-http
 
 ::: tip Part of a larger subject
 These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
-specification — are laid out together in [Networking, end to end](/projects/protocols/).
+specification — are laid out together in [Networking, end to end](/projects/protocols).
 :::
 
 The board speaks its own line protocol, which is fine for `nc` and for programs written to speak it. Everything else

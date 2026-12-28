@@ -10,7 +10,7 @@ step: 55-ip-and-subnets
 
 ::: tip Part of a larger subject
 These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
-specification — are laid out together in [Networking, end to end](/projects/protocols/).
+specification — are laid out together in [Networking, end to end](/projects/protocols).
 :::
 
 The rest of this part writes servers: a socket, `accept`, bytes in and out. That's the top of a tall stack, and
