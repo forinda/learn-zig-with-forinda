@@ -110,11 +110,3 @@ Add that: given a payload larger than the window, send as much as fits, hold the
 `update` is called. Then write the test that proves the bytes arrive in order and none are lost or repeated. The
 interesting case is a payload split across three windows rather than two.
 
-## Stretch
-
-HPACK's dynamic table is a list, and `insert` puts entries at the front — which moves every other entry along.
-
-The deeper question is whether that matters: the table holds at most 4,096 bytes, so a few dozen entries. Measure
-before you optimise. Insert a hundred thousand headers, time it, then replace the list with a ring buffer and
-time that. Report both, and if the difference is nothing, say so — that is the more useful finding, and it is the
-one this table's size suggests you will get.

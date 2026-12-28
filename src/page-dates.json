@@ -489,7 +489,7 @@
   },
   "/learn": {
     "datePublished": "2026-12-27T04:50:31.000Z",
-    "dateModified": "2026-12-27T16:46:02.000Z"
+    "dateModified": "2026-12-28T03:44:27.000Z"
   },
   "/learn/angles/01-distance": {
     "datePublished": "2026-12-26T01:59:58.000Z",
@@ -1050,6 +1050,22 @@
   "/learn/pixel-art/37-save-and-use": {
     "datePublished": "2026-12-26T06:42:33.000Z",
     "dateModified": "2026-12-26T06:42:33.000Z"
+  },
+  "/learn/protocols/01-dns": {
+    "datePublished": "2026-12-28T03:44:27.000Z",
+    "dateModified": "2026-12-28T03:54:35.000Z"
+  },
+  "/learn/protocols/02-tls": {
+    "datePublished": "2026-12-28T03:54:35.000Z",
+    "dateModified": "2026-12-28T04:01:30.000Z"
+  },
+  "/learn/protocols/03-congestion": {
+    "datePublished": "2026-12-28T04:01:30.000Z",
+    "dateModified": "2026-12-28T04:07:12.000Z"
+  },
+  "/learn/protocols/04-http2": {
+    "datePublished": "2026-12-28T04:07:12.000Z",
+    "dateModified": "2026-12-28T04:10:36.000Z"
   },
   "/learn/redis-server/01-resp": {
     "datePublished": "2026-12-01T15:26:50.000Z",
@@ -1622,6 +1638,22 @@
   "/projects/neural-network/10-a-writer": {
     "datePublished": "2026-12-26T01:59:58.000Z",
     "dateModified": "2026-12-26T01:59:58.000Z"
+  },
+  "/projects/protocols/01-dns": {
+    "datePublished": "2026-12-28T03:44:27.000Z",
+    "dateModified": "2026-12-28T03:49:13.000Z"
+  },
+  "/projects/protocols/02-tls": {
+    "datePublished": "2026-12-28T03:54:35.000Z",
+    "dateModified": "2026-12-28T03:54:35.000Z"
+  },
+  "/projects/protocols/03-congestion": {
+    "datePublished": "2026-12-28T04:01:30.000Z",
+    "dateModified": "2026-12-28T04:01:30.000Z"
+  },
+  "/projects/protocols/04-http2": {
+    "datePublished": "2026-12-28T04:07:12.000Z",
+    "dateModified": "2026-12-28T04:10:36.000Z"
   },
   "/projects/redis-server/01-resp": {
     "datePublished": "2026-12-01T15:26:50.000Z",

@@ -1,8 +1,61 @@
+diff --git src/main.zig src/main.zig
+--- src/main.zig
++++ src/main.zig
+@@ -1,4 +1,4 @@
+-//! net: a resolver, a handshake, the link beneath them, and many conversations down one connection.
++//! net: a resolver, a handshake, the link beneath them, and streams that no longer wait on each other.
+ //!
+ //!     net
+ //!
+@@ -13,6 +13,7 @@ const link = @import("link.zig");
+ const congestion = @import("congestion.zig");
+ const h2 = @import("h2.zig");
+ const hpack = @import("hpack.zig");
++const quic = @import("quic.zig");
+ 
+ pub fn main(init: std.process.Init) !void {
+     const io = init.io;
+@@ -142,6 +143,42 @@ pub fn main(init: std.process.Init) !void {
+     try out.print("  {d} frames arrived and waited, across {d} streams\n", .{ cost.delayed_frames, cost.delayed_streams });
+     try out.writeAll("  the second stream lost nothing and still waited: that is head-of-line blocking\n");
++
++    try out.writeAll("\nQUIC's integers are as long as they need to be:\n");
++    for ([_]u64{ 37, 15_293, 494_878_333, 151_288_809_941_952_652 }) |value| {
++        var enc: std.Io.Writer.Allocating = .init(gpa);
++        defer enc.deinit();
++        try quic.writeVarint(&enc.writer, value);
++        try out.print("  {d:>19}  {d} byte(s)  {x}\n", .{ value, enc.written().len, enc.written() });
++    }
++
++    // The second half of a stream arrives before the first. Handing it over now would give the reader bytes 8
++    // to 15 as though they were the start, so it is held until the gap in front of it is filled.
++    var one: quic.Stream = .init(gpa, 0);
++    defer one.deinit();
++    try one.receive(.{ .stream = 0, .offset = 8, .fin = false, .data = "89abcdef" });
++    try out.print("\nbytes 8 to 15 arrive first; readable so far: \"{s}\"\n", .{one.readable()});
++    try one.receive(.{ .stream = 0, .offset = 0, .fin = false, .data = "01234567" });
++    try out.print("then 0 to 7 arrives and both come at once: \"{s}\"\n", .{one.readable()});
++
++    // The same eight frames and the same lost frame as the step before, over per-stream reassembly.
++    var connection: quic.Connection = .init(gpa);
++    defer connection.deinit();
++    const quic_cost = try connection.deliver(.{ .frames = 8, .lost = 3 });
++    try out.writeAll("\nthe same eight frames, the same loss, counted the same way:\n");
++    try out.print("  over one ordered connection:  {d} frames waiting, across {d} streams\n", .{
++        cost.delayed_frames, cost.delayed_streams,
++    });
++    try out.print("  over per-stream reassembly:   {d} frames waiting, across {d} stream\n", .{
++        quic_cost.delayed_frames, quic_cost.delayed_streams,
++    });
++    try out.writeAll("  the stream that lost nothing now waits for nothing\n");
+ }
+ 
+ /// The ttl of the first answer, for the line that says why the cache let it go.
 diff --git src/quic.zig src/quic.zig
 new file mode 100644
 --- /dev/null
 +++ src/quic.zig
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,257 @@
 +//! QUIC: the same streams as HTTP/2, over UDP, where one stream's loss is nobody else's problem.
 +//!
 +//! The handshake is **not** implemented here. QUIC folds TLS into its transport, which is most of a rewrite of
@@ -217,12 +270,12 @@ new file mode 100644
 +    }
 +
 +    pub fn deinit(connection: *Connection) void {
-+        for (connection.streams.items) |*stream| stream.deinit();
++        for (connection.streams.items) |*each| each.deinit();
 +        connection.streams.deinit(connection.gpa);
 +        connection.* = undefined;
 +    }
 +
-+    pub fn stream(connection: *Connection, id: u62) !*Stream {
++    pub fn open(connection: *Connection, id: u62) !*Stream {
 +        for (connection.streams.items) |*existing| if (existing.id == id) return existing;
 +        try connection.streams.append(connection.gpa, .init(connection.gpa, id));
 +        return &connection.streams.items[connection.streams.items.len - 1];
@@ -234,27 +287,23 @@ new file mode 100644
 +    /// stream it belonged to. Here only the stream that lost something waits, because every other stream's bytes
 +    /// carry their own offsets and need nothing from it.
 +    pub fn deliver(connection: *Connection, pattern: Pattern) !Cost {
-+        var delayed: usize = 0;
-+        var touched: [2]bool = .{ false, false };
-+        const lost_stream = pattern.lost % 2;
 +        for (0..pattern.frames) |i| {
-+            const which = i % 2;
 +            if (i == pattern.lost) continue; // eaten by the link
-+            const s = try connection.stream(@intCast(which));
++            const which: u62 = @intCast(i % 2);
++            const s = try connection.open(which);
 +            // Each frame is four bytes at its own offset within its own stream.
 +            const offset: u62 = @intCast((i / 2) * 4);
-+            try s.receive(.{ .stream = @intCast(which), .offset = offset, .fin = false, .data = "....
-+"[0..4] });
-+            // A frame waits only when its own stream has a gap in front of it.
-+            if (which == lost_stream and i > pattern.lost) {
-+                delayed += 1;
-+                touched[which] = true;
-+            }
++            try s.receive(.{ .stream = which, .offset = offset, .fin = false, .data = "...." });
 +        }
-+        var count: usize = 0;
-+        for (touched) |t| if (t) {
-+            count += 1;
-+        };
-+        return .{ .delayed_frames = delayed, .delayed_streams = count };
++        // Counted from the streams themselves rather than from the pattern: a piece in `waiting` is one that
++        // arrived and cannot be handed over, which is exactly what head-of-line blocking costs.
++        var delayed: usize = 0;
++        var streams: usize = 0;
++        for (connection.streams.items) |*each| {
++            if (each.waiting.items.len == 0) continue;
++            delayed += each.waiting.items.len;
++            streams += 1;
++        }
++        return .{ .delayed_frames = delayed, .delayed_streams = streams };
 +    }
 +};
