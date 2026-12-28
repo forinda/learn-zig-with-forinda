@@ -14,6 +14,9 @@ const truncated_bit = 0x0200;
 /// A pointer is a two-byte offset with its top two bits set, so a length byte of 192 or more is never a length.
 const pointer_mark = 0xc0;
 
+/// The most a whole name may hold. Longer than this is not a name, however the packet spells it.
+const max_name_len = 255;
+
 /// What is being asked about a name. The numbers are the ones on the wire.
 pub const Kind = enum(u16) {
     a = 1,
@@ -95,25 +98,34 @@ pub fn build(gpa: Allocator, question: Question, id: u16) ![]u8 {
 // #region names
 /// Reads the name at `at`, following any pointers, and returns it with the offset just past it.
 ///
-/// A pointer can point to another pointer, so the hops are counted: a name that points at itself would otherwise
-/// be followed for ever. Only the first jump moves the caller's offset, because everything after it is elsewhere
-/// in the packet.
+/// Two rules keep this finite, and both are needed.
+///
+/// Every jump must land strictly before anywhere the read has already been. "Backwards from the pointer itself"
+/// is not enough: a label at offset 33 followed by a pointer at 38 back to 33 points backwards every single time
+/// and still goes round for ever, adding its label on each pass. Holding a floor and lowering it means a packet
+/// can only ever be walked towards its start, so the read runs out of packet.
+///
+/// And the name itself is capped. A DNS name may hold 255 bytes; beyond that it is not a name, whatever the
+/// packet says. Without the cap, a parser builds whatever it is sent, which is how a small packet becomes a large
+/// allocation.
+///
+/// Only the first jump moves the caller's offset, because everything after it is elsewhere in the packet.
 fn readName(gpa: Allocator, packet: []const u8, at: usize) !struct { []const u8, usize } {
     var name: std.Io.Writer.Allocating = .init(gpa);
     errdefer name.deinit();
     var i = at;
     var after: ?usize = null;
-    var hops: usize = 0;
+    var floor = at; // nowhere this read has been, or below, may be jumped to again
     while (true) {
         if (i >= packet.len) return error.Truncated;
         const length = packet[i];
         if (length & pointer_mark == pointer_mark) {
             if (i + 1 >= packet.len) return error.Truncated;
             if (after == null) after = i + 2;
-            i = (@as(usize, length & 0x3f) << 8) | packet[i + 1];
-            hops += 1;
-            // Every hop must land on a shorter packet's worth of jumps; more than that is a loop.
-            if (hops > packet.len / 2) return error.BadName;
+            const target = (@as(usize, length & 0x3f) << 8) | packet[i + 1];
+            if (target >= floor) return error.BadName; // level or forward: this is a cycle, not a name
+            floor = target;
+            i = target;
             continue;
         }
         if (length > 63) return error.BadName;
@@ -122,7 +134,9 @@ fn readName(gpa: Allocator, packet: []const u8, at: usize) !struct { []const u8,
             break;
         }
         if (i + 1 + length > packet.len) return error.Truncated;
-        if (name.written().len != 0) try name.writer.writeByte('.');
+        const dot: usize = if (name.written().len == 0) 0 else 1;
+        if (name.written().len + dot + length > max_name_len) return error.NameTooLong;
+        if (dot == 1) try name.writer.writeByte('.');
         try name.writer.writeAll(packet[i + 1 ..][0..length]);
         i += 1 + length;
     }
@@ -285,6 +299,18 @@ test "a compressed name is followed to where it points" {
 test "a name that points to itself is an error, not a hang" {
     const gpa = std.testing.allocator;
     try std.testing.expectError(error.BadName, parse(gpa, &fixtures.looping_pointer));
+}
+
+test "a name longer than DNS allows is refused before it is built" {
+    // Five labels of 63 bytes is 320, past the 255 a name may hold. Without a total to check, a parser builds
+    // whatever it is sent - and a label followed by a pointer back to it sends that total up without limit.
+    const gpa = std.testing.allocator;
+    try std.testing.expectError(error.NameTooLong, parse(gpa, &fixtures.overlong_name));
+}
+
+test "a label that points back to itself is refused" {
+    const gpa = std.testing.allocator;
+    try std.testing.expectError(error.BadName, parse(gpa, &fixtures.label_then_pointer));
 }
 
 test "an answer count larger than the packet is an error" {

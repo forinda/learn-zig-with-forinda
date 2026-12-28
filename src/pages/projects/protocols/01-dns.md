@@ -74,27 +74,46 @@ replace the tail, so `mail.example.com` can be sent as the label `mail` followed
 
 <<< @/code/projects/net/steps/01-dns/src/dns.zig#names
 
-Two details in there matter more than they look.
+Three details in there matter more than they look.
 
 The first is `after`. Only the first jump moves the caller's position, because everything the pointer leads to is
 somewhere else in the packet — the next record starts just past the pointer, not past the name it found.
 
-The second is `hops`. A pointer can point at another pointer, so a packet can be written whose name points at
-itself. Nothing stops a sender doing that, and a resolver that follows pointers until the name ends never ends:
+The second is `floor`, and it took two attempts to get right. A pointer can point at another pointer, so a packet
+can be written whose name points at itself:
 
 ```
 offset 33:  0xC0 0x21     ← 0x21 is 33: this pointer points at itself
 ```
 
-That is not a packet any server sends by accident, which is exactly why it has to be handled — it is a packet
-somebody sends on purpose. Counting the hops and giving up is the whole defence, and the test for it is the one
-that would otherwise never finish:
+Nothing stops a sender doing that, and a resolver that follows pointers until the name ends never ends. That is
+not a packet any server sends by accident, which is exactly why it has to be handled.
+
+The obvious repair is to demand that pointers go backwards, and it is not enough. Put a label at offset 33 and a
+pointer at 38 that points back to 33:
+
+```
+offset 33:  4 m a i l 0xC0 0x21
+```
+
+Every pass adds `mail` to the name, and every pass the pointer points backwards from itself. The rule is satisfied
+and the loop still turns. What works is a **floor**: each jump must land strictly before anywhere the read has
+already been. A packet can then only be walked towards its start, so the read runs out of packet.
+
+The third is the length of the name itself. A DNS name may hold 255 bytes, and beyond that it is not a name
+whatever the packet says. Without that cap a parser builds whatever it is sent — five labels of 63 bytes make a
+320-byte name out of a packet barely larger — and with a cycle feeding it, a small packet becomes a large
+allocation. The cap is what makes that finite; the floor is what makes it an error rather than a near miss:
 
 ```zig
-test "a name that points to itself is an error, not a hang" {
-    try std.testing.expectError(error.BadName, parse(gpa, &fixtures.looping_pointer));
+test "a label that points back to itself is refused" {
+    try std.testing.expectError(error.BadName, parse(gpa, &fixtures.label_then_pointer));
 }
 ```
+
+Weaken the floor to "backwards from the pointer" and that test does not pass with a different error — it comes
+back `NameTooLong`, because the loop ran until the cap stopped it. The two guards catch different halves of the
+same packet, which is why both are there.
 
 ## Believing the header
 

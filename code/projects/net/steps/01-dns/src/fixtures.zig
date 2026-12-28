@@ -147,3 +147,58 @@ pub const truncated_response = [_]u8{
     0x01, 0x00,
     0x01,
 };
+
+/// A name whose labels are each legal - 63 bytes is the most a label may hold - but which together run past the
+/// 255 bytes a whole name is allowed. Nothing here is a pointer and nothing loops: it is simply longer than a
+/// name may be, and a parser with no total to check against will happily build all of it.
+pub const overlong_name = [_]u8{
+    0x12, 0x34,
+    0x81, 0x80,
+    0x00, 0x01,
+    0x00, 0x00,
+    0x00, 0x00,
+    0x00, 0x00,
+    63, 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a',
+    63, 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a',
+    63, 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a',
+    63, 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a',
+    63, 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a',
+    0,
+    0x00, 0x01,
+    0x00, 0x01,
+};
+
+/// The cycle a hop count alone does not stop: at offset 33 the label "mail", then at 38 a pointer back to 33.
+/// Every time round adds four more bytes to the name, and the pointer always points backwards from itself, so a
+/// rule that only demands pointers go back still follows this one for ever.
+pub const label_then_pointer = [_]u8{
+    0x12, 0x34,
+    0x81, 0x80,
+    0x00, 0x01,
+    0x00, 0x01,
+    0x00, 0x00,
+    0x00, 0x00,
+    3,    'w',
+    'w',  'w',
+    7,    'e',
+    'x',  'a',
+    'm',  'p',
+    'l',  'e',
+    3,    'c',
+    'o',  'm',
+    0,    0x00,
+    0x01, 0x00,
+    0x01,
+    // offset 33: a label, then a pointer back to offset 33
+    4,
+    'm',  'a',
+    'i',  'l',
+    0xc0, 0x21,
+    0x00, 0x01,
+    0x00, 0x01,
+    0x00, 0x00,
+    0x0e, 0x10,
+    0x00, 0x04,
+    93,   184,
+    216,  34,
+};

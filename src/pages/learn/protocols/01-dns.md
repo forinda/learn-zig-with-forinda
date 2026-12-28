@@ -103,9 +103,10 @@ cd code/projects/net/steps/01-dns
 zig build test
 ```
 
-All seven pass. The one worth looking at is `a name that points to itself is an error, not a hang` — take the
-`hops` counter out of `readName` and that test stops failing and starts running for ever, which is the difference
-between a bug you see and a bug you wait for.
+All nine pass. The pair worth looking at is `a name that points to itself is an error, not a hang` and `a label
+that points back to itself is refused`. Weaken the floor in `readName` to "a pointer must go backwards from
+itself" and the second one fails with `NameTooLong` instead: the loop still turned, and only the 255-byte cap
+stopped it. Take the cap out as well and it runs until the packet's own bounds do, building the name all the way.
 
 ### Exercise
 
