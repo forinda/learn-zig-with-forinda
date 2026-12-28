@@ -3,7 +3,9 @@
 // and check every label the same way the browser did, without needing a browser: the placement is pure arithmetic,
 // so it can be pulled out of the template and measured here.
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { plane, ticks } from '../src/grid.ts'
 import { boxesHit, insideViewBox, labelBox, productRuleLabels, shadowLabels, type Label } from '../src/labels.ts'
 
 /** Every value a slider with this range and step can take. */
@@ -56,4 +58,41 @@ test('the product rule figure keeps its labels inside the picture and apart, at 
       for (const b of steps(0, 2, 0.25))
         found.push(...faults(productRuleLabels(h, a, b), viewBox, `h ${h}, u' ${a}, v' ${b}`))
   assert.deepEqual(found.slice(0, 5), [], `${found.length} settings are wrong`)
+})
+
+/**
+ * Every figure that numbers its axes, read out of the component itself: the viewBox it draws in, the tick ranges it
+ * asks `plane` for, and the size it draws them at. Reading the source rather than listing the figures here is what
+ * keeps this test from drifting away from what ships.
+ */
+function numberedFigures() {
+  const dir = new URL('../src/components/', import.meta.url)
+  const out: { name: string; viewBox: [number, number, number, number]; across: number[]; up: number[]; size: number }[] = []
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.tscl'))) {
+    const source = readFileSync(new URL(file, dir), 'utf8')
+    const call = source.match(/plane\(ticks\((-?[\d.]+), (-?[\d.]+)\), ticks\((-?[\d.]+), (-?[\d.]+)\), (-?[\d.]+)\)/)
+    const box = source.match(/viewBox="(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)"/)
+    if (!call || !box) continue
+    const [x, y, w, h] = box.slice(1, 5).map(Number) as [number, number, number, number]
+    const [ax0, ax1, ay0, ay1, size] = call.slice(1, 6).map(Number) as [number, number, number, number, number]
+    out.push({ name: file.replace('.tscl', ''), viewBox: [x, y, w, h], across: ticks(ax0, ax1), up: ticks(ay0, ay1), size })
+  }
+  return out
+}
+
+test('every numbered axis keeps its numbers inside the picture and off each other', () => {
+  const figures = numberedFigures()
+  assert.ok(figures.length >= 30, `found only ${figures.length} numbered figures`)
+  const found: string[] = []
+  for (const figure of figures) {
+    const labels: Label[] = plane(figure.across, figure.up, figure.size).map((n) => ({
+      x: n.x,
+      y: n.y,
+      text: n.text,
+      size: figure.size,
+      anchor: n.anchor as Label['anchor'],
+    }))
+    found.push(...faults(labels, figure.viewBox, figure.name))
+  }
+  assert.deepEqual(found.slice(0, 6), [], `${found.length} numbers are wrong`)
 })

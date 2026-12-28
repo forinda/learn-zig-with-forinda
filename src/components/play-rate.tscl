@@ -1,7 +1,9 @@
 {{-- Steps downhill in a bowl, whose bend decides how large they may be (the Curvature page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-5, 5), ticks(0, 8), 0.27)
   import { browser, onDispose } from 'clarusjs/runtime'
   const LAST = 20
   let bend = state(1)
@@ -72,6 +74,11 @@
     />
     @for (x of path(); track $index) {
       <circle class="rider" r="0.1" [cx]="x" [cy]="-height(x)" />
+    }
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.27" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
     }
   </svg>
   <div class="play-controls">

@@ -2,7 +2,9 @@
      graphs page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-5, 5), ticks(-2, 4), 0.27)
   import { browser, onDispose } from 'clarusjs/runtime'
   const functions = [
     { name: '2x + 1', at: (x: number) => 2 * x + 1 },
@@ -62,6 +64,11 @@
       <circle class="rider" r="0.16" [cx]="x" [cy]="-y()" />
     }
     <circle class="rider" r="0.1" [cx]="x" cy="0" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.27" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     @for (f of functions; track f.name; let i = $index) {

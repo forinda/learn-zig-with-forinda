@@ -1,7 +1,9 @@
 {{-- A line that turns in a cloud of points, with their shadows on it (the Eigenvectors page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-3, 3), ticks(-2, 2), 0.18)
   import { browser, onDispose } from 'clarusjs/runtime'
   // Along 30 degrees the points differ a lot, across it only a little.
   const points = Array.from({ length: 48 }, (_, i) => {
@@ -58,11 +60,17 @@
     aria-label="A slanted cloud of points, a line through its middle, and the shadow of each point on the line"
   >
     <path class="grid" [d]="grid(-4, -3, 8, 6)" />
+    <path class="axis" [d]="axes(-4, -3, 8, 6)" />
     <path class="ring" [d]="drops()" />
     <path class="goal" d="M-6 0H6" [transform]="'rotate(' + -degrees + ')'" />
     @for (p of cloud; track $index) {
       <circle class="dot" r="0.07" [cx]="p[0]" [cy]="-p[1]" />
       <circle class="rider" r="0.07" [cx]="shadow(p)[0]" [cy]="-shadow(p)[1]" />
+    }
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.18" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
     }
   </svg>
   <div class="play-controls">

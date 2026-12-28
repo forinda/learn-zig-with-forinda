@@ -1,7 +1,9 @@
 {{-- The series of e to the power of x, one part more each time (the Curvature page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-4, 2), ticks(-2, 7), 0.18)
   import { browser, onDispose } from 'clarusjs/runtime'
   let parts = state(3)
   let x = state(2)
@@ -59,6 +61,11 @@
     <polyline class="goal" [points]="curve" />
     <polyline class="path" [points]="trace((n) => sum(n, parts))" />
     <circle class="rider" r="0.13" [cx]="x" [cy]="-sum(x, parts)" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.18" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     <label

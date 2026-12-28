@@ -1,7 +1,9 @@
 {{-- A curve with the line and the parabola that fit it at a point (the Curvature page). Styled in docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-3, 3), ticks(-2, 5), 0.18)
   import { browser, onDispose } from 'clarusjs/runtime'
   const functions = [
     {
@@ -71,6 +73,11 @@
     <polyline class="path" [points]="trace((n) => parabola(n - x))" />
     <circle class="rider" r="0.13" [cx]="x" [cy]="-here().at(x)" />
     <path class="ring" [d]="'M' + (x + h) + ' -6V3'" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.18" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     @for (f of functions; track f.name; let i = $index) {

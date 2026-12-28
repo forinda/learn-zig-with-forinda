@@ -2,7 +2,9 @@
      docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-3, 3), ticks(-2, 2), 0.18)
   import { browser, onDispose } from 'clarusjs/runtime'
   // Each matrix with the directions it only stretches, in degrees.
   const matrices = [
@@ -73,6 +75,11 @@
     <circle class="dot" r="0.1" [cx]="moved()[0]" [cy]="-moved()[1]" />
     <path class="path" [d]="'M0 0L' + v()[0] + ' ' + -v()[1]" />
     <circle class="rider" r="0.1" [cx]="v()[0]" [cy]="-v()[1]" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.18" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     @for (one of matrices; track one.name; let i = $index) {

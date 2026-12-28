@@ -2,7 +2,9 @@
      docs.css. --}}
 
 <script lang="ts">
-  import { grid } from '~/grid.ts'
+  import { axes, grid, plane, ticks } from '~/grid.ts'
+  // Numbered axes, so the figure's values can be read off the picture.
+  const axisNumbers = plane(ticks(-5, 5), ticks(-4, 4), 0.27)
   import { browser, onDispose } from 'clarusjs/runtime'
   // Agama's corners, as in agama.zig.
   const AGAMA = [
@@ -88,10 +90,16 @@
     aria-label="Squared paper with a lizard on it, and the same paper moved by a matrix"
   >
     <path class="grid" [d]="grid(-6, -4.5, 12, 9)" />
+    <path class="axis" [d]="axes(-6, -4.5, 12, 9)" />
     <path class="ring" [d]="paper(now())" />
     <polygon class="path" [points]="outline(now())" />
     <path class="goal" [d]="'M0 0L' + now()[0] + ' ' + -now()[1]! + 'M0 0L' + now()[2] + ' ' + -now()[3]!" />
     <circle class="rider" r="0.12" cx="0" cy="0" />
+    @for (number of axisNumbers; track number.text + number.anchor) {
+      <text class="axis-num" font-size="0.27" [x]="number.x" [y]="number.y" [text-anchor]="number.anchor"
+        >{{ number.text }}</text
+      >
+    }
   </svg>
   <div class="play-controls">
     @for (kind of kinds; track kind.name; let i = $index) {
