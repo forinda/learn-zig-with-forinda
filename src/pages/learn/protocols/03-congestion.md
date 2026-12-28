@@ -115,11 +115,3 @@ Add the gentler response for the first case — halve the window but keep sendin
 timeout — and run the table again. Report both tables. The question to answer from your own numbers is which loss
 rates it helps at, and whether it helps at 20%.
 
-## Stretch
-
-Every row of the table uses seed 7. One seed is one draw: the shape is right, but the exact milliseconds are an
-accident of which packets were unlucky.
-
-Run each loss rate across fifty seeds and report the median and the spread. Then decide, from what you find,
-whether the page should quote a single run or a median — and if the spread is wide, whether a reader could be
-misled by the single-run table it quotes now.

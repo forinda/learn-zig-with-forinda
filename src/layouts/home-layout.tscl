@@ -137,7 +137,7 @@
           <p class="track-ends">ends with a release for three systems</p>
         </li>
         <li class="track">
-          <p class="track-count">7 projects, 38 steps</p>
+          <p class="track-count">7 projects, 39 steps</p>
           <h3><a href="/projects/redis-server/01-resp">Projects</a></h3>
           <p>A Redis server, an interpreter, a CPU emulator and a kernel, version control, a key-value database.</p>
           <p class="track-ends">ends with software that runs</p>
@@ -158,7 +158,7 @@
           <p class="track-ends">ends with a model you trained</p>
         </li>
         <li class="track">
-          <p class="track-count">202 lessons</p>
+          <p class="track-count">203 lessons</p>
           <h3><a href="/learn/start/01-install-and-hello">The Course</a></h3>
           <p>Check what you understood: recall, predict, fix a real compiler error, build it yourself.</p>
           <p class="track-ends">ends with it stuck</p>
@@ -179,7 +179,7 @@
         <h2 id="two-sides">Two sides to every topic</h2>
         <p>
           Read a topic, then check that it stuck. Every teaching page has a lesson beside it carrying the same name
-          &mdash; 202 of them, across the language, the projects and the AI.
+          &mdash; 203 of them, across the language, the projects and the AI.
         </p>
       </div>
       <div class="sides">
