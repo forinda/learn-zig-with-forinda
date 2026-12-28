@@ -125,12 +125,3 @@ Then open them out of order, and work out from `nonce` why the second one fails.
 receiver that loses count cannot recover by reading the record — which is why TLS runs over a protocol that does
 not lose or reorder what it carries. That protocol is the subject of the next step.
 
-## Stretch
-
-`seal` allocates a new buffer for every record. A connection sending thousands of small records allocates
-thousands of times, and the sizes are all known in advance: header, body, tag.
-
-Give `seal` a caller-supplied buffer instead — `seal(keys, side, seq, plain, out)` returning the slice of `out`
-it filled, and an error when `out` is too small. Then measure it against the allocating version over ten thousand
-records and report both numbers. If the difference is small, say so: a change that costs an argument and buys
-nothing is worth knowing about too.
