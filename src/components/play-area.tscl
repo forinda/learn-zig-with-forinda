@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { grid } from '~/grid.ts'
+  import { productRuleLabels } from '~/labels.ts'
   import { browser, onDispose } from 'clarusjs/runtime'
   let h = state(1)
   let a = state(1)
@@ -48,22 +49,17 @@
     <rect fill="var(--brand)" fill-opacity="0.3" x="3" y="2" [width]="a * h" [height]="b * h" />
     <path class="goal" d="M0 0H3V2H0Z" />
     {{-- The prose names four pieces - the rectangle, a strip on the right, a strip below, and the corner between
-         them - so the figure has to say which is which. The two strip labels sit outside the shapes they name,
-         because a strip is a sliver when h is small and no label would fit inside it. --}}
-    <text class="axis-point" font-size="0.34" x="1.5" y="-0.16" text-anchor="middle">u</text>
-    <text class="axis-point" font-size="0.34" x="-0.16" y="1.1" text-anchor="end">v</text>
-    @if (a * h > 0.15) {
-      <text class="axis-point" font-size="0.34" [x]="3 + (a * h) / 2" y="-0.16" text-anchor="middle">u’h</text>
-    }
-    @if (b * h > 0.15) {
-      <text class="axis-point" font-size="0.34" x="-0.16" [y]="2 + (b * h) / 2 + 0.12" text-anchor="end">v’h</text>
-    }
-    {{-- Every label stays inside the picture at the sliders' ends. The strip labels ride each strip's own middle,
-         and the corner's sits under it, held off the bottom edge: beside the corner it ran out of the viewBox once
-         u’ = 2 met h = 1.5. --}}
-    @if (a * h > 0.15 && b * h > 0.15) {
-      <text class="axis-num" font-size="0.3" [x]="3 + (a * h) / 2" [y]="Math.min(2 + b * h + 0.4, 5.3)" text-anchor="middle"
-        >the corner</text
+         them - so the figure has to say which is which. Where each one goes is worked out in ~/labels.ts, which
+         tests/labels.test.ts sweeps over every setting of the three sliders: twice a label here has left the
+         picture or landed on another one at a setting the default view never shows. --}}
+    @for (label of productRuleLabels(h, a, b); track label.text) {
+      <text
+        [class]="label.muted ? 'axis-num' : 'axis-point'"
+        [font-size]="label.size"
+        [x]="label.x"
+        [y]="label.y"
+        [text-anchor]="label.anchor"
+        >{{ label.text }}</text
       >
     }
   </svg>
