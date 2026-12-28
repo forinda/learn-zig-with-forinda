@@ -46,6 +46,7 @@ const projects = [
   { title: 'Version control', icon: 'layers' },
   { title: 'An emulator and a kernel', icon: 'terminal' },
   { title: 'A neural network', icon: 'sparkles' },
+  { title: 'Protocols from scratch', icon: 'panel' },
 ] as const
 
 /** The stages of Maths for graphics, in order (its section's groups, and the Course's after the projects). */

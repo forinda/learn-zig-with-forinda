@@ -222,6 +222,19 @@ export const projects: Project[] = [
       'I can train a model and judge how good it is',
     ],
   },
+  {
+    slug: 'protocols',
+    code: 'net',
+    title: 'Protocols from scratch',
+    summary:
+      'DNS, TLS, congestion control, HTTP/2 and QUIC, each read off the wire and written from its specification: the protocols every program uses and few people have opened.',
+    art: '/art/agama-protocols.svg',
+    buildsOn: ['networking', 'memory', 'structure'],
+    competencies: [
+      'I can implement a network protocol from its specification',
+      'I can explain why a protocol is shaped the way it is, and measure it',
+    ],
+  },
 ]
 
 /** The stages of Maths for graphics, beside the course: angles, vectors, motion and colour, and drawing with them. All

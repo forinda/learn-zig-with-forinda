@@ -1,6 +1,6 @@
 ---
 title: "The Course"
-description: "Every course in one place: 190 lessons across the language, six projects, the maths behind graphics and AI from scratch. Pick the one you want and start."
+description: "Every course in one place: 204 lessons across the language, seven projects, the maths behind graphics and AI from scratch. Pick the one you want and start."
 sidebar: "false"
 ---
 

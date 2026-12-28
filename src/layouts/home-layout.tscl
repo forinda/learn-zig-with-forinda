@@ -137,7 +137,7 @@
           <p class="track-ends">ends with a release for three systems</p>
         </li>
         <li class="track">
-          <p class="track-count">6 projects, 35 steps</p>
+          <p class="track-count">7 projects, 40 steps</p>
           <h3><a href="/projects/redis-server/01-resp">Projects</a></h3>
           <p>A Redis server, an interpreter, a CPU emulator and a kernel, version control, a key-value database.</p>
           <p class="track-ends">ends with software that runs</p>
@@ -158,7 +158,7 @@
           <p class="track-ends">ends with a model you trained</p>
         </li>
         <li class="track">
-          <p class="track-count">199 lessons</p>
+          <p class="track-count">204 lessons</p>
           <h3><a href="/learn/start/01-install-and-hello">The Course</a></h3>
           <p>Check what you understood: recall, predict, fix a real compiler error, build it yourself.</p>
           <p class="track-ends">ends with it stuck</p>
@@ -179,7 +179,7 @@
         <h2 id="two-sides">Two sides to every topic</h2>
         <p>
           Read a topic, then check that it stuck. Every teaching page has a lesson beside it carrying the same name
-          &mdash; 199 of them, across the language, the projects and the AI.
+          &mdash; 204 of them, across the language, the projects and the AI.
         </p>
       </div>
       <div class="sides">
@@ -256,7 +256,7 @@
         <p class="eyebrow">Start at km 0</p>
         <h2 id="route-title">If you want one order, here it is</h2>
         <p>
-          Thirteen parts build Tour and teach the language. After the finish: six projects, the maths behind graphics,
+          Thirteen parts build Tour and teach the language. After the finish: seven projects, the maths behind graphics,
           and AI from a first formula to a model that writes stories.
         </p>
         <ol class="first-steps">
