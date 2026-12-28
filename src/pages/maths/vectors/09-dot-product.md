@@ -57,7 +57,11 @@ $$
 That's the formula from [Adding angles](/maths/angles/06-adding-angles), with a minus. So for two unit arrows, the dot product is the
 **cosine of the angle between them**: 1 when they agree, 0 at a quarter turn, -1 when they're opposite.
 
-If the arrows are longer, the answer grows with both lengths. $|a|$ is short for "the length of a":
+If the arrows are longer, the answer grows with both lengths, and it is worth seeing why rather than taking it.
+Making an arrow twice as long doubles both of its numbers, so it doubles every product in the sum, so it doubles the
+whole dot product - and the same holds for the other arrow. Write each arrow as its length times a 1-long arrow
+pointing the same way, and those two lengths come straight out of the sum, leaving the cosine of the angle behind.
+$|a|$ is short for "the length of a":
 
 $$
 a \cdot b = |a| \times |b| \times \cos(\text{angle between them})
