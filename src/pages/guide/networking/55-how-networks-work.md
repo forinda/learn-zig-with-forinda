@@ -8,6 +8,11 @@ step: 55-ip-and-subnets
 
 # How networks work
 
+::: tip Part of a larger subject
+These nine steps and five more — DNS, TLS 1.3, congestion control, HTTP/2 and QUIC, each written from its
+specification — are laid out together in [Networking, end to end](/projects/protocols/).
+:::
+
 The rest of this part writes servers: a socket, `accept`, bytes in and out. That's the top of a tall stack, and
 the stack is worth knowing before you build on it. When a connection is "refused" in one case and "times out" in
 another, when a server works on your laptop and nobody else can reach it, when a message arrives in pieces, the
