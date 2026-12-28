@@ -77,7 +77,7 @@ code with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Win
 12. **Socket.IO and a web server**: Engine.IO and Socket.IO built in Zig, served by a web server of your own: the race, live, in a browser.
 13. **Shipping**: Profiling, making it faster where it matters, release builds for every system, and handing it over.
 
-After the finish come six projects, built the same way:
+After the finish come seven projects, built the same way:
 
 | Project | What you build |
 |---|---|
