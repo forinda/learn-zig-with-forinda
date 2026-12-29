@@ -299,6 +299,30 @@
     "datePublished": "2026-12-29T06:34:11.000Z",
     "dateModified": "2026-12-29T06:34:11.000Z"
   },
+  "/contests/geometry/01-cross-product": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/02-which-side": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/03-intersection": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/04-hull": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/05-sweep": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/practice": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
   "/contests/numbers/01-sieve": {
     "datePublished": "2026-12-29T07:34:19.000Z",
     "dateModified": "2026-12-29T07:34:19.000Z"
@@ -370,6 +394,30 @@
   "/contests/shortest-paths/practice": {
     "datePublished": "2026-12-29T06:10:59.000Z",
     "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/strings/01-hashing": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/02-borders": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/03-z-function": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/04-suffix-arrays": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/05-repeats": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/practice": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
   },
   "/guide": {
     "datePublished": "2026-12-27T05:22:38.000Z",
@@ -1015,6 +1063,26 @@
     "datePublished": "2026-12-29T06:34:11.000Z",
     "dateModified": "2026-12-29T06:34:11.000Z"
   },
+  "/learn/geometry/01-cross-product": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/02-which-side": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/03-intersection": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/04-hull": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/05-sweep": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
   "/learn/image-processing/38-pictures-from-files": {
     "datePublished": "2026-12-26T06:48:21.000Z",
     "dateModified": "2026-12-26T06:51:48.000Z"
@@ -1486,6 +1554,26 @@
   "/learn/stories/40-a-kv-cache": {
     "datePublished": "2026-12-27T06:33:44.000Z",
     "dateModified": "2026-12-27T15:29:00.000Z"
+  },
+  "/learn/strings/01-hashing": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/02-borders": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/03-z-function": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/04-suffix-arrays": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/05-repeats": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
   },
   "/learn/structure/10-structs": {
     "datePublished": "2026-11-27T22:44:11.000Z",
