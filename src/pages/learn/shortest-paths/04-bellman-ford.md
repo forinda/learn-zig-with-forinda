@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why $n - 1$ rounds and not some other number?
 - [ ] Because each round fixes one node
-- [x] Because a shortest path visits at most $n$ nodes, so it has at most $n - 1$ edges, and the $k$th round
-  settles every shortest path of $k$ edges or fewer
+- [x] Because a shortest path visits at most $n$ nodes, so it has at most $n - 1$ edges, and the $k$th round settles every shortest path of $k$ edges or fewer
 - [ ] Because the graph has at most $n - 1$ cycles
 - [ ] Because it matches Dijkstra's heap depth
 
@@ -38,8 +37,7 @@ That is the definition of a reachable negative cycle, and it is the question Dij
 
 ::: quiz Why does `findNegativeCycle` start every distance at 0 instead of one source at 0?
 - [ ] To avoid overflow
-- [x] It makes every node a source at once, so a cycle anywhere in the graph is found, not only one the source
-  can reach
+- [x] It makes every node a source at once, so a cycle anywhere in the graph is found, not only one the source can reach
 - [ ] Because the distances are not used afterwards
 - [ ] To make the first round cheaper
 
@@ -48,8 +46,7 @@ The two functions answer different questions, and the starting state is where th
 
 ::: quiz Why step back $n$ times along the predecessors before walking the cycle?
 - [ ] To reach the lowest-numbered node of the cycle
-- [x] Because the round-$n$ witness may only be reachable from the cycle, and $n$ steps cannot stay on a path of
-  fewer than $n$ nodes, so they must end inside it
+- [x] Because the round-$n$ witness may only be reachable from the cycle, and $n$ steps cannot stay on a path of fewer than $n$ nodes, so they must end inside it
 - [ ] To undo the last round's relaxations
 - [ ] Because the predecessor array is one-indexed
 
@@ -58,8 +55,7 @@ Without it, the walk can start on the tail leading into the cycle and never clos
 
 ## Predict
 
-::: quiz Edges `0→1` costing 4, `2→3` costing −5, `3→2` costing −5. The source is 0. What does `bellmanFord`
-return?
+::: quiz Edges `0→1` costing 4, `2→3` costing −5, `3→2` costing −5. The source is 0. What does `bellmanFord` return?
 
 - [x] A round count — the cycle between 2 and 3 is negative but nothing from 0 reaches it
 - [ ] `null`, because the graph contains a negative cycle
@@ -86,8 +82,7 @@ return;
 ```
 
 - [ ] It should run `count` rounds, not `count - 1`
-- [x] There is no round $n$ — the rounds settle the distances but nothing afterwards asks whether another round
-  would still improve something
+- [x] There is no round $n$ — the rounds settle the distances but nothing afterwards asks whether another round would still improve something
 - [ ] It must track predecessors
 - [ ] `unreached` should be `maxInt(i64)`
 

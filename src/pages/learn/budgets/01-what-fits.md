@@ -57,8 +57,7 @@ The judge compiles with optimisations. Timing a debug build is how people conclu
 
 ## Predict
 
-::: quiz `steps(.n_cubed, 10_000_000)` has to be worked out as $10^{21}$, which a `u64` cannot hold. What does this
-version return?
+::: quiz `steps(.n_cubed, 10_000_000)` has to be worked out as $10^{21}$, which a `u64` cannot hold. What does this version return?
 
 ```zig
 fn mul(a: u64, b: u64) u64 {

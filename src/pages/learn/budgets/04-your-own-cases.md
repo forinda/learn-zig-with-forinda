@@ -56,8 +56,7 @@ It is a cheap way to be wrong less often, which is not the same as being right.
 
 ## Predict
 
-::: quiz `findDisagreement` is run against the *correct* solution with 20,000 tries. What does it return, and what
-would it mean if it returned a case?
+::: quiz `findDisagreement` is run against the *correct* solution with 20,000 tries. What does it return, and what would it mean if it returned a case?
 
 - [x] `null` — and a case would mean either Kadane's is wrong or the brute force is
 - [ ] A case, because random testing always eventually finds one

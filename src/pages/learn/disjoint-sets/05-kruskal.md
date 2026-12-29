@@ -82,8 +82,7 @@ return total;
 
 - [ ] It takes edges in the wrong order
 - [ ] It should check `connected` after joining
-- [x] It never counts how many edges it took, so it cannot tell a spanning tree from a forest and returns the weight
-  of whatever it managed to connect
+- [x] It never counts how many edges it took, so it cannot tell a spanning tree from a forest and returns the weight of whatever it managed to connect
 - [ ] It needs the early exit to be correct
 
 It is correct on every connected graph, which is exactly what hand-written examples look like. The returned number

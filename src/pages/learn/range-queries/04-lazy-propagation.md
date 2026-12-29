@@ -37,16 +37,14 @@ This is why the technique is stated for sums specifically. A different operation
 
 ::: quiz At width 1, the plain loop was ten times faster than the lazy tree. Why?
 - [ ] The tree has to push pending changes down
-- [x] A single value is one memory write, against a walk down a tree — the tree's cost is overhead the loop does not
-  have
+- [x] A single value is one memory write, against a walk down a tree — the tree's cost is overhead the loop does not have
 - [ ] The measurement at width 1 is dominated by noise
 - [ ] The lazy tree is only correct for wide ranges
 
 The crossover is around a width of a thousand, and it is measured rather than derived.
 :::
 
-::: quiz In the width table, 1000 updates each covering the **entire** array took 0.008 ms together, against 43 ms
-for the plain loop. Why is the gap so extreme?
+::: quiz In the width table, 1000 updates each covering the **entire** array took 0.008 ms together, against 43 ms for the plain loop. Why is the gap so extreme?
 - [ ] The compiler removes the update
 - [x] The range matches the root's range exactly, so the update stops at one node
 - [ ] The pending array is already warm in cache
@@ -83,8 +81,7 @@ fn push(self: LazySum, node: usize, lo: usize, hi: usize) void {
 ```
 
 - [ ] It should apply to the node itself as well
-- [x] `self.pending[node] = 0` — without it the change is pushed down again on every later visit, adding it
-  repeatedly
+- [x] `self.pending[node] = 0` — without it the change is pushed down again on every later visit, adding it repeatedly
 - [ ] The midpoint should be `(lo + hi) / 2`
 - [ ] It must not return early when `lo == hi`
 
