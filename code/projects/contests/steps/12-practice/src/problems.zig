@@ -213,8 +213,9 @@ test "problem 6: turning the sort around turns the answer around" {
         .{ .a = 1, .b = 2, .weight = 2 },
         .{ .a = 0, .b = 2, .weight = 5 },
     };
-    var p: [3]u32 = undefined;
-    var z: [3]u32 = undefined;
+    // Four wide, because the second call below has four nodes: the function slices these to `count`.
+    var p: [4]u32 = undefined;
+    var z: [4]u32 = undefined;
     try testing.expectEqual(@as(?i64, 7), maxSpanningTree(3, &edges, &p, &z));
 
     var apart = [_]Edge{.{ .a = 0, .b = 1, .weight = 3 }};

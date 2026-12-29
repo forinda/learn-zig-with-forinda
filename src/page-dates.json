@@ -227,6 +227,54 @@
     "datePublished": "2026-12-29T04:08:24.000Z",
     "dateModified": "2026-12-29T04:08:24.000Z"
   },
+  "/contests/disjoint-sets/01-connected-or-not": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/02-union-by-size": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/03-path-compression": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/04-almost-constant": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/05-kruskal": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/practice": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/range-queries/01-when-nothing-changes": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
+  },
+  "/contests/range-queries/02-fenwick-trees": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T04:58:25.000Z"
+  },
+  "/contests/range-queries/03-segment-trees": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
+  },
+  "/contests/range-queries/04-lazy-propagation": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
+  },
+  "/contests/range-queries/05-choosing": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
+  },
+  "/contests/range-queries/practice": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T04:58:25.000Z"
+  },
   "/guide": {
     "datePublished": "2026-12-27T05:22:38.000Z",
     "dateModified": "2026-12-29T01:40:15.000Z"
@@ -751,6 +799,26 @@
     "datePublished": "2026-12-26T16:38:51.000Z",
     "dateModified": "2026-12-26T16:38:51.000Z"
   },
+  "/learn/disjoint-sets/01-connected-or-not": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/02-union-by-size": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/03-path-compression": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/04-almost-constant": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/05-kruskal": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
   "/learn/drawing/27-lines-on-pixels": {
     "datePublished": "2026-12-26T05:42:24.000Z",
     "dateModified": "2026-12-26T05:48:47.000Z"
@@ -1118,6 +1186,26 @@
   "/learn/protocols/05-quic": {
     "datePublished": "2026-12-28T04:25:51.000Z",
     "dateModified": "2026-12-28T04:37:56.000Z"
+  },
+  "/learn/range-queries/01-when-nothing-changes": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
+  },
+  "/learn/range-queries/02-fenwick-trees": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T04:58:25.000Z"
+  },
+  "/learn/range-queries/03-segment-trees": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
+  },
+  "/learn/range-queries/04-lazy-propagation": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
+  },
+  "/learn/range-queries/05-choosing": {
+    "datePublished": "2026-12-29T04:58:25.000Z",
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/learn/redis-server/01-resp": {
     "datePublished": "2026-12-01T15:26:50.000Z",
