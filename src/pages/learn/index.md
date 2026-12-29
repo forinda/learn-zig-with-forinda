@@ -12,4 +12,7 @@ Guide page, with the code for that step beside them.
 Pick a course below, or [see where you are](/learn/progress). Nothing is locked: start anywhere, and each course says
 what it assumes.
 
+The Course is not a sixth subject. Every lesson belongs to a page in one of the other tracks, so this is the one
+place on the site with no new material of its own - only a check on whether the reading stuck.
+
 <course-list />
