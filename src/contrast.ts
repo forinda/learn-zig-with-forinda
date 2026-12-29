@@ -51,13 +51,36 @@ export function contrast(a: Rgb, b: Rgb): number {
  * Light is what `:root` sets before the dark block; dark is everything after the first mention of the dark scheme,
  * which is where the stylesheet's three dark selectors live. A property set more than once in a mode keeps the last
  * value, as the cascade would.
+ *
+ * `--accent: var(--td-accent, oklch(...))` reads as its fallback. That is not a convenience: off a section - the
+ * home page - the fallback is exactly what renders, so it is the base palette, and reading it keeps the accent
+ * pairs in the sweep instead of letting them drop out the moment the declaration gained a `var()`.
  */
 export function tokens(css: string, mode: 'light' | 'dark'): Map<string, Rgb> {
   const darkFrom = css.search(/prefers-color-scheme:\s*dark/)
   const text = darkFrom < 0 ? css : mode === 'light' ? css.slice(0, darkFrom) : css.slice(darkFrom)
   const found = new Map<string, Rgb>()
-  for (const [, name, l, c, h] of text.matchAll(/(--[a-z-]+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g)) {
+  const declaration = /(--[a-z-]+):\s*(?:var\(\s*--[a-z-]+\s*,\s*)?oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g
+  for (const [, name, l, c, h] of text.matchAll(declaration)) {
     found.set(name, oklch(Number(l), Number(c), Number(h)))
   }
   return found
+}
+
+/** An `oklch(l c h)` string as linear sRGB. */
+export function parseOklch(value: string): Rgb {
+  const m = value.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/)
+  if (!m) throw new Error(`not an oklch colour: ${value}`)
+  return oklch(Number(m[1]), Number(m[2]), Number(m[3]))
+}
+
+/**
+ * `color-mix(in oklab, a <share>, b)`, which is how theme-docs tints a section's accent into its soft form.
+ *
+ * Mixing in oklab rather than oklch is the theme's own choice and it matters: oklch interpolates the hue angle, so
+ * mixing a gold into a blue-tinted dark background swings it through green on the way.
+ */
+export function mixOklab(a: Rgb, b: Rgb, share: number): Rgb {
+  const at = (x: number, y: number) => x * share + y * (1 - share)
+  return { r: at(a.r, b.r), g: at(a.g, b.g), b: at(a.b, b.b) }
 }
