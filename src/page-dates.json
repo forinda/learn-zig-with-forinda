@@ -203,6 +203,30 @@
     "datePublished": "2026-12-29T03:31:35.000Z",
     "dateModified": "2026-12-29T03:31:35.000Z"
   },
+  "/contests/budgets/01-what-fits": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/contests/budgets/02-measuring": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/contests/budgets/03-reading-input": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/contests/budgets/04-your-own-cases": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/contests/budgets/05-the-hidden-constant": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/contests/budgets/practice": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
   "/guide": {
     "datePublished": "2026-12-27T05:22:38.000Z",
     "dateModified": "2026-12-29T01:40:15.000Z"
@@ -582,6 +606,26 @@
   "/learn/basics/09-text-on-the-road": {
     "datePublished": "2026-11-27T21:50:19.000Z",
     "dateModified": "2026-12-26T02:15:01.000Z"
+  },
+  "/learn/budgets/01-what-fits": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/learn/budgets/02-measuring": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/learn/budgets/03-reading-input": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/learn/budgets/04-your-own-cases": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
+  },
+  "/learn/budgets/05-the-hidden-constant": {
+    "datePublished": "2026-12-29T04:08:24.000Z",
+    "dateModified": "2026-12-29T04:08:24.000Z"
   },
   "/learn/build-system/47-how-zig-build-works": {
     "datePublished": "2026-12-01T00:36:26.000Z",
