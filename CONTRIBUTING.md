@@ -10,7 +10,9 @@ on it before you write it.
   from running real code with Zig 0.17.0, quoted exactly. Don't write an output you haven't seen. If you change code,
   run it again and update what the page quotes.
 - **Steps are complete projects.** `code/steps/NN-slug/` (and a project's `code/projects/<name>/steps/NN-slug/`) must
-  build and pass `zig build test` on its own, on Linux, macOS and Windows. A step changes the one before it by the lesson's concept, and nothing else.
+  build and pass `zig build test` on its own. CI checks that on Linux and Windows; the macOS leg is out while hosted
+  arm64 runners never get a machine, so a macOS-only difference is on you to catch. A step changes the one before it
+  by the lesson's concept, and nothing else.
 - **A fix flows forward.** A bug in step 20 is usually also in steps 21 to 67. Fix it in the first step that has it,
   then carry it through the rest (below).
 - **Keep the game light.** Tour teaches; it isn't trying to be a full cycling simulator. Prefer the smallest change
@@ -73,7 +75,7 @@ pnpm diffs       # if any step changed
 pnpm build       # the site builds, links resolve
 ```
 
-CI runs the same on Linux, macOS and Windows. In the pull request, say what you changed and why, and paste any output
+CI runs the same on Linux and Windows. In the pull request, say what you changed and why, and paste any output
 you quote from a run.
 
 ## License of contributions

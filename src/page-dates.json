@@ -825,7 +825,7 @@
   },
   "/learn/budgets/01-what-fits": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T14:53:41.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/budgets/02-measuring": {
     "datePublished": "2026-12-29T04:08:24.000Z",
@@ -969,7 +969,7 @@
   },
   "/learn/disjoint-sets/01-connected-or-not": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T14:53:41.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/disjoint-sets/02-union-by-size": {
     "datePublished": "2026-12-29T04:27:53.000Z",
@@ -977,7 +977,7 @@
   },
   "/learn/disjoint-sets/03-path-compression": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T14:53:41.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/disjoint-sets/04-almost-constant": {
     "datePublished": "2026-12-29T04:27:53.000Z",
@@ -985,7 +985,7 @@
   },
   "/learn/disjoint-sets/05-kruskal": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T14:53:41.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/drawing/27-lines-on-pixels": {
     "datePublished": "2026-12-26T05:42:24.000Z",
@@ -1009,23 +1009,23 @@
   },
   "/learn/dynamic-programming/01-recurrences": {
     "datePublished": "2026-12-29T07:09:05.000Z",
-    "dateModified": "2026-12-29T07:09:05.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/dynamic-programming/02-subsequences": {
     "datePublished": "2026-12-29T07:09:05.000Z",
-    "dateModified": "2026-12-29T07:09:05.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/dynamic-programming/03-grids": {
     "datePublished": "2026-12-29T07:09:05.000Z",
-    "dateModified": "2026-12-29T07:09:05.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/dynamic-programming/04-intervals": {
     "datePublished": "2026-12-29T07:09:05.000Z",
-    "dateModified": "2026-12-29T07:09:05.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/dynamic-programming/05-subsets": {
     "datePublished": "2026-12-29T07:09:05.000Z",
-    "dateModified": "2026-12-29T07:09:05.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/emulator-and-kernel/01-a-cpu": {
     "datePublished": "2026-12-01T18:14:24.000Z",
@@ -1069,63 +1069,63 @@
   },
   "/learn/flows/01-what-gets-through": {
     "datePublished": "2026-12-29T06:34:11.000Z",
-    "dateModified": "2026-12-29T06:34:11.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/flows/02-edmonds-karp": {
     "datePublished": "2026-12-29T06:34:11.000Z",
-    "dateModified": "2026-12-29T06:34:11.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/flows/03-min-cut": {
     "datePublished": "2026-12-29T06:34:11.000Z",
-    "dateModified": "2026-12-29T06:34:11.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/flows/04-matching": {
     "datePublished": "2026-12-29T06:34:11.000Z",
-    "dateModified": "2026-12-29T06:34:11.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/flows/05-modelling": {
     "datePublished": "2026-12-29T06:34:11.000Z",
-    "dateModified": "2026-12-29T06:34:11.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/geometry/01-cross-product": {
     "datePublished": "2026-12-29T08:20:48.000Z",
-    "dateModified": "2026-12-29T08:20:48.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/geometry/02-which-side": {
     "datePublished": "2026-12-29T08:20:48.000Z",
-    "dateModified": "2026-12-29T08:20:48.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/geometry/03-intersection": {
     "datePublished": "2026-12-29T08:20:48.000Z",
-    "dateModified": "2026-12-29T08:20:48.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/geometry/04-hull": {
     "datePublished": "2026-12-29T08:20:48.000Z",
-    "dateModified": "2026-12-29T08:20:48.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/geometry/05-sweep": {
     "datePublished": "2026-12-29T08:20:48.000Z",
-    "dateModified": "2026-12-29T08:20:48.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/greedy-and-games/01-exchange": {
     "datePublished": "2026-12-29T10:36:36.000Z",
-    "dateModified": "2026-12-29T10:36:36.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/greedy-and-games/02-when-it-fails": {
     "datePublished": "2026-12-29T10:36:36.000Z",
-    "dateModified": "2026-12-29T10:36:36.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/greedy-and-games/03-nim": {
     "datePublished": "2026-12-29T10:36:36.000Z",
-    "dateModified": "2026-12-29T10:36:36.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/greedy-and-games/04-losing-positions": {
     "datePublished": "2026-12-29T10:36:36.000Z",
-    "dateModified": "2026-12-29T10:36:36.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/greedy-and-games/05-grundy": {
     "datePublished": "2026-12-29T10:36:36.000Z",
-    "dateModified": "2026-12-29T10:36:36.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/image-processing/38-pictures-from-files": {
     "datePublished": "2026-12-26T06:48:21.000Z",
@@ -1393,23 +1393,23 @@
   },
   "/learn/numbers/01-sieve": {
     "datePublished": "2026-12-29T07:34:19.000Z",
-    "dateModified": "2026-12-29T07:34:19.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/numbers/02-gcd": {
     "datePublished": "2026-12-29T07:34:19.000Z",
-    "dateModified": "2026-12-29T07:34:19.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/numbers/03-modular": {
     "datePublished": "2026-12-29T07:34:19.000Z",
-    "dateModified": "2026-12-29T07:34:19.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/numbers/04-counting": {
     "datePublished": "2026-12-29T07:34:19.000Z",
-    "dateModified": "2026-12-29T07:34:19.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/numbers/05-remainders": {
     "datePublished": "2026-12-29T07:34:19.000Z",
-    "dateModified": "2026-12-29T07:34:19.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/pixel-art/32-small-pixels": {
     "datePublished": "2026-12-26T06:17:00.000Z",
@@ -1601,23 +1601,23 @@
   },
   "/learn/strings/01-hashing": {
     "datePublished": "2026-12-29T07:58:51.000Z",
-    "dateModified": "2026-12-29T07:58:51.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/strings/02-borders": {
     "datePublished": "2026-12-29T07:58:51.000Z",
-    "dateModified": "2026-12-29T07:58:51.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/strings/03-z-function": {
     "datePublished": "2026-12-29T07:58:51.000Z",
-    "dateModified": "2026-12-29T07:58:51.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/strings/04-suffix-arrays": {
     "datePublished": "2026-12-29T07:58:51.000Z",
-    "dateModified": "2026-12-29T07:58:51.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/strings/05-repeats": {
     "datePublished": "2026-12-29T07:58:51.000Z",
-    "dateModified": "2026-12-29T07:58:51.000Z"
+    "dateModified": "2026-12-29T15:01:15.000Z"
   },
   "/learn/structure/10-structs": {
     "datePublished": "2026-11-27T22:44:11.000Z",
