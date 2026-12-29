@@ -9,9 +9,20 @@ const Fenwick = @import("fenwick.zig").Fenwick;
 const LazySum = @import("lazy.zig").LazySum;
 
 /// Problem 1. Range sums on an array that never changes. A prefix table, and nothing more.
-pub fn staticRangeSum(xs: []const i64, prefix: []i64, lo: usize, hi: usize) i64 {
+///
+/// Fill `prefix`, which is one longer than `xs`, so that `prefix[i]` is the total of the first `i` values.
+pub fn buildPrefix(xs: []const i64, prefix: []i64) void {
+    std.debug.assert(prefix.len == xs.len + 1);
     prefix[0] = 0;
     for (xs, 0..) |x, i| prefix[i + 1] = prefix[i] +% x;
+}
+
+/// Answer one query against a table `buildPrefix` already filled. Two reads and a subtraction.
+///
+/// Building and querying are separate on purpose: the problem says the array never changes, so the table is built
+/// once and every query is O(1). Rebuilding inside this function would make `q` queries O(nq) and throw away the
+/// whole point of the structure.
+pub fn staticRangeSum(prefix: []const i64, lo: usize, hi: usize) i64 {
     return prefix[hi] -% prefix[lo];
 }
 
@@ -88,6 +99,12 @@ pub fn rangeAddRangeSum(
 /// The obvious answer asks `prefixSum` for each count in turn, or binary-searches it: log n queries of log n each.
 /// A Fenwick tree can be walked directly instead, trying one bit of the answer at a time from the top down, which
 /// is a single log n descent.
+///
+/// The total of every value must fit in an i64, not only each value on its own. `Fenwick.fill` adds with wrapping,
+/// so a total past the limit silently becomes negative, the comparison below then reads as "this block is small
+/// enough", and `remaining -= ...` overflows: a trap in Debug and ReleaseSafe, a wrong answer in ReleaseFast.
+/// With values bounded by `v` and a length of `n`, that means `n * v` must fit; a wider tree type is the fix when
+/// it does not.
 pub fn firstPrefixAtLeast(f: Fenwick, target: i64) ?usize {
     if (target <= 0) return 0;
     var position: usize = 0;
@@ -107,12 +124,26 @@ pub fn firstPrefixAtLeast(f: Fenwick, target: i64) ?usize {
 
 const testing = std.testing;
 
-test "problem 1: a worked example" {
+test "problem 1: one table, many queries" {
     const xs = [_]i64{ 3, 1, 4, 1, 5 };
     var prefix: [6]i64 = undefined;
-    try testing.expectEqual(@as(i64, 14), staticRangeSum(&xs, &prefix, 0, 5));
-    try testing.expectEqual(@as(i64, 5), staticRangeSum(&xs, &prefix, 1, 3));
-    try testing.expectEqual(@as(i64, 0), staticRangeSum(&xs, &prefix, 2, 2));
+    buildPrefix(&xs, &prefix); // once
+    try testing.expectEqualSlices(i64, &[_]i64{ 0, 3, 4, 8, 9, 14 }, &prefix);
+
+    try testing.expectEqual(@as(i64, 14), staticRangeSum(&prefix, 0, 5));
+    try testing.expectEqual(@as(i64, 5), staticRangeSum(&prefix, 1, 3));
+    try testing.expectEqual(@as(i64, 0), staticRangeSum(&prefix, 2, 2));
+}
+
+test "problem 6: the largest total the descent can take" {
+    // The precondition is that the total fits in an i64, not merely each value. At the limit it still works.
+    const xs = [_]i64{ std.math.maxInt(i64) - 1, 1 };
+    var tree: [3]i64 = undefined;
+    const f = Fenwick.init(&tree);
+    f.fill(&xs);
+    try testing.expectEqual(@as(?usize, 1), firstPrefixAtLeast(f, 1));
+    // The total is exactly maxInt, so every target an i64 can hold is reachable and none of them returns null.
+    try testing.expectEqual(@as(?usize, 2), firstPrefixAtLeast(f, std.math.maxInt(i64)));
 }
 
 test "problem 2: updates land before the queries are answered" {

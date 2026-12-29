@@ -13,7 +13,8 @@ pub fn main(init: std.process.Init) !void {
     const xs = [_]i64{ 3, 1, 4, 1, 5 };
     var prefix: [6]i64 = undefined;
     try out.print("values                  {any}\n", .{xs});
-    try out.print("sum of [1, 4)           {d}\n", .{problems.staticRangeSum(&xs, &prefix, 1, 4)});
+    problems.buildPrefix(&xs, &prefix);
+    try out.print("sum of [1, 4)           {d}\n", .{problems.staticRangeSum(&prefix, 1, 4)});
     try out.print("smallest in [1, 4)      {d}\n", .{problems.staticRangeMin(&xs, 1, 4)});
     try out.print("inversions              {d}\n", .{problems.countInversionsBrute(&xs)});
 

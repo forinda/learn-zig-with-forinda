@@ -253,7 +253,7 @@
   },
   "/contests/range-queries/01-when-nothing-changes": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/contests/range-queries/02-fenwick-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
@@ -261,15 +261,15 @@
   },
   "/contests/range-queries/03-segment-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/contests/range-queries/04-lazy-propagation": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/contests/range-queries/05-choosing": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/contests/range-queries/practice": {
     "datePublished": "2026-12-29T04:58:25.000Z",
@@ -1189,7 +1189,7 @@
   },
   "/learn/range-queries/01-when-nothing-changes": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/learn/range-queries/02-fenwick-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
@@ -1197,15 +1197,15 @@
   },
   "/learn/range-queries/03-segment-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/learn/range-queries/04-lazy-propagation": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/learn/range-queries/05-choosing": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:31:22.000Z"
   },
   "/learn/redis-server/01-resp": {
     "datePublished": "2026-12-01T15:26:50.000Z",
