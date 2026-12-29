@@ -12,15 +12,26 @@ export const CODE = fileURLToPath(new URL('../code/', import.meta.url))
 export const STEPS = join(CODE, 'steps')
 
 /** Where steps live: the course's (code/steps, diffs in code/diffs) and each project's (code/projects/<name>/steps,
- * diffs in code/projects/<name>/diffs). `name` prefixes a project's steps in output ("kv/01-log"). */
-export type StepRoot = { name: string; steps: string; diffs: string }
+ * diffs in code/projects/<name>/diffs). `name` prefixes a project's steps in output ("kv/01-log").
+ *
+ * `diffs` is undefined for a track that keeps none. Every other track is one program growing a step at a time, so
+ * the patch between two steps is the lesson; Contests is a body of technique, where each step is a different
+ * algorithm and the patch from Dijkstra to Bellman-Ford is a rewrite rather than something to read. */
+export type StepRoot = { name: string; steps: string; diffs?: string }
+
+/** Tracks whose steps do not build on each other, so no diffs are written or checked for them. */
+const NO_DIFFS = new Set(['contests'])
 
 export function stepRoots(code = CODE): StepRoot[] {
   const projects = join(code, 'projects')
   const own = existsSync(projects) ? readdirSync(projects).filter((p) => existsSync(join(projects, p, 'steps'))).sort() : []
   return [
     { name: '', steps: join(code, 'steps'), diffs: join(code, 'diffs') },
-    ...own.map((p) => ({ name: `${p}/`, steps: join(projects, p, 'steps'), diffs: join(projects, p, 'diffs') })),
+    ...own.map((p) => ({
+      name: `${p}/`,
+      steps: join(projects, p, 'steps'),
+      diffs: NO_DIFFS.has(p) ? undefined : join(projects, p, 'diffs'),
+    })),
   ]
 }
 
