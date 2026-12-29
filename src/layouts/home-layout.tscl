@@ -158,19 +158,19 @@
           <p class="track-ends">ends with a model you trained</p>
         </li>
         <li class="track">
-          <p class="track-count">224 lessons</p>
+          <p class="track-count">229 lessons</p>
           <h3><a href="/learn/start/01-install-and-hello">The Course</a></h3>
           <p>Check what you understood: recall, predict, fix a real compiler error, build it yourself.</p>
           <p class="track-ends">ends with it stuck</p>
         </li>
         <li class="track">
-          <p class="track-count">10 stages, 20 steps</p>
+          <p class="track-count">10 stages, 25 steps</p>
           <h3><a href="/contests/budgets/01-what-fits">Contests</a></h3>
           <p>
             The algorithms competitive programming assumes you already know, built from nothing. Every complexity
             claim here is a number you can reproduce by running the step.
           </p>
-          <p class="track-ends">4 of 10 stages written</p>
+          <p class="track-ends">5 of 10 stages written</p>
         </li>
       </ul>
     </div>
@@ -182,7 +182,7 @@
         <h2 id="two-sides">Two sides to every topic</h2>
         <p>
           Read a topic, then check that it stuck. Every teaching page has a lesson beside it carrying the same name
-          &mdash; 224 of them, across the language, the projects, the AI and the contest algorithms.
+          &mdash; 229 of them, across the language, the projects, the AI and the contest algorithms.
         </p>
       </div>
       <div class="sides">
