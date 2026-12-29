@@ -1,22 +1,23 @@
 {{-- A track's own page: every part, project, section or stage in it, with what it covers, how many steps it has, and
-     where to read it and where to check yourself. One component for /guide, /projects, /maths and /ai; the counts come
+     where to read it and where to check yourself. One component for /guide, /projects, /maths, /ai and /contests; the counts come
      from the pages, so they cannot drift. Styled in docs.css. --}}
-@import { ai, maths, parts, projects } from '~/course.ts'
+@import { ai, contests, maths, parts, projects } from '~/course.ts'
 @import pages from 'virtual:theme-docs/pages'
 
 <script lang="ts">
   const props = defProps<{
-    /** Which track: guide, projects, maths or ai. */
+    /** Which track: guide, projects, maths, ai or contests. */
     track: string
   }>()
 
-  const units = { guide: parts, projects, maths, ai }[props.track] ?? []
+  const units = { guide: parts, projects, maths, ai, contests }[props.track] ?? []
   // What one of this track's units is called, and what a step in it is called.
   const names = {
     guide: { unit: 'Part', step: 'steps' },
     projects: { unit: 'Project', step: 'steps' },
     maths: { unit: 'Section', step: 'steps' },
     ai: { unit: 'Stage', step: 'steps' },
+    contests: { unit: 'Stage', step: 'steps' },
   }[props.track] ?? { unit: 'Part', step: 'steps' }
 
   // A unit's pages in one section, in order.

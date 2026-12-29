@@ -16,6 +16,7 @@ export const sections = {
   projects: 'Projects',
   maths: 'Maths', // short, like `ai`: the sidebar's switch gives each section an equal slice of 300 px
   ai: 'AI', // short: the header holds all six on a tablet
+  contests: 'Contests',
   learn: 'Course',
 } as const
 
@@ -38,6 +39,7 @@ export const accents = {
   projects: { light: 'oklch(0.5 0.15 150)', dark: 'oklch(0.78 0.11 150)' },
   maths: { light: 'oklch(0.49 0.13 195)', dark: 'oklch(0.78 0.11 195)' },
   ai: { light: 'oklch(0.5 0.19 300)', dark: 'oklch(0.78 0.12 300)' },
+  contests: { light: 'oklch(0.5 0.17 350)', dark: 'oklch(0.8 0.11 350)' },
 } as const satisfies Partial<Record<SectionKey, { light: string; dark: string }>>
 
 /** The 13 parts, in order (the Guide's and the Course's groups). */
@@ -95,11 +97,26 @@ const ai = [
   { title: 'Engineer', icon: 'panel' },
 ] as const
 
+/** The stages of Contests, in order (its section's groups, and the Course's after the AI stages). */
+const contests = [
+  { title: 'Problems and budgets', icon: 'chart' },
+  { title: 'Disjoint sets', icon: 'layers' },
+  { title: 'Range queries', icon: 'table' },
+  { title: 'Shortest paths', icon: 'pointer' },
+  { title: 'Flows and matching', icon: 'form' },
+  { title: 'Dynamic programming', icon: 'grid' },
+  { title: 'Numbers', icon: 'book' },
+  { title: 'Strings', icon: 'message' },
+  { title: 'Geometry', icon: 'image' },
+  { title: 'Greedy and games', icon: 'sparkles' },
+] as const
+
 export const groups = {
   start: [{ title: 'Welcome', icon: 'rocket' }],
   guide: parts,
   projects,
   maths,
   ai,
-  learn: [...parts, ...projects, ...maths, ...ai],
+  contests,
+  learn: [...parts, ...projects, ...maths, ...ai, ...contests],
 } as const satisfies Record<SectionKey | 'start', G>

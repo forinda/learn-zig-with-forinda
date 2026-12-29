@@ -86,6 +86,29 @@ const aiPage = (d: Data, issues: Issue[]) => {
   stepName(d, issues)
 }
 
+/**
+ * A Contests page: like a maths or AI page, plus the level it asks of the reader.
+ *
+ * The level is a promise about effort, and it is what makes a second route through the track possible: every stage
+ * has at least one warm-up, so reading the warm-up of all ten meets every subject for a tenth of the work. A page
+ * that forgot to say would quietly drop out of that route, so the build refuses it.
+ */
+export const LEVELS = ['warm-up', 'standard', 'hard'] as const
+
+const contestsPage = (d: Data, issues: Issue[]) => {
+  page(groups.contests.map((g) => g.title))(d, issues)
+  stepName(d, issues)
+  if (!LEVELS.includes(d.level as (typeof LEVELS)[number]))
+    issues.push({ message: `Expected one of: ${LEVELS.join(', ')}`, path: ['level'] })
+}
+
+/** A stage's practice page: paired with that stage's practice step, and carrying no level of its own, because the
+ * problems on it set their own and span the three. */
+const contestsPractice = (d: Data, issues: Issue[]) => {
+  page(groups.contests.map((g) => g.title))(d, issues)
+  stepName(d, issues)
+}
+
 /** The Course's own page: a listing, not a lesson, so it has no group, order or step. */
 const coursePick = (d: Data, issues: Issue[]) => {
   text(d, 'title', issues)
@@ -118,12 +141,15 @@ export const schemas = {
   'projects/index.md': schema(coursePick),
   'maths/index.md': schema(coursePick),
   'ai/index.md': schema(coursePick),
+  'contests/index.md': schema(coursePick),
   'guide/**/*.md': schema(guidePage),
   'projects/**/index.md': schema(coursePick), // a track's own hub, before its steps: the first match wins
   'projects/**/*.md': schema(projectPage),
   'maths/**/*.md': schema(mathsPage),
   'ai/**/notes.md': schema(notesPage), // before the steps: the first match wins
   'ai/**/*.md': schema(aiPage),
+  'contests/**/practice.md': schema(contestsPractice), // before the steps: the first match wins
+  'contests/**/*.md': schema(contestsPage),
   'learn/index.md': schema(coursePick), // before the lessons: the first match wins
   'learn/**/*.md': schema(lesson),
   'start/**/*.md': schema(startPage),

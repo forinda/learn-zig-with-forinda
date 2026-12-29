@@ -66,7 +66,8 @@ export function displayDiff(prev: string, cur: string): string {
 }
 
 /** Writes every step's display diff (each step after the first); returns the file names written. */
-export function writeDiffs(steps: string, diffs: string): string[] {
+export function writeDiffs(steps: string, diffs: string | undefined): string[] {
+  if (!diffs) return []
   mkdirSync(diffs, { recursive: true })
   const names = listSteps(steps)
   return names.slice(1).map((name, i) => {
@@ -75,8 +76,10 @@ export function writeDiffs(steps: string, diffs: string): string[] {
   })
 }
 
-/** The display diffs that are missing or differ from what the steps give now. */
-export function staleDiffs(steps: string, diffs: string): string[] {
+/** The display diffs that are missing or differ from what the steps give now. A track that keeps no diffs has none
+ * to be stale. */
+export function staleDiffs(steps: string, diffs: string | undefined): string[] {
+  if (!diffs) return []
   const names = listSteps(steps)
   return names.slice(1).flatMap((name, i) => {
     const file = join(diffs, `${name}.diff`)
@@ -87,7 +90,7 @@ export function staleDiffs(steps: string, diffs: string): string[] {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
-  const shown = (root: { diffs: string }, f: string) => relative(join(STEPS, '..', '..'), join(root.diffs, f))
+  const shown = (root: { diffs?: string }, f: string) => relative(join(STEPS, '..', '..'), join(root.diffs!, f))
   if (args[0] === '--check') {
     let stale = 0
     for (const root of stepRoots()) {

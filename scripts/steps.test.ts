@@ -45,6 +45,22 @@ test('writeDiffs writes one display diff per step after the first; staleDiffs fi
   assert.deepEqual(staleDiffs(steps, diffs), ['02-b.diff'])
 })
 
+test('a root with no diffs folder keeps none: Contests steps are separate algorithms, not one growing program', () => {
+  const { steps } = scratch()
+  // writeDiffs and staleDiffs are told there is nowhere to write by being given no diffs path at all
+  assert.deepEqual(writeDiffs(steps, undefined), [])
+  assert.deepEqual(staleDiffs(steps, undefined), [])
+})
+
+test('stepRoots gives the contests root no diffs path, so pnpm diffs skips it', () => {
+  const contests = stepRoots().find((r) => r.name === 'contests/')
+  assert.ok(contests, 'no contests root')
+  assert.equal(contests.diffs, undefined)
+  for (const root of stepRoots().filter((r) => r.name !== 'contests/')) {
+    assert.ok(root.diffs, `${root.name || 'the guide'} should keep its diffs`)
+  }
+})
+
 test('carry applies a fix to every step after the given one', () => {
   const { steps } = scratch()
   const patch = join(steps, '..', 'fix.diff')
