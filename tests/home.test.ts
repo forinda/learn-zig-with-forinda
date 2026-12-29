@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { ai, maths, parts, projects } from '../src/course.ts'
+import { ai, contests, maths, parts, projects } from '../src/course.ts'
 import { mdUnder } from './rules.ts'
 
 const LAYOUT = fileURLToPath(new URL('../src/layouts/home-layout.tscl', import.meta.url))
@@ -28,7 +28,7 @@ test('the track counts match the pages they describe', () => {
     `${maths.length} sections, ${under('maths')} steps`,
     `${ai.length} stages, ${under('ai')} steps`,
     `${under('learn')} lessons`,
-    'coming',
+    `${contests.length} stages, ${under('contests')} steps`,
   ]
   assert.deepEqual(counts, want)
 })
@@ -37,7 +37,7 @@ test('the lesson total in the Guide-and-Course section matches the lessons', () 
   const lessons = under('learn')
   assert.match(
     layout,
-    new RegExp(`${lessons} of them, across the language, the projects and the AI`),
+    new RegExp(`${lessons} of them, across the language, the projects, the AI and the contest algorithms`),
     `the "two sides" section should say ${lessons} lessons`,
   )
 })
