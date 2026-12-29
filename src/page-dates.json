@@ -251,6 +251,30 @@
     "datePublished": "2026-12-29T04:27:53.000Z",
     "dateModified": "2026-12-29T04:27:53.000Z"
   },
+  "/contests/dynamic-programming/01-recurrences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/02-subsequences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/03-grids": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/dynamic-programming/04-intervals": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/05-subsets": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/practice": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
   "/contests/flows/01-what-gets-through": {
     "datePublished": "2026-12-29T06:34:11.000Z",
     "dateModified": "2026-12-29T06:34:11.000Z"
@@ -274,6 +298,30 @@
   "/contests/flows/practice": {
     "datePublished": "2026-12-29T06:34:11.000Z",
     "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/contests/numbers/01-sieve": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/02-gcd": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/03-modular": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/04-counting": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/05-remainders": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/practice": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
   },
   "/contests/range-queries/01-when-nothing-changes": {
     "datePublished": "2026-12-29T04:58:25.000Z",
@@ -887,6 +935,26 @@
     "datePublished": "2026-12-26T06:10:16.000Z",
     "dateModified": "2026-12-26T06:10:16.000Z"
   },
+  "/learn/dynamic-programming/01-recurrences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/02-subsequences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/03-grids": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/04-intervals": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/05-subsets": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
   "/learn/emulator-and-kernel/01-a-cpu": {
     "datePublished": "2026-12-01T18:14:24.000Z",
     "dateModified": "2026-12-26T02:15:01.000Z"
@@ -1210,6 +1278,26 @@
   "/learn/neural-network/10-a-writer": {
     "datePublished": "2026-12-26T01:59:58.000Z",
     "dateModified": "2026-12-26T02:15:01.000Z"
+  },
+  "/learn/numbers/01-sieve": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/02-gcd": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/03-modular": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/04-counting": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/05-remainders": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
   },
   "/learn/pixel-art/32-small-pixels": {
     "datePublished": "2026-12-26T06:17:00.000Z",

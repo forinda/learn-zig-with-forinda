@@ -58,7 +58,7 @@ impossible; the second is the one that catches people, because nothing about `10
 ```
 
 400 million cells in 635 ms on 156 KB. Note the word **mod**: the count overflowed `u64` long ago, which is why
-these problems are nearly always stated modulo something, which stage 7 is about.
+these problems are nearly always stated modulo something, which [stage 7](/contests/numbers/03-modular) is about.
 
 ## The cheapest route
 
