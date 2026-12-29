@@ -32,8 +32,9 @@ Every later step in this stage reuses this layout.
 
 <<< @/code/projects/contests/steps/19-breadth-first/src/graph.zig#bfs
 
-The argument for why it works is one sentence: each node leaves the queue one layer further out than the last, so
-the queue is already in order of distance, and the first time a node is seen is by a shortest path.
+The argument for why it works is one sentence: nodes leave the queue in **nondecreasing** order of distance, so
+the first time a node is seen is by a shortest path. Not *increasing* — a layer can hold many nodes, and they all
+leave at the same distance. What never happens is a node leaving before one that is nearer.
 
 **And that argument uses equal weights.** Every step in the stage after this one is about what to do when it no
 longer holds.
@@ -42,8 +43,9 @@ longer holds.
 
 <<< @/code/projects/contests/steps/19-breadth-first/src/main.zig#sweeps
 
-The obvious alternative is to relax every edge over and over until a sweep changes nothing. It is correct, and the
-cost follows the graph's **diameter**, because each sweep pushes the answer one layer further:
+The obvious alternative is to relax every edge over and over until a sweep changes nothing. It is correct, and
+the diameter **bounds** how many sweeps it needs — though, as the numbers below and the note after them show, it
+does not predict them:
 
 ```text
 $ zig build run -Doptimize=ReleaseFast
@@ -67,6 +69,11 @@ queue only wins by about 2×.
 The ring is the honest case. No shortcuts, the far side 10,000 steps away, and sweeping needs **9,999 rounds**
 against the queue's single pass — 3,196× on the clock. A measurement that flatters an algorithm is worth less
 than one that shows where its advantage comes from.
+
+One thing the 9,999 is *not*: one round per layer. The sweep writes distances in place and scans nodes `0..n`, so
+an answer travelling the way the scan runs crosses the whole graph in a single round. On this ring the forward
+half does exactly that; it is the backward half, running against the scan, that costs a round per node. Renumber
+the nodes and the count changes without the graph changing at all. The diameter is a ceiling, not a formula.
 
 ## Where it stops working
 

@@ -101,13 +101,16 @@ pub fn main(init: std.process.Init) !void {
     for (0..n) |s| dij.dijkstra(sg, @intCast(s), &one_row, &room);
     const sparse_dij_ns = nowNs(init.io, started);
 
-    try out.print("  Floyd-Warshall              {d:>9.1} ms   unchanged: it never looks at the edges\n", .{
+    try out.print("  Floyd-Warshall              {d:>9.1} ms   barely moved: it works on the matrix\n", .{
         @as(f64, @floatFromInt(sparse_floyd_ns)) / 1e6,
     });
     try out.print("  Dijkstra from each node     {d:>9.1} ms\n", .{@as(f64, @floatFromInt(sparse_dij_ns)) / 1e6});
     try out.print("  n searches are now {d:.0}x faster\n", .{
         @as(f64, @floatFromInt(sparse_floyd_ns)) / @as(f64, @floatFromInt(sparse_dij_ns)),
     });
+    try out.writeAll("  Not quite untouched: the loop skips its inner body where a cannot reach k, so a sparser\n");
+    try out.writeAll("  matrix does less work. The n^3 bound is set by the matrix's size either way, which is the\n");
+    try out.writeAll("  point - but the small drop above is reachability, not noise.\n");
     // #endregion sparse
 }
 

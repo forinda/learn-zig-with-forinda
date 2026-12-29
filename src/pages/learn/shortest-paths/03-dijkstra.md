@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why is it safe to settle the unfinished node with the smallest distance?
 - [ ] Because the heap keeps the array sorted
-- [x] Because every other route to it starts by leaving a node already at least as far away, and no edge
-  subtracts
+- [x] Because every other route to it starts by leaving a node already at least as far away, and no edge subtracts
 - [ ] Because each node is pushed only once
 - [ ] Because the weights are integers
 
@@ -29,8 +28,7 @@ The second clause is the one the next step takes away.
 
 ::: quiz Why must `pop` swap with the *smaller* child?
 - [ ] To keep the heap balanced
-- [x] Because swapping with the larger one would put a bigger value above a smaller one, breaking the property
-  the walk exists to restore
+- [x] Because swapping with the larger one would put a bigger value above a smaller one, breaking the property the walk exists to restore
 - [ ] To make the walk terminate
 - [ ] Because the smaller child is always on the left
 
@@ -40,8 +38,7 @@ Swapping with the larger child gives a structure that is still a tree and no lon
 ::: quiz A node can be pushed more than once. What does this implementation do about it?
 - [ ] Finds the old entry and lowers it
 - [ ] Keeps a map from node to heap position
-- [x] Leaves the stale copy in and skips it when it surfaces, at the cost of sizing the heap by edges rather
-  than nodes
+- [x] Leaves the stale copy in and skips it when it surfaces, at the cost of sizing the heap by edges rather than nodes
 - [ ] Prevents it by marking nodes as queued
 
 One comparison instead of an indexable heap, paid for in memory.
@@ -49,8 +46,7 @@ One comparison instead of an indexable heap, paid for in memory.
 
 ::: quiz The heap beat the scan 116× on a sparse graph and 1.63× on a dense one. Why?
 - [ ] The dense graph does not fit in cache
-- [x] When $m$ is near $n^2$ the two are the same order, and the heap pays an extra $\log n$ while the scan's
-  inner loop is a flat array walk
+- [x] When $m$ is near $n^2$ the two are the same order, and the heap pays an extra $\log n$ while the scan's inner loop is a flat array walk
 - [ ] The scan is wrong on dense graphs
 - [ ] The heap's memory use dominates
 
@@ -59,8 +55,7 @@ One comparison instead of an indexable heap, paid for in memory.
 
 ## Predict
 
-::: quiz Edges `0→1` costing 100, `0→2` costing 1, `2→1` costing 1. In what order are entries popped, and what
-is `distance[1]`?
+::: quiz Edges `0→1` costing 100, `0→2` costing 1, `2→1` costing 1. In what order are entries popped, and what is `distance[1]`?
 
 - [x] `(0,0)`, `(1,2)`, `(2,1)`, then the stale `(100,1)` is skipped — and `distance[1]` is 2
 - [ ] `(0,0)`, `(100,1)`, `(1,2)` — and `distance[1]` is 100
@@ -68,7 +63,10 @@ is `distance[1]`?
 - [ ] The stale entry overwrites the 2, giving 100
 
 The 100 is pushed first and surfaces last, by which time node 1 is settled at 2. A version that acted on it
-instead of skipping it would report 100, and the step has a test for exactly that.
+instead of skipping it would still report 2, though — the popped distance is never written back into `distance`,
+and node 1 has no edges out, so processing the stale entry does nothing at all. What the check saves is the
+*work* of walking a settled node's edges again, which is the point the Fix it answer below makes. The step's
+"a stale entry is skipped" test pins the distance, which means it would pass with the check removed.
 :::
 
 ## Fix it
@@ -87,8 +85,7 @@ for (e.to, e.w) |w, cost| {
 ```
 
 - [ ] It gives wrong distances whenever a node is pushed twice
-- [x] Nothing, for the distances — the `through >= distance[w]` test still rejects everything a stale entry
-  would offer — but every stale pop re-walks that node's edges, so the work grows with pushes rather than nodes
+- [x] Nothing, for the distances — the `through >= distance[w]` test still rejects everything a stale entry would offer — but every stale pop re-walks that node's edges, so the work grows with pushes rather than nodes
 - [ ] It loops for ever on a cycle
 - [ ] It reports unreachable nodes as reachable
 

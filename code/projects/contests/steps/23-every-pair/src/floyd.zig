@@ -19,6 +19,10 @@ pub const far: i64 = std.math.maxInt(i64) / 4;
 // #region rounds
 /// `d` is an `n` by `n` matrix in row-major order: `d[a * n + b]` is the best known cost from `a` to `b`, which
 /// starts as the edge between them, `0` on the diagonal, and `far` where there is nothing.
+///
+/// Both legs of the detour are checked against `far` before anything is added. With negative edges that is not
+/// tidiness: a negative first leg plus a `far` second leg is *less* than `far`, so adding first would write
+/// `far - 1` into a pair with no route and call it reachable.
 pub fn floydWarshall(n: usize, d: []i64) void {
     std.debug.assert(d.len == n * n);
     for (0..n) |k| {
@@ -26,7 +30,9 @@ pub fn floydWarshall(n: usize, d: []i64) void {
             const toK = d[a * n + k];
             if (toK >= far) continue; // a cannot reach k, so no detour through k exists
             for (0..n) |b| {
-                const through = toK + d[k * n + b];
+                const fromK = d[k * n + b];
+                if (fromK >= far) continue; // k cannot reach b, so there is no detour to add
+                const through = toK + fromK;
                 if (through < d[a * n + b]) d[a * n + b] = through;
             }
         }
@@ -149,3 +155,16 @@ test "random graphs agree with running Bellman-Ford from every source" {
     }
 }
 // #endregion cross
+
+test "a negative edge does not make an unreachable pair look reachable" {
+    // 0->1 costs -1 and node 2 is isolated, so 0->2 has no route and must stay `far`. The second leg of the
+    // detour through node 1 is `far` - the route 1->2 that does not exist - and -1 + far is less than far, so a
+    // version that adds before checking stores `far - 1` and calls the pair reachable.
+    const n = 3;
+    var d: [n * n]i64 = undefined;
+    blank(n, &d);
+    d[0 * n + 1] = -1;
+    floydWarshall(n, &d);
+    try testing.expectEqual(far, d[0 * n + 2]);
+    try testing.expectEqual(far, d[1 * n + 2]);
+}

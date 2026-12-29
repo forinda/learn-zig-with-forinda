@@ -83,11 +83,15 @@ fn flip(w: u64) u64 {
 /// Problem 4. Cheapest route where one edge may be taken free.
 ///
 /// The trick is not a new algorithm but a new graph. Make two copies of every node - "no free edge used yet" and
-/// "free edge already used" - and let each edge appear twice: at its real cost within a copy, and at zero cost
-/// from the first copy to the second. Then one ordinary Dijkstra over `2n` nodes answers it, because the state
-/// the problem adds has become part of the node.
+/// "free edge already used" - and let each edge appear **three** times: at its real cost within each of the two
+/// copies, and at zero cost from the first copy to the second. Then one ordinary Dijkstra over `2n` nodes answers
+/// it, because the state the problem adds has become part of the node.
 ///
-/// Node `v` in the first copy is `v`; in the second it is `v + n`.
+/// The paid edge inside the second copy is the one it is tempting to leave out, and leaving it out is not a
+/// smaller graph but a different problem: travel would have to stop the moment the free edge was used. For
+/// `0->1` costing 100 and `1->2` costing 1, taking the freebie on the first edge would then strand you at node 1.
+///
+/// Node `v` in the first copy is `v`; in the second it is `v + n`. `out` needs `3 * edges.len` entries.
 pub fn buildDoubled(n: usize, edges: []const g.Edge, out: []g.Edge) []g.Edge {
     var at: usize = 0;
     for (edges) |e| {
@@ -108,8 +112,16 @@ pub fn cheapestWithOneFree(graph: Graph, n: usize, source: u32, target: u32, dis
 // #endregion doubled
 
 /// Problem 5. Does a round trip exist that leaves you better off than you started?
+///
+/// The question names no starting node, so every node is tried as the source. Bellman-Ford only relaxes edges it
+/// can reach, so a run from node 0 alone misses a profitable loop sitting in another component entirely - and
+/// "is there one anywhere" is what was asked. The textbook alternative is a super-source with a free edge to
+/// every node, which is the same answer in one run instead of `n`; this way reuses step 22 untouched.
 pub fn profitableLoop(count: usize, edges: []const bf.Edge, distance: []i64) bool {
-    return bf.bellmanFord(count, edges, 0, distance) == null;
+    for (0..count) |source| {
+        if (bf.bellmanFord(count, edges, @intCast(source), distance) == null) return true;
+    }
+    return false;
 }
 
 /// Problem 6. The two nodes that are furthest apart, over every pair. Floyd-Warshall's shape.
@@ -128,7 +140,9 @@ pub fn floydWarshall(n: usize, d: []i64) void {
         const toK = d[a * n + k];
         if (toK >= far) continue;
         for (0..n) |b| {
-            const through = toK + d[k * n + b];
+            const fromK = d[k * n + b];
+            if (fromK >= far) continue; // k cannot reach b, so there is no detour to add
+            const through = toK + fromK;
             if (through < d[a * n + b]) d[a * n + b] = through;
         }
     };
@@ -244,6 +258,28 @@ test "problem 5: a loop that pays, and one that does not" {
         .{ .from = 2, .to = 1, .weight = 3 },
     };
     try testing.expect(!profitableLoop(3, &does_not, &distance));
+
+    // The question names no starting node, so a loop nothing reaches from node 0 still counts. Bellman-Ford
+    // from node 0 alone never relaxes either of these edges and reports no cycle.
+    const away = [_]bf.Edge{
+        .{ .from = 1, .to = 2, .weight = -2 },
+        .{ .from = 2, .to = 1, .weight = 1 },
+    };
+    try testing.expect(profitableLoop(3, &away, &distance));
+}
+
+test "problem 6: a negative edge does not make an unreachable pair look reachable" {
+    // 0->1 costs -1 and node 2 is isolated. The detour through node 1 adds a first leg of -1 to a second leg of
+    // `far`, which is less than `far` - so adding before checking would mark 0->2 reachable and hand
+    // `widestSeparation` a number near `far` as the answer.
+    const n = 3;
+    var d: [n * n]i64 = undefined;
+    @memset(&d, far);
+    for (0..n) |v| d[v * n + v] = 0;
+    d[0 * n + 1] = -1;
+    floydWarshall(n, &d);
+    try testing.expectEqual(far, d[0 * n + 2]);
+    try testing.expectEqual(@as(i64, 0), widestSeparation(n, &d));
 }
 
 test "problem 6: the furthest-apart pair" {

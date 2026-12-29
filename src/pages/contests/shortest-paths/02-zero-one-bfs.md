@@ -21,9 +21,16 @@ The repair is as small as the damage.
 A 1-edge pushes to the back, as before. A 0-edge pushes to the **front**, because the node across it is no
 further away than the node being drained.
 
-The deque then holds at most two distinct distances at any moment — `d` at the front and `d + 1` behind — so it
-is still in order, and each node is still finished the first time it comes off. That is a heap's job done by a
-queue with two ends: $O(n + m)$ rather than $O(m \log n)$, and not one comparison of distances in the whole run.
+Taken at the distances they were *pushed with*, the deque then holds at most two values at any moment — `d` at
+the front and `d + 1` behind — so it is still in order, and each node is still finished the first time it comes
+off. That is a heap's job done by a queue with two ends: $O(n + m)$ rather than $O(m \log n)$, and not one
+comparison of distances in the whole run.
+
+"Pushed with" is doing real work in that sentence. The deque holds node numbers, not distances, and a node
+already sitting in it can have its distance lowered before its entry comes off. Read the deque's entries against
+the distance array as it stands *now* and you can find three values, out of order. The ordering the argument
+needs is the one the entries had when they went in, and the stale entry is harmless: by the time it surfaces, the
+node is already settled nearer and nothing it offers is accepted.
 
 The ring buffer underneath needs room for more than `n` entries, because a node can be pushed again before the
 stale copy of it comes off:
@@ -69,7 +76,9 @@ A deque is the right tool in exactly one situation, and it is narrow: **every we
 weights that are not 0 and 1 — say 2 and 5 — break it, because the deque's two layers are no longer enough to
 keep the order.
 
-That is worth knowing because the next step handles any weights at all, and costs a $\log n$ factor to do it. If
+That is worth knowing because the next step handles any **non-negative** weights, and costs a $\log n$ factor to
+do it — negative weights are step 22's problem, because Dijkstra's settling argument needs that no edge
+subtracts. If
 your weights really are 0 and 1, this is free speed; if they are not, do not force them.
 
 ## In the project

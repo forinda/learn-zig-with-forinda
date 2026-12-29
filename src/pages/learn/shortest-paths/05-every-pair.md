@@ -29,30 +29,25 @@ Bellman-Ford's rounds.
 
 ::: quiz Why must `k` be the outer loop?
 - [ ] For cache locality
-- [x] With `k` inside, a round uses values that already allow detours it has not sanctioned yet, and the
-  induction fails
+- [x] With `k` inside, a round uses values that already allow detours it has not sanctioned yet, and the induction fails
 - [ ] Because the matrix is row-major
 - [ ] So the diagonal stays zero
 
 The step tests it, with a chain whose intermediate nodes come in descending order.
 :::
 
-::: quiz Floyd-Warshall took 312 ms dense and 258 ms sparse, while Dijkstra went from 467 ms to 142 ms. Why did
-one barely move?
+::: quiz Floyd-Warshall took 312 ms dense and 258 ms sparse, while Dijkstra went from 467 ms to 142 ms. Why did one barely move?
 - [ ] The sparse matrix fits in cache
-- [x] Floyd-Warshall never looks at the edges — it works on an $n \times n$ matrix, which is the same size
-  however many edges there are
+- [x] Floyd-Warshall never looks at the edges — it works on an $n \times n$ matrix, which is the same size however many edges there are
 - [ ] The sparse graph has fewer reachable pairs
 - [ ] Dijkstra's heap is slower on dense graphs
 
 Its cost depends on $n$ alone. That is the whole basis for choosing between them.
 :::
 
-::: quiz A billion inner steps ran in 312 ms, about 0.3 ns each. What does that say about reading $O(n^3)$ off
-the page?
+::: quiz A billion inner steps ran in 312 ms, about 0.3 ns each. What does that say about reading $O(n^3)$ off the page?
 - [ ] That the complexity is wrong
-- [x] That the order tells you how the cost grows, not which algorithm is faster at the size in front of you —
-  this inner loop has no unpredictable branch and walks memory in order
+- [x] That the order tells you how the cost grows, not which algorithm is faster at the size in front of you — this inner loop has no unpredictable branch and walks memory in order
 - [ ] That the measurement must be flawed
 - [ ] That $n = 1000$ is too small to measure
 
@@ -63,8 +58,7 @@ The same point as Bellman-Ford's 17 rounds against a bound of 19,999.
 
 ::: quiz After Floyd-Warshall, `d[2 * n + 2]` is −4. What does that mean?
 
-- [x] Node 2 can get back to itself for less than nothing, so the graph has a negative cycle and no all-pairs
-  answer exists
+- [x] Node 2 can get back to itself for less than nothing, so the graph has a negative cycle and no all-pairs answer exists
 - [ ] Node 2 is unreachable
 - [ ] The matrix was not initialised with zeroes on the diagonal
 - [ ] Node 2 is 4 cheaper than the average node
@@ -84,13 +78,15 @@ floydWarshall(n, d);
 ```
 
 - [ ] `far` should be `maxInt(i64)`
-- [x] Zero on the diagonal — without it no node can reach itself for nothing, so no detour "through `k`" can
-  ever use `k` as a genuine stop
+- [x] Zero on the diagonal — `d[v][v]` is a node's distance to itself, and `far` says it cannot reach itself at all
 - [ ] The matrix should be initialised to 0 throughout
 - [ ] Each edge must be written in both directions
 
-Every direct edge still reads correctly out of the matrix afterwards, so a test that only checks adjacent pairs
-passes. It is the multi-hop answers that are wrong.
+Check what actually breaks before you answer, because it is narrower than it looks. With `0 → 1` costing 1 and
+`1 → 2` costing 2, the loops still find `0 → 2` at 3 without any diagonal zeroes: the detour reads `d[0][1]` and
+`d[1][2]`, and neither is on the diagonal. The multi-hop answers are fine. What is wrong is every `d[v][v]`,
+left at `far` — so "can this node get back to itself, and for how much" has no answer, and the negative-cycle
+test, which is exactly that question, cannot work.
 :::
 
 ## Build it
@@ -122,9 +118,13 @@ Five algorithms, one table, one decision. These three attack the decision.
   10,000. Hold $n = 1000$ and sweep the edge count to find where the two curves cross, then do it again at
   $n = 300$ and $n = 2000$. The crossing is a density, not an edge count — check whether that is really what
   your numbers say.
-- **Make Dijkstra wrong, deliberately.** Build the smallest graph with one negative edge where Dijkstra returns
-  an answer that is not merely different from Bellman-Ford's but *worse than a route you can point at*. Four
-  nodes is enough. Then explain, in terms of the settling argument, which settled node was settled too soon.
+- **Make Dijkstra wrong, deliberately.** Not with this stage's code: its weights are `u32`, so a negative edge
+  cannot be written down, and its search re-queues a node whenever the distance improves rather than settling it
+  for good — which is enough to get the right answer anyway. Write the textbook version instead, the one with a
+  `settled` array that never reopens a node, over `i64` weights. Then build the smallest graph with one negative
+  edge where it returns an answer *worse than a route you can point at*. Four nodes is enough. Then explain, in
+  terms of the settling argument, which node was settled too soon — and why re-queueing hides the error at the
+  cost of the bound.
 - **Weigh the memory, which no page here has.** Floyd-Warshall needs $n^2$ of `i64`: at $n = 20000$ that is
   3.2 GB, and the graph itself might be a few megabytes. Work out the largest $n$ each of the five algorithms
   handles in 256 MB, and you will find the table's ordering by *time* is not its ordering by *size*. A problem

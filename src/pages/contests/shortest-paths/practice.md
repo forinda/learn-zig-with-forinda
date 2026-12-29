@@ -45,15 +45,23 @@ against relaxing-until-stable is what caught it when it did not.
 at no cost.
 
 The move here is not a new algorithm; it is a new graph. Make two copies of every node — "freebie unused" and
-"freebie spent" — and let each edge appear twice: at its real cost within a copy, and at zero cost from the first
-copy to the second. Then one ordinary Dijkstra over $2n$ nodes answers it, because the state the problem added
-has become part of the node.
+"freebie spent" — and let each edge appear **three** times: at its real cost within each of the two copies, and at
+zero cost from the first copy to the second. Then one ordinary Dijkstra over $2n$ nodes answers it, because the
+state the problem added has become part of the node.
+
+The paid edge inside the *second* copy is the one it is tempting to drop, and dropping it quietly changes the
+question to "may use one free edge, then must stop". For `0 → 1` costing 100 and `1 → 2` costing 1, that version
+spends the freebie on the first edge and then cannot move, so it reports 100 where the answer is 1.
 
 Once you have seen that, you have a general tool. "At most $k$ of something" usually means $k + 1$ copies.
 
 **5. A profitable loop.** Given gains and losses on each move, is there a round trip that leaves you better off
 than you started? Negate what you are given and this is a negative cycle, which [step 22](/contests/shortest-paths/04-bellman-ford)
 already detects.
+
+Mind the word *any*. Bellman-Ford from one source only relaxes edges that source can reach, so it answers "is
+there a profitable loop I can get to", which is a different question. Run it from every node, or add a
+super-source with a free edge to all of them — the second is one run instead of $n$, and the usual textbook move.
 
 **6. The furthest-apart pair.** Over every pair of nodes, the largest shortest-path distance. Floyd-Warshall's
 shape, and the only care needed is to skip the unreachable pairs rather than let the "no route" marker win the

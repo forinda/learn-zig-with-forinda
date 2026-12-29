@@ -23,6 +23,12 @@ fn nowNs(io: std.Io, started: std.Io.Timestamp) u64 {
 }
 
 /// Relax every edge, over and over, until a sweep changes nothing. Correct, and the thing BFS improves on.
+///
+/// How many sweeps it takes depends on the node numbering, not only on the graph. Distances are written in
+/// place and nodes are scanned `0..n`, so an answer travelling the same way the scan runs can cross the whole
+/// graph in one sweep, while one travelling against it moves a single node per sweep. The diameter bounds the
+/// count from above; it does not predict it. The ring below is near that bound because half of its shortest
+/// routes run backwards against the scan.
 fn untilNothingChanges(g: Graph, source: u32, out: []u32) usize {
     @memset(out, unreachable_distance);
     out[source] = 0;

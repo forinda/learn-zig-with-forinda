@@ -22,7 +22,9 @@ pub const unreached: u64 = std.math.maxInt(u64);
 ///
 /// A node can be pushed more than once, because a shorter route to it may turn up before it is settled. Rather
 /// than find and lower the old entry - which needs a heap that can be indexed - the stale copy is left in and
-/// skipped when it surfaces. `room` must therefore hold one entry per edge, not one per node.
+/// skipped when it surfaces. `room` must therefore hold one entry per edge, not one per node, **plus one for the
+/// source**: the source is pushed whether or not the graph has any edges, so an edgeless graph with `room` sized
+/// at zero trips `Heap.push`'s own assertion. `edges.len + 1` is always enough.
 pub fn dijkstra(graph: Graph, source: u32, distance: []u64, room: []heap.Entry) void {
     std.debug.assert(distance.len == graph.count());
     @memset(distance, unreached);

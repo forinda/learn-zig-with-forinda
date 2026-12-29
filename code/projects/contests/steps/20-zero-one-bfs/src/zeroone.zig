@@ -5,8 +5,13 @@
 //! the *current* layer, not the next one.
 //!
 //! The repair is as small as the damage. Use a deque: a 1-edge pushes to the back as before, and a 0-edge pushes
-//! to the front. The deque then holds at most two distinct distances at any moment, `d` then `d + 1`, so it is
-//! still sorted and each node is still finished the first time it is taken off.
+//! to the front. Taken at the distances they were *pushed with*, the deque then holds at most two values at any
+//! moment, `d` then `d + 1`, so it is still sorted and each node is still finished the first time it is taken off.
+//!
+//! The distinction matters because the deque holds node numbers, not distances. A node already queued can have
+//! its distance lowered before its entry comes off, so reading the deque's entries against the distances as they
+//! are *now* can show three values, out of order. It is the insertion-time ordering the argument rests on, and
+//! the stale entry is harmless: by the time it surfaces, the node is already settled nearer.
 //!
 //! That is a heap's job done by a queue with two ends - O(n + m) rather than O(m log n), with no comparisons.
 

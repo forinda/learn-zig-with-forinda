@@ -110,6 +110,7 @@ test "the array is not sorted, only the front is right" {
     var h = Heap.init(&items);
     for ([_]u64{ 3, 1, 2 }) |d| h.push(.{ .distance = d, .node = 0 });
     try testing.expectEqual(@as(u64, 1), h.items[0].distance);
-    // 3 sits after 2 in the array; a sorted array would not have it there.
-    try testing.expect(h.items[1].distance == 3 or h.items[2].distance == 3);
+    // 3 sits after 2 in the array, which is the inversion a sorted array cannot have. Checking only that one of
+    // the two holds 3 would pass on [1, 2, 3] as well, and so would let a push that sorted the array through.
+    try testing.expect(h.items[1].distance > h.items[2].distance);
 }

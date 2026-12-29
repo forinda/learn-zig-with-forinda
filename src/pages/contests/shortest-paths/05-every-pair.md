@@ -40,13 +40,13 @@ higher.
 ```text
 $ zig build run -Doptimize=ReleaseFast
 1000 nodes, 300203 edges: dense, so m is about n^2/3
-  Floyd-Warshall, O(n^3)          312.5 ms
-  Dijkstra from each node         467.3 ms
-  1000000000 inner steps for 1000000 pairs, 0.3 ns each
-  Floyd-Warshall is 0.67x the time of n searches here
+  Floyd-Warshall, O(n^3)          446.8 ms
+  Dijkstra from each node         473.4 ms
+  1000000000 inner steps for 1000000 pairs, 0.4 ns each
+  Floyd-Warshall is 0.94x the time of n searches here
 ```
 
-A **billion** inner steps in 312 ms: 0.3 nanoseconds each, which is about one per clock cycle. The loop has no
+A **billion** inner steps in 447 ms: 0.4 nanoseconds each, which is about one per clock cycle. The loop has no
 branch that is hard to predict, no pointer to chase, and walks memory in order — so $O(n^3)$ with a tiny
 constant beats $O(n \cdot m \log n)$ with a large one, at this density.
 
@@ -56,14 +56,22 @@ Then the same comparison on a sparse graph:
 
 ```text
 1000 nodes but only 9897 edges: sparse
-  Floyd-Warshall                  258.3 ms   unchanged: it never looks at the edges
-  Dijkstra from each node         142.5 ms
+  Floyd-Warshall                  345.0 ms   barely moved: it works on the matrix
+  Dijkstra from each node         142.7 ms
   n searches are now 2x faster
+  Not quite untouched: the loop skips its inner body where a cannot reach k, so a sparser
+  matrix does less work. The n^3 bound is set by the matrix's size either way, which is the
+  point - but the small drop above is reachability, not noise.
 ```
 
-Look at what moved. Dijkstra went from 467 ms to 142 ms, because its cost follows $m$ and $m$ fell by thirty
-times. Floyd-Warshall went from 312 ms to 258 ms — **essentially unchanged**, because it never looks at the edges
-at all. It works on the matrix, and the matrix is the same size whether the graph is full or nearly empty.
+Look at what moved. Dijkstra went from 473 ms to 143 ms, because its cost follows $m$ and $m$ fell by thirty
+times. Floyd-Warshall went from 447 ms to 345 ms — a fifth, against Dijkstra's three quarters.
+
+Be careful about *why* it barely moved, because "it never looks at the edges" overstates it. The loop does skip
+its whole inner body when `a` cannot reach `k`, and a sparse matrix has more such rows, so the work genuinely
+falls. What does not change is the bound: the matrix is $n^2$ cells whether the graph is full or nearly empty,
+and the worst case stays $n^3$. The size of the matrix sets the ceiling; reachability decides how much of it the
+run actually touches.
 
 That is the choice, and it is about density rather than about which algorithm is cleverer.
 

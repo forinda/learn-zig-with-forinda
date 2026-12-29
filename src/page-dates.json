@@ -275,6 +275,30 @@
     "datePublished": "2026-12-29T04:58:25.000Z",
     "dateModified": "2026-12-29T05:40:57.000Z"
   },
+  "/contests/shortest-paths/01-breadth-first": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/shortest-paths/02-zero-one-bfs": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/shortest-paths/03-dijkstra": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/shortest-paths/04-bellman-ford": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/shortest-paths/05-every-pair": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/shortest-paths/practice": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
   "/guide": {
     "datePublished": "2026-12-27T05:22:38.000Z",
     "dateModified": "2026-12-29T01:40:15.000Z"
@@ -1242,6 +1266,26 @@
   "/learn/shipping/67-shipping-it": {
     "datePublished": "2026-12-01T12:51:30.000Z",
     "dateModified": "2026-12-26T02:15:01.000Z"
+  },
+  "/learn/shortest-paths/01-breadth-first": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/learn/shortest-paths/02-zero-one-bfs": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/learn/shortest-paths/03-dijkstra": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/learn/shortest-paths/04-bellman-ford": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/learn/shortest-paths/05-every-pair": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
   },
   "/learn/socket-io/60-engine-io": {
     "datePublished": "2026-12-01T03:35:38.000Z",

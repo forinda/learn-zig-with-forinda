@@ -19,8 +19,7 @@ you understood it.
 
 ::: quiz Why does a 0-weight edge push to the front rather than the back?
 - [ ] To keep the deque short
-- [x] Because the node across it is no further away than the node being drained, so it belongs in the layer being
-  worked on, not the next one
+- [x] Because the node across it is no further away than the node being drained, so it belongs in the layer being worked on, not the next one
 - [ ] Because the back is reserved for unvisited nodes
 - [ ] To make the search depth-first along free edges
 
@@ -81,12 +80,14 @@ deque.pushBack(w);
 
 - [ ] None: the back is where new nodes belong
 - [ ] Only on graphs with cycles
-- [x] Any graph where a 0-edge leads somewhere a later-drained node also reaches — the node sits behind nodes
-  that are further away, so it can be drained after them and its own neighbours settled too high
+- [x] Any graph where a 0-edge leads somewhere a later-drained node also reaches — the node sits behind nodes that are further away, so it is drained out of order and its edges are walked again when the shorter route arrives
 - [ ] Only when the source has a 0-edge
 
-Make every weight 1 and this is an ordinary queue, correct and indistinguishable. The bug needs a 0-edge *and* a
-node reachable two ways to show, which is why a hand-written example tends to miss it.
+Be precise about what "out of order" costs here, because it is not the distances. This loop re-queues a node every
+time its distance improves, so a node drained too early is simply drained again later and the answers come out
+right — it is not settled for good when it is popped. What the order buys is each node being finished on its
+*first* pop. Lose it and you lose the $O(n + m)$, not the answer: the same search becomes relax-until-stable
+wearing a queue.
 :::
 
 ## Build it
@@ -103,9 +104,11 @@ until nothing changes.
 
 ### Exercise
 
-Add an assertion that fires if any weight is neither 0 nor 1, then feed it weights of 2 and 5 and watch it catch
-them. A structure with a precondition that nothing checks is a trap for whoever reuses it.
+Find the assertion that already fires if any weight is neither 0 nor 1 — it is the loop at the top of
+`zeroOneBfs` — and feed it weights of 2 and 5 to watch it catch them. Then write the version that does not have
+it, and notice what the caller gets instead: a wrong answer and no complaint. A structure with a precondition
+that nothing checks is a trap for whoever reuses it.
 
-Then find out how wrong it goes without the assertion. Remove it, run weights of 2 and 5, and compare against
+Then find out how wrong it goes with the check gone. Run weights of 2 and 5, and compare against
 relaxing until nothing changes — count how many nodes disagree. Predict first whether the deque's answers will
 be too high or too low, and say why.
