@@ -21,7 +21,7 @@ jsonLd:
 
 Every page linked here is **working Zig 0.17**, not a sketch. Each one belongs to a complete project in
 [`code/`](https://github.com/forinda/tutme/tree/main/code) that builds and passes its tests, and CI runs all of
-them on Linux, macOS and Windows. The output and timings quoted on those pages came out of running the code.
+them on Linux and Windows. The output and timings quoted on those pages came out of running the code.
 
 If you arrived looking for one specific thing, the lists below go straight to it.
 
@@ -131,7 +131,7 @@ processing, each with a figure to play with and a Zig program that draws it.
 
 - Every snippet, error message and timing was produced by running the code with **Zig 0.17.0**.
 - Every step is a complete project: copy the folder, `zig build test`, and it passes.
-- CI builds and tests every step on Linux, macOS and Windows on each change.
+- CI builds and tests every step on Linux and Windows on each change.
 - Where something did not work, the page says so and gives the measurement — see
   [what the training taught](/ai/assistant/notes).
 

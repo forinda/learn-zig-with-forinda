@@ -59,7 +59,7 @@ Every topic has two sides, with the same name:
 
 Each step of the game is a complete project in [`code/steps/`](code/steps), from `01-hello` to `67-shipping`. Copy
 one, run `zig build test`, and it passes. **Every snippet, error message and timing on the site was produced by real
-code with Zig 0.17.0, and CI builds and tests every step on Linux, macOS and Windows.**
+code with Zig 0.17.0, and CI builds and tests every step on Linux and Windows.**
 
 ## The parts
 

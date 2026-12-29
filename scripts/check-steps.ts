@@ -1,5 +1,6 @@
 // Builds, tests and runs every lesson step with Zig 0.17: `node scripts/check-steps.ts [filter]` (CI runs it on
-// Linux, macOS and Windows). Running it checks the real terminal output path too: the program must exit cleanly and
+// Linux and Windows; the macOS leg is out while hosted arm64 runners never get a machine - .github/workflows/ci.yml).
+// Running it checks the real terminal output path too: the program must exit cleanly and
 // print something. One line per step, exit 1 when any fails. `filter` keeps steps whose name contains it (a
 // project's steps are named with its folder: kv/01-log).
 import { spawnSync } from 'node:child_process'
