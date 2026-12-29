@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { groups } from '../src/groups.ts'
-import { ai, maths, parts, projects } from '../src/course.ts'
+import { ai, contests, maths, parts, projects } from '../src/course.ts'
 import { guideProblems, lessonProblems, mdUnder, orderProblems, pairProblems, stretchProblems } from './rules.ts'
 
 const PAGES = fileURLToPath(new URL('../src/pages/', import.meta.url))
@@ -19,13 +19,14 @@ const BROKEN_GUIDE = fileURLToPath(new URL('./fixtures/guide/start/broken-guide.
 const WRONG_PAIR = fileURLToPath(new URL('./fixtures/pair/guide/basics/04-values-and-types.md', import.meta.url))
 
 test('the parts, projects, and maths and AI stages in src/course.ts are the guide, projects, maths, ai and course groups, in order', () => {
-  assert.deepEqual([...parts, ...projects, ...maths, ...ai].map((p) => p.title), groups.learn.map((g) => g.title))
+  assert.deepEqual([...parts, ...projects, ...maths, ...ai, ...contests].map((p) => p.title), groups.learn.map((g) => g.title))
   assert.deepEqual(parts.map((p) => p.title), groups.guide.map((g) => g.title))
   assert.deepEqual(projects.map((p) => p.title), groups.projects.map((g) => g.title))
   assert.deepEqual(maths.map((p) => p.title), groups.maths.map((g) => g.title))
   assert.deepEqual(ai.map((p) => p.title), groups.ai.map((g) => g.title))
-  for (const p of [...parts, ...projects, ...maths, ...ai]) assert.ok(p.competencies.length > 0, `${p.title} has no competencies`)
-  for (const p of [...projects, ...maths, ...ai]) for (const s of p.buildsOn) assert.ok(parts.some((q) => q.slug === s), `${p.title} builds on "${s}", not a part`)
+  assert.deepEqual(contests.map((p) => p.title), groups.contests.map((g) => g.title))
+  for (const p of [...parts, ...projects, ...maths, ...ai, ...contests]) assert.ok(p.competencies.length > 0, `${p.title} has no competencies`)
+  for (const p of [...projects, ...maths, ...ai, ...contests]) for (const s of p.buildsOn) assert.ok(parts.some((q) => q.slug === s), `${p.title} builds on "${s}", not a part`)
 })
 
 test('every guide page follows the rules (part and folder, an In the game section with its step code, step folder, link to its lesson)', () => {

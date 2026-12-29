@@ -530,11 +530,150 @@ export const ai: Project[] = [
   },
 ]
 
-/** The sections whose units have steps in code/projects. */
-export const beside = { projects, maths, ai }
 
-/** The parts, the projects and the stages of both sections beside the course: every group a lesson can belong to. */
-export const units: Part[] = [...parts, ...projects, ...maths, ...ai]
+/**
+ * The stages of Contests, in order. Each one is a body of technique rather than one growing program, so unlike the
+ * other tracks its steps do not build on each other and it keeps no diffs: a diff from Dijkstra to Bellman-Ford is
+ * a rewrite, not a lesson. Guide part 5 teaches the groundwork (sorting, binary search, windows, graphs); every
+ * stage here starts where that left off.
+ */
+export const contests: Project[] = [
+  {
+    slug: 'budgets',
+    code: 'contests',
+    title: 'Problems and budgets',
+    summary:
+      'Reading constraints to pick a complexity budget, what a hundred million operations really costs when you measure it, reading input fast without an allocator in the hot loop, and testing a solution against your own cases.',
+    buildsOn: ['basics', 'memory', 'data-structures', 'file-io'],
+    competencies: [
+      'I can read a problem\u2019s constraints and say which complexities will fit',
+      'I can measure what my program costs instead of guessing',
+      'I can read large input quickly in Zig',
+      'I can test a solution against cases I wrote myself',
+    ],
+  },
+  {
+    slug: 'disjoint-sets',
+    code: 'contests',
+    title: 'Disjoint sets',
+    summary:
+      'Union-find: joining groups, asking what belongs with what, union by size and path compression, why the cost is almost constant, and Kruskal\u2019s minimum spanning tree as the payoff.',
+    buildsOn: ['data-structures', 'memory'],
+    competencies: [
+      'I can keep track of which things belong to the same group',
+      'I can explain why union-find is almost constant per operation',
+      'I can build a minimum spanning tree with Kruskal',
+    ],
+  },
+  {
+    slug: 'range-queries',
+    code: 'contests',
+    title: 'Range queries',
+    summary:
+      'Asking about a stretch of an array over and over: prefix sums revisited, Fenwick trees, segment trees, lazy propagation for range updates, and sparse tables where the question repeats harmlessly.',
+    buildsOn: ['data-structures', 'memory'],
+    competencies: [
+      'I can answer range sums with updates in logarithmic time',
+      'I can build a segment tree and extend it to range updates',
+      'I can choose between a Fenwick tree, a segment tree and a sparse table',
+    ],
+  },
+  {
+    slug: 'shortest-paths',
+    code: 'contests',
+    title: 'Shortest paths',
+    summary:
+      'BFS on an unweighted graph, 0-1 BFS with a deque, Dijkstra with a binary heap, Bellman-Ford and the negative cycles it finds, and Floyd-Warshall for every pair at once.',
+    buildsOn: ['data-structures', 'structure'],
+    competencies: [
+      'I can find shortest paths with the right algorithm for the weights',
+      'I can implement Dijkstra with a heap and say what it costs',
+      'I can detect a negative cycle',
+    ],
+  },
+  {
+    slug: 'flows',
+    code: 'contests',
+    title: 'Flows and matching',
+    summary:
+      'How much can get through a network: augmenting paths, Edmonds-Karp, the min cut that equals the max flow, and bipartite matching as the case that turns up most. Nothing later depends on this stage.',
+    buildsOn: ['data-structures', 'structure'],
+    competencies: [
+      'I can compute a maximum flow and read off its minimum cut',
+      'I can model a matching problem as a flow',
+    ],
+  },
+  {
+    slug: 'dynamic-programming',
+    code: 'contests',
+    title: 'Dynamic programming',
+    summary:
+      'The families rather than a list of problems: knapsack, longest increasing subsequence, grids, intervals, subsets with bitmasks, and digits. Each one written as a recurrence first and a loop second.',
+    buildsOn: ['basics', 'data-structures', 'memory'],
+    competencies: [
+      'I can turn a problem into a recurrence and then into a loop',
+      'I can recognise which dynamic programming family a problem belongs to',
+      'I can say what a table costs in time and memory before I fill it',
+    ],
+  },
+  {
+    slug: 'numbers',
+    code: 'contests',
+    title: 'Numbers',
+    summary:
+      'The sieve, gcd and its extended form, arithmetic under a modulus, modular inverses, fast exponentiation, binomial coefficients mod a prime, and the Chinese remainder theorem.',
+    buildsOn: ['basics', 'data-structures'],
+    competencies: [
+      'I can work under a modulus without overflowing',
+      'I can find primes and factorise quickly',
+      'I can count arrangements under a modulus',
+    ],
+  },
+  {
+    slug: 'strings',
+    code: 'contests',
+    title: 'Strings',
+    summary:
+      'Hashing a string and the collision risk that comes with it, KMP, the Z function, and suffix arrays: finding and comparing text faster than the obvious way, picking up where part 5 left off.',
+    buildsOn: ['data-structures', 'memory'],
+    competencies: [
+      'I can match a pattern in linear time',
+      'I can hash substrings and state the chance of a collision',
+      'I can sort the suffixes of a string and use the result',
+    ],
+  },
+  {
+    slug: 'geometry',
+    code: 'contests',
+    title: 'Geometry',
+    summary:
+      'The cross product as the one primitive worth memorising, which side of a line a point is on, whether two segments cross, the convex hull, and a sweep across the plane.',
+    buildsOn: ['basics', 'structure'],
+    competencies: [
+      'I can tell which side of a line a point falls on, exactly',
+      'I can build the convex hull of a set of points',
+      'I can avoid floating-point error by staying in integers',
+    ],
+  },
+  {
+    slug: 'greedy-and-games',
+    code: 'contests',
+    title: 'Greedy and games',
+    summary:
+      'When taking the best-looking option is provably right and when it quietly is not, exchange arguments, then impartial games: Nim, losing positions, and Grundy numbers.',
+    buildsOn: ['basics', 'data-structures'],
+    competencies: [
+      'I can prove a greedy choice is safe with an exchange argument',
+      'I can find the winning move in an impartial game',
+    ],
+  },
+]
+
+/** The sections whose units have steps in code/projects. */
+export const beside = { projects, maths, ai, contests }
+
+/** The parts, the projects and the stages of the sections beside the course: every group a lesson can belong to. */
+export const units: Part[] = [...parts, ...projects, ...maths, ...ai, ...contests]
 
 /** The section whose pages teach a unit (src/pages/<section>/<slug>/). */
 export const sectionOf = (slug: string | undefined): 'guide' | keyof typeof beside =>

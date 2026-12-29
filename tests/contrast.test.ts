@@ -78,7 +78,7 @@ test('a section declares both modes, so it cannot be teal by day and cobalt by n
 })
 
 test('the Guide, the Course and the home page keep the cobalt', () => {
-  assert.deepEqual(Object.keys(accents).sort(), ['ai', 'maths', 'projects'])
+  assert.deepEqual(Object.keys(accents).sort(), ['ai', 'contests', 'maths', 'projects'])
   const home = readFileSync(new URL('../src/styles/home.css', import.meta.url), 'utf8')
   assert.ok(!/--accent(-soft)?:/.test(home), 'home.css should read the accent, never set it')
 })

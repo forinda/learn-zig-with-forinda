@@ -118,6 +118,7 @@ export const schemas = {
   'projects/index.md': schema(coursePick),
   'maths/index.md': schema(coursePick),
   'ai/index.md': schema(coursePick),
+  'contests/index.md': schema(coursePick),
   'guide/**/*.md': schema(guidePage),
   'projects/**/index.md': schema(coursePick), // a track's own hub, before its steps: the first match wins
   'projects/**/*.md': schema(projectPage),
