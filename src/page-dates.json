@@ -227,6 +227,30 @@
     "datePublished": "2026-12-29T04:08:24.000Z",
     "dateModified": "2026-12-29T04:08:24.000Z"
   },
+  "/contests/disjoint-sets/01-connected-or-not": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/02-union-by-size": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/03-path-compression": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/04-almost-constant": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/05-kruskal": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/contests/disjoint-sets/practice": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
   "/guide": {
     "datePublished": "2026-12-27T05:22:38.000Z",
     "dateModified": "2026-12-29T01:40:15.000Z"
@@ -750,6 +774,26 @@
   "/learn/deeper-networks/21-residual-connections": {
     "datePublished": "2026-12-26T16:38:51.000Z",
     "dateModified": "2026-12-26T16:38:51.000Z"
+  },
+  "/learn/disjoint-sets/01-connected-or-not": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/02-union-by-size": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/03-path-compression": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/04-almost-constant": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
+  },
+  "/learn/disjoint-sets/05-kruskal": {
+    "datePublished": "2026-12-29T04:27:53.000Z",
+    "dateModified": "2026-12-29T04:27:53.000Z"
   },
   "/learn/drawing/27-lines-on-pixels": {
     "datePublished": "2026-12-26T05:42:24.000Z",
