@@ -6,14 +6,16 @@ on:
   pull_request:
 
 jobs:
-  # Every lesson step builds and passes its tests with Zig 0.17, on each system readers use.
+  # Every lesson step builds and passes its tests with Zig 0.17, on each system CI can get a machine for.
   steps:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15, not macos-latest: since 2026-12-01 jobs asking for macos-latest (macOS 26) waited 15 minutes and
-        # were never given a machine. Back to macos-latest when that's fixed.
-        os: [ubuntu-latest, macos-15, windows-latest]
+        # No macOS leg: since 2026-12-01 jobs asking for macos-latest (macOS 26) waited 15 minutes and were never
+        # given a machine, and macos-15 then queued for 1h25m and was not acquired either - GitHub's own notice says
+        # hosted macOS arm64 is capacity-constrained. The leg never caught a failure Linux and Windows missed, so it
+        # is out until that capacity is reliable again.
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
