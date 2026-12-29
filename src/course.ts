@@ -543,13 +543,14 @@ export const contests: Project[] = [
     code: 'contests',
     title: 'Problems and budgets',
     summary:
-      'Reading constraints to pick a complexity budget, what a hundred million operations really costs when you measure it, reading input fast without an allocator in the hot loop, and testing a solution against your own cases.',
+      'Reading constraints to pick a complexity budget, what a hundred million operations really costs when you measure it, reading input fast without an allocator in the hot loop, testing a solution against your own cases, and when a constant factor beats a better complexity.',
     buildsOn: ['basics', 'memory', 'data-structures', 'file-io'],
     competencies: [
       'I can read a problem\u2019s constraints and say which complexities will fit',
       'I can measure what my program costs instead of guessing',
       'I can read large input quickly in Zig',
       'I can test a solution against cases I wrote myself',
+      'I can tell when a worse complexity still wins at the sizes in front of me',
     ],
   },
   {

@@ -44,7 +44,8 @@ test('a contests page belongs to one of the ten stages and names its step', () =
   ])
 })
 
-test('a practice page pairs with its stage step but carries no level, because its problems set their own', () => {
-  const practice = { title: 'Practice', description: 'More problems on disjoint sets.', group: 'Disjoint sets', order: 9, step: '19-practice' }
+test('a practice page carries no group, so the theme does not look for a lesson that pairs with it', () => {
+  const practice = { title: 'Practice: disjoint sets', description: 'More problems on disjoint sets.', sidebar: 'false' }
   assert.deepEqual(problems('contests/**/practice.md', practice), [])
+  assert.deepEqual(problems('contests/**/practice.md', { ...practice, sidebar: undefined }).length, 1)
 })

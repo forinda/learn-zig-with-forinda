@@ -102,13 +102,6 @@ const contestsPage = (d: Data, issues: Issue[]) => {
     issues.push({ message: `Expected one of: ${LEVELS.join(', ')}`, path: ['level'] })
 }
 
-/** A stage's practice page: paired with that stage's practice step, and carrying no level of its own, because the
- * problems on it set their own and span the three. */
-const contestsPractice = (d: Data, issues: Issue[]) => {
-  page(groups.contests.map((g) => g.title))(d, issues)
-  stepName(d, issues)
-}
-
 /** The Course's own page: a listing, not a lesson, so it has no group, order or step. */
 const coursePick = (d: Data, issues: Issue[]) => {
   text(d, 'title', issues)
@@ -148,7 +141,9 @@ export const schemas = {
   'maths/**/*.md': schema(mathsPage),
   'ai/**/notes.md': schema(notesPage), // before the steps: the first match wins
   'ai/**/*.md': schema(aiPage),
-  'contests/**/practice.md': schema(contestsPractice), // before the steps: the first match wins
+  // A stage's practice page, like a notes page: extra problems, no lesson of its own, and so no `group` - the
+  // theme pairs every grouped page with a lesson at the same path under learn/. The stage's last page links it.
+  'contests/**/practice.md': schema(notesPage), // before the steps: the first match wins
   'contests/**/*.md': schema(contestsPage),
   'learn/index.md': schema(coursePick), // before the lessons: the first match wins
   'learn/**/*.md': schema(lesson),
