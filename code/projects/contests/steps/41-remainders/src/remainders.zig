@@ -126,12 +126,12 @@ test "rebuilding a number from its remainders under several small moduli" {
     var rng = std.Random.DefaultPrng.init(2718);
     const r = rng.random();
     for (0..2000) |_| {
-        const secret = r.intRangeAtMost(i64, 0, product - 1);
+        const carried = r.intRangeAtMost(i64, 0, product - 1);
         var remainders: [4]i64 = undefined;
-        for (moduli, 0..) |mi, i| remainders[i] = @mod(secret, mi);
+        for (moduli, 0..) |mi, i| remainders[i] = @mod(carried, mi);
 
         const got = combineAll(&remainders, &moduli).?;
-        try testing.expectEqual(secret, got.r);
+        try testing.expectEqual(carried, got.r);
         try testing.expectEqual(product, got.m);
     }
 }

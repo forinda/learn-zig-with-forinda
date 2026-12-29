@@ -19,6 +19,10 @@ const std = @import("std");
 /// The loop keeps **one row**. `row[c]` holds the row above until the moment it is overwritten, at which point
 /// it holds this row - so `row[c] + row[c - 1]` is exactly "from above, plus from the left". No second array,
 /// no copying, and the order of the two reads is what makes it work.
+///
+/// The count is **modulo 2^64**: a route count passes `u64` at about ninety cells of path, so a grid worth
+/// calling big overflows every time. Wrapping is the honest statement of what the function returns, and it is
+/// why these problems are nearly always posed modulo a prime instead - stage 7.
 pub fn countRoutes(rows: usize, cols: usize, blocked: []const bool, row: []u64) u64 {
     std.debug.assert(blocked.len == rows * cols and row.len == cols);
     @memset(row, 0);
@@ -30,7 +34,7 @@ pub fn countRoutes(rows: usize, cols: usize, blocked: []const bool, row: []u64) 
             } else if (r == 0 and c == 0) {
                 row[c] = 1;
             } else if (c > 0) {
-                row[c] += row[c - 1]; // row[c] is still the cell above
+                row[c] +%= row[c - 1]; // row[c] is still the cell above; wrapping, see above
             }
             // c == 0 and r > 0: row[0] already holds the cell above, which is what it should be
         }
