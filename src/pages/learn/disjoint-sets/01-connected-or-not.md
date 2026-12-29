@@ -55,8 +55,7 @@ Correctness is unaffected. The cost is not, and a setter who knows this structur
 
 ## Predict
 
-::: quiz `join` is called on two items already in the same group. With the guard removed, what happens on the next
-`find`?
+::: quiz `join` is called on two items already in the same group. With the guard removed, what happens on the next `find`?
 
 ```zig
 const ra = self.find(a);
@@ -66,8 +65,7 @@ self.parent[ra] = rb;
 
 - [ ] Nothing: writing the same value twice is harmless
 - [ ] The group count becomes wrong by one
-- [x] `ra` and `rb` are the same root, so it points at itself — harmless — but joining `1, 0` after `0, 1` points a
-  root at its own descendant and `find` loops forever
+- [x] `ra` and `rb` are the same root, so it points at itself — harmless — but joining `1, 0` after `0, 1` points a root at its own descendant and `find` loops forever
 - [ ] It panics on an out-of-bounds index
 
 The first case is benign and the second hangs. That is why the guard is a correctness check, not tidiness.
@@ -84,8 +82,7 @@ pub fn find(self: Sets, x: u32) u32 {
 ```
 
 - [ ] It needs to return `x` when `x` is a root
-- [x] It returns the parent, not the root, so two items in one group report different "roots" unless both are one
-  hop down
+- [x] It returns the parent, not the root, so two items in one group report different "roots" unless both are one hop down
 - [ ] It should walk down rather than up
 - [ ] It fails only on groups of size 1
 

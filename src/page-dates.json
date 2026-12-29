@@ -251,6 +251,126 @@
     "datePublished": "2026-12-29T04:27:53.000Z",
     "dateModified": "2026-12-29T04:27:53.000Z"
   },
+  "/contests/dynamic-programming/01-recurrences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/02-subsequences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/03-grids": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/dynamic-programming/04-intervals": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/05-subsets": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/dynamic-programming/practice": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/contests/flows/01-what-gets-through": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/contests/flows/02-edmonds-karp": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/contests/flows/03-min-cut": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/contests/flows/04-matching": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/contests/flows/05-modelling": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/contests/flows/practice": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/contests/geometry/01-cross-product": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/02-which-side": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/03-intersection": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/04-hull": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/05-sweep": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/geometry/practice": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/contests/greedy-and-games/01-exchange": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/contests/greedy-and-games/02-when-it-fails": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/contests/greedy-and-games/03-nim": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/contests/greedy-and-games/04-losing-positions": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/contests/greedy-and-games/05-grundy": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/contests/greedy-and-games/practice": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/contests/numbers/01-sieve": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/02-gcd": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/03-modular": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/04-counting": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/05-remainders": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/contests/numbers/practice": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
   "/contests/range-queries/01-when-nothing-changes": {
     "datePublished": "2026-12-29T04:58:25.000Z",
     "dateModified": "2026-12-29T05:31:22.000Z"
@@ -273,7 +393,55 @@
   },
   "/contests/range-queries/practice": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T05:40:57.000Z"
+  },
+  "/contests/shortest-paths/01-breadth-first": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
+  },
+  "/contests/shortest-paths/02-zero-one-bfs": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
+  },
+  "/contests/shortest-paths/03-dijkstra": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/shortest-paths/04-bellman-ford": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T06:10:59.000Z"
+  },
+  "/contests/shortest-paths/05-every-pair": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
+  },
+  "/contests/shortest-paths/practice": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
+  },
+  "/contests/strings/01-hashing": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/02-borders": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/03-z-function": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/04-suffix-arrays": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/05-repeats": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/contests/strings/practice": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
   },
   "/guide": {
     "datePublished": "2026-12-27T05:22:38.000Z",
@@ -657,11 +825,11 @@
   },
   "/learn/budgets/01-what-fits": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/budgets/02-measuring": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/budgets/03-reading-input": {
     "datePublished": "2026-12-29T04:08:24.000Z",
@@ -669,11 +837,11 @@
   },
   "/learn/budgets/04-your-own-cases": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/budgets/05-the-hidden-constant": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/build-system/47-how-zig-build-works": {
     "datePublished": "2026-12-01T00:36:26.000Z",
@@ -801,23 +969,23 @@
   },
   "/learn/disjoint-sets/01-connected-or-not": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/02-union-by-size": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/03-path-compression": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/04-almost-constant": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/05-kruskal": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/drawing/27-lines-on-pixels": {
     "datePublished": "2026-12-26T05:42:24.000Z",
@@ -838,6 +1006,26 @@
   "/learn/drawing/31-light-and-shade": {
     "datePublished": "2026-12-26T06:10:16.000Z",
     "dateModified": "2026-12-26T06:10:16.000Z"
+  },
+  "/learn/dynamic-programming/01-recurrences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/02-subsequences": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/03-grids": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/04-intervals": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
+  },
+  "/learn/dynamic-programming/05-subsets": {
+    "datePublished": "2026-12-29T07:09:05.000Z",
+    "dateModified": "2026-12-29T07:09:05.000Z"
   },
   "/learn/emulator-and-kernel/01-a-cpu": {
     "datePublished": "2026-12-01T18:14:24.000Z",
@@ -878,6 +1066,66 @@
   "/learn/file-io/46-a-small-lexer": {
     "datePublished": "2026-11-30T23:56:20.000Z",
     "dateModified": "2026-12-26T02:15:01.000Z"
+  },
+  "/learn/flows/01-what-gets-through": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/learn/flows/02-edmonds-karp": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/learn/flows/03-min-cut": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/learn/flows/04-matching": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/learn/flows/05-modelling": {
+    "datePublished": "2026-12-29T06:34:11.000Z",
+    "dateModified": "2026-12-29T06:34:11.000Z"
+  },
+  "/learn/geometry/01-cross-product": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/02-which-side": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/03-intersection": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/04-hull": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/geometry/05-sweep": {
+    "datePublished": "2026-12-29T08:20:48.000Z",
+    "dateModified": "2026-12-29T08:20:48.000Z"
+  },
+  "/learn/greedy-and-games/01-exchange": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/learn/greedy-and-games/02-when-it-fails": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/learn/greedy-and-games/03-nim": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/learn/greedy-and-games/04-losing-positions": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
+  },
+  "/learn/greedy-and-games/05-grundy": {
+    "datePublished": "2026-12-29T10:36:36.000Z",
+    "dateModified": "2026-12-29T10:36:36.000Z"
   },
   "/learn/image-processing/38-pictures-from-files": {
     "datePublished": "2026-12-26T06:48:21.000Z",
@@ -1143,6 +1391,26 @@
     "datePublished": "2026-12-26T01:59:58.000Z",
     "dateModified": "2026-12-26T02:15:01.000Z"
   },
+  "/learn/numbers/01-sieve": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/02-gcd": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/03-modular": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/04-counting": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
+  "/learn/numbers/05-remainders": {
+    "datePublished": "2026-12-29T07:34:19.000Z",
+    "dateModified": "2026-12-29T07:34:19.000Z"
+  },
   "/learn/pixel-art/32-small-pixels": {
     "datePublished": "2026-12-26T06:17:00.000Z",
     "dateModified": "2026-12-26T06:22:41.000Z"
@@ -1189,23 +1457,23 @@
   },
   "/learn/range-queries/01-when-nothing-changes": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/02-fenwick-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/03-segment-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/04-lazy-propagation": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/05-choosing": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/redis-server/01-resp": {
     "datePublished": "2026-12-01T15:26:50.000Z",
@@ -1242,6 +1510,26 @@
   "/learn/shipping/67-shipping-it": {
     "datePublished": "2026-12-01T12:51:30.000Z",
     "dateModified": "2026-12-26T02:15:01.000Z"
+  },
+  "/learn/shortest-paths/01-breadth-first": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
+  },
+  "/learn/shortest-paths/02-zero-one-bfs": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
+  },
+  "/learn/shortest-paths/03-dijkstra": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
+  },
+  "/learn/shortest-paths/04-bellman-ford": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:53:41.000Z"
+  },
+  "/learn/shortest-paths/05-every-pair": {
+    "datePublished": "2026-12-29T06:10:59.000Z",
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/learn/socket-io/60-engine-io": {
     "datePublished": "2026-12-01T03:35:38.000Z",
@@ -1310,6 +1598,26 @@
   "/learn/stories/40-a-kv-cache": {
     "datePublished": "2026-12-27T06:33:44.000Z",
     "dateModified": "2026-12-27T15:29:00.000Z"
+  },
+  "/learn/strings/01-hashing": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/02-borders": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/03-z-function": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/04-suffix-arrays": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
+  },
+  "/learn/strings/05-repeats": {
+    "datePublished": "2026-12-29T07:58:51.000Z",
+    "dateModified": "2026-12-29T07:58:51.000Z"
   },
   "/learn/structure/10-structs": {
     "datePublished": "2026-11-27T22:44:11.000Z",

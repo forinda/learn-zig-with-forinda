@@ -25,8 +25,7 @@ competency: "I can choose between a Fenwick tree, a segment tree and a sparse ta
 A sum would double-count the overlap, which is why sums cannot use this structure.
 :::
 
-::: quiz A problem has a static array of a million values and 200,000 range-minimum queries, and the benchmark on
-the page applies. Which structure?
+::: quiz A problem has a static array of a million values and 200,000 range-minimum queries, and the benchmark on the page applies. Which structure?
 - [ ] A sparse table: its queries are $O(1)$
 - [x] A segment tree — the sparse table's extra build cost needs about 707,000 queries to repay
 - [ ] A prefix table
@@ -39,8 +38,7 @@ guess.
 ::: quiz What does a single update do to a sparse table?
 - [ ] Costs $O(\log n)$, like the other trees
 - [ ] Costs $O(n)$
-- [x] Forces the whole $O(n \log n)$ table to be rebuilt, so the queries after it start repaying that cost again
-  from zero
+- [x] Forces the whole $O(n \log n)$ table to be rebuilt, so the queries after it start repaying that cost again from zero
 - [ ] Nothing: the table is independent of the values
 
 An update does not abolish the break-even, it resets it. What matters is how many queries fall between updates:
@@ -58,8 +56,7 @@ Generality you are not using is cost you are paying.
 
 ## Predict
 
-::: quiz A sparse table over 9 values is asked `query(0, 9)`. The largest power of two fitting in 9 is 8. Which two
-blocks are combined?
+::: quiz A sparse table over 9 values is asked `query(0, 9)`. The largest power of two fitting in 9 is 8. Which two blocks are combined?
 
 - [x] The block of 8 starting at 0, and the block of 8 starting at 1 — they overlap in 7 values
 - [ ] The block of 8 at 0 and a block of 1 at 8
@@ -80,8 +77,7 @@ return @min(self.table[k][from], self.table[k][to - block]);
 ```
 
 - [ ] Nothing: the blocks still cover the range
-- [x] The block is now longer than the range, so it reads values outside it — and `to - block` can underflow when
-  the range starts near 0
+- [x] The block is now longer than the range, so it reads values outside it — and `to - block` can underflow when the range starts near 0
 - [ ] It reads the wrong level of the table
 - [ ] It is correct but slower
 

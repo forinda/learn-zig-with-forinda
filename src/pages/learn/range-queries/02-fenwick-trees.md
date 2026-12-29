@@ -37,8 +37,7 @@ A hang rather than a wrong answer, which is at least easy to notice.
 
 ::: quiz With **no** updates, the prefix table beat the Fenwick tree 0.20 ms to 0.79 ms. Why keep the Fenwick tree?
 - [ ] It uses less memory
-- [x] Because its cost barely moves as updates are added, while the prefix table's explodes — 0.93 ms against 17,318
-  ms at 9,000 updates
+- [x] Because its cost barely moves as updates are added, while the prefix table's explodes — 0.93 ms against 17,318 ms at 9,000 updates
 - [ ] It is more accurate on large totals
 - [ ] It answers minimums as well as sums
 
@@ -47,8 +46,7 @@ The decision is about the mix of operations, not about either one alone.
 
 ::: quiz Why does `add` walk *up* by adding the low bit, while `prefixSum` walks *down* by subtracting it?
 - [ ] They are inverses of each other and either direction would do
-- [x] `add` must reach every block that contains the index; `prefixSum` must visit the blocks that tile the prefix
-  exactly once each
+- [x] `add` must reach every block that contains the index; `prefixSum` must visit the blocks that tile the prefix exactly once each
 - [ ] Because the tree is 1-based
 - [ ] To avoid visiting the root twice
 
@@ -70,8 +68,7 @@ values, which is $\log_2 8 + 1$.
 
 ## Fix it
 
-::: quiz This `prefixSum` returns the right answer for some counts and silently wrong ones for others. Which, and
-why?
+::: quiz This `prefixSum` returns the right answer for some counts and silently wrong ones for others. Which, and why?
 
 ```zig
 var total: i64 = 0;
@@ -80,8 +77,7 @@ while (i > 0) : (i -= 1) total +%= self.tree[i];
 ```
 
 - [ ] It is correct but $O(n)$ instead of $O(\log n)$
-- [x] It adds every slot rather than the tiling ones, so blocks overlap and values are counted many times — right
-  only when every block has length 1
+- [x] It adds every slot rather than the tiling ones, so blocks overlap and values are counted many times — right only when every block has length 1
 - [ ] It misses the slot at `count`
 - [ ] It loops forever when `count` is 0
 

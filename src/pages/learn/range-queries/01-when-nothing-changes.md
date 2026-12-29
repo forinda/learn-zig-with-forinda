@@ -35,8 +35,7 @@ checks you understood it.
 That is the whole weakness, and the reason the rest of the stage exists.
 :::
 
-::: quiz The run reported that the table "stops paying at about 16,550 updates against 100,000 queries", comparing
-rebuilding with adding each range up from scratch. What ratio is that?
+::: quiz The run reported that the table "stops paying at about 16,550 updates against 100,000 queries", comparing rebuilding with adding each range up from scratch. What ratio is that?
 - [ ] About one update per thousand queries
 - [x] About one update per six queries
 - [ ] About one update per hundred queries

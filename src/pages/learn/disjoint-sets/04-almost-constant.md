@@ -17,8 +17,7 @@ understood it.
 
 ## Recall
 
-::: quiz `n` grew 4096-fold and the cost per walk went from 0.565 to 0.563. What would the last row have been if the
-cost were logarithmic?
+::: quiz `n` grew 4096-fold and the cost per walk went from 0.565 to 0.563. What would the last row have been if the cost were logarithmic?
 - [ ] About the same, since logs grow slowly
 - [x] About 2.2× the first, because $\log_2 n$ went from 10 to 22
 - [ ] About 4096× the first
@@ -47,8 +46,7 @@ The operations are random. The theorem is what covers the sequences a setter wou
 
 ::: quiz Why is the claim about *sequences* rather than individual operations?
 - [ ] Because a single operation is too fast to time
-- [x] A single `find` on a fresh structure really can cost $\log_2 n$ hops; what cannot happen is many of them in a
-  row
+- [x] A single `find` on a fresh structure really can cost $\log_2 n$ hops; what cannot happen is many of them in a row
 - [ ] Because joins and finds must be counted together
 - [ ] Because the first operation is always the most expensive
 
@@ -57,8 +55,7 @@ That is what "amortised" means, and it is why the first sweep in the previous st
 
 ## Predict
 
-::: quiz The run is changed so that **every** operation is a join and none is a question. What happens to the
-measured hops per walk?
+::: quiz The run is changed so that **every** operation is a join and none is a question. What happens to the measured hops per walk?
 
 - [x] It is undefined: the code divides by a count of question-walks that is now zero
 - [ ] It rises, because joins are more expensive than questions
@@ -72,8 +69,7 @@ measurement, and this is the shape that bug takes.
 
 ## Fix it
 
-::: quiz This version counts hops using `find` rather than `findCounting`, then reports the total. Why is the number
-meaningless?
+::: quiz This version counts hops using `find` rather than `findCounting`, then reports the total. Why is the number meaningless?
 
 ```zig
 for (0..operations) |_| {
@@ -84,8 +80,7 @@ for (0..operations) |_| {
 ```
 
 - [ ] `depth` and `find` disagree about the root
-- [x] `depth` is measured before `find`, but an earlier operation in the same run may already have flattened the
-  path — so this counts the structure's state, not the work this walk did
+- [x] `depth` is measured before `find`, but an earlier operation in the same run may already have flattened the path — so this counts the structure's state, not the work this walk did
 - [ ] It double-counts, since `find` also walks
 - [ ] `depth` is $O(n)$ and swamps the measurement
 

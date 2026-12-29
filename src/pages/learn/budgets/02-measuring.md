@@ -55,8 +55,7 @@ The work is still linear in `n`; the cost per item rose once the data stopped fi
 
 ## Predict
 
-::: quiz This times a function the same way, but takes the average instead of the best. On a machine where one run
-in ten is disturbed and takes 10× as long, what happens to the reported time?
+::: quiz This times a function the same way, but takes the average instead of the best. On a machine where one run in ten is disturbed and takes 10× as long, what happens to the reported time?
 
 ```zig
 var total_ns: u64 = 0;

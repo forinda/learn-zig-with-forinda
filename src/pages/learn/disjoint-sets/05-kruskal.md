@@ -56,8 +56,7 @@ test than it looks.
 
 ## Predict
 
-::: quiz The cross-check generates a thousand random graphs and asserts the two algorithms agree. It also asserts
-`connected_cases > 100`. What is that second assertion protecting against?
+::: quiz The cross-check generates a thousand random graphs and asserts the two algorithms agree. It also asserts `connected_cases > 100`. What is that second assertion protecting against?
 
 - [x] A generator that mostly produces disconnected graphs, making the test pass by comparing `null` with `null`
 - [ ] Graphs with negative weights, which Prim cannot handle
@@ -82,8 +81,7 @@ return total;
 
 - [ ] It takes edges in the wrong order
 - [ ] It should check `connected` after joining
-- [x] It never counts how many edges it took, so it cannot tell a spanning tree from a forest and returns the weight
-  of whatever it managed to connect
+- [x] It never counts how many edges it took, so it cannot tell a spanning tree from a forest and returns the weight of whatever it managed to connect
 - [ ] It needs the early exit to be correct
 
 It is correct on every connected graph, which is exactly what hand-written examples look like. The returned number

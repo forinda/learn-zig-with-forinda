@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why does hanging the smaller group under the larger bound depth by $\log_2 n$?
 - [ ] Because the larger group is always shallower
-- [x] An item only gets deeper when its group is the smaller one, and then its group at least doubles — which can
-  happen at most $\log_2 n$ times
+- [x] An item only gets deeper when its group is the smaller one, and then its group at least doubles — which can happen at most $\log_2 n$ times
 - [ ] Because the sizes are stored at the root
 - [ ] Because merging two trees of depth $d$ gives depth $d + 1$
 
@@ -29,8 +28,7 @@ The doubling is what caps it. Nothing can double past $n$ more than $\log_2 n$ t
 
 ::: quiz The chain join order left the previous step at depth 99,999 and this step at depth 1. Why?
 - [ ] Because the sizes are compared
-- [x] Joining `i` to `i+1` always puts a group of one item under a group of `i`, so the lone item hangs off the big
-  root and nothing else moves
+- [x] Joining `i` to `i+1` always puts a group of one item under a group of `i`, so the lone item hangs off the big root and nothing else moves
 - [ ] Because the chain is sorted
 - [ ] Because path compression flattened it
 
@@ -82,8 +80,7 @@ self.size[ra] += self.size[rb];
 ```
 
 - [ ] Nothing: the sizes are symmetric
-- [x] The size is added to the root that just stopped being a root, so the surviving root keeps its old size and the
-  rule starts comparing wrong numbers
+- [x] The size is added to the root that just stopped being a root, so the surviving root keeps its old size and the rule starts comparing wrong numbers
 - [ ] It double-counts, making every group twice its real size
 - [ ] It panics when the two groups are equal in size
 

@@ -45,8 +45,7 @@ When $O(n^2)$ misses by 200×, a 2× error in the estimate does not move the ans
 candidate lands near the line.
 :::
 
-::: quiz The same program measured 530 million operations a second in a debug build and 1.42 billion with
-`-Doptimize=ReleaseFast`. Which number should you plan against?
+::: quiz The same program measured 530 million operations a second in a debug build and 1.42 billion with `-Doptimize=ReleaseFast`. Which number should you plan against?
 - [ ] The debug number: it is the safer estimate
 - [x] The optimised one, because that is how the judge builds it
 - [ ] Their average
@@ -57,8 +56,7 @@ The judge compiles with optimisations. Timing a debug build is how people conclu
 
 ## Predict
 
-::: quiz `steps(.n_cubed, 10_000_000)` has to be worked out as $10^{21}$, which a `u64` cannot hold. What does this
-version return?
+::: quiz `steps(.n_cubed, 10_000_000)` has to be worked out as $10^{21}$, which a `u64` cannot hold. What does this version return?
 
 ```zig
 fn mul(a: u64, b: u64) u64 {

@@ -26,8 +26,7 @@ understood it.
 That is where the saving comes from: one question about a deep item makes the whole path above it cheap.
 :::
 
-::: quiz With compression, the **first** sweep cost 2.0 hops per item while the uncompressed structure cost 9.5. Why
-is the first sweep already cheaper?
+::: quiz With compression, the **first** sweep cost 2.0 hops per item while the uncompressed structure cost 9.5. Why is the first sweep already cheaper?
 - [ ] The first sweep skips items that are already roots
 - [x] Items asked for early flatten paths that items asked for later would otherwise have walked
 - [ ] The measurement counts hops after rewriting
@@ -47,8 +46,7 @@ There is no structure cheaper than "everything one hop from the root".
 
 ::: quiz Why does the step build its deep chain by writing the parent array directly instead of by joining?
 - [ ] Joining is too slow for a test
-- [x] With union by size in place, the public interface cannot produce a deep tree, and a deep path is what is being
-  tested
+- [x] With union by size in place, the public interface cannot produce a deep tree, and a deep path is what is being tested
 - [ ] To avoid the `ra == rb` guard
 - [ ] Because `init` resets the sizes
 
@@ -57,8 +55,7 @@ The two improvements interact: one of them makes the other's test case unreachab
 
 ## Predict
 
-::: quiz This version rewrites only the item asked for, not the whole path. After `find(0)` on the chain
-`0→1→2→3→4`, what is `depth(2)`?
+::: quiz This version rewrites only the item asked for, not the whole path. After `find(0)` on the chain `0→1→2→3→4`, what is `depth(2)`?
 
 ```zig
 var root = x;
@@ -89,8 +86,7 @@ while (self.parent[at] != root) {
 ```
 
 - [ ] The loop condition should compare against `at`
-- [x] It overwrites `parent[at]` before reading it, so `at` becomes `root` immediately and the items above `x` are
-  never reached — and on a path where `x` is the root's child it spins
+- [x] It overwrites `parent[at]` before reading it, so `at` becomes `root` immediately and the items above `x` are never reached — and on a path where `x` is the root's child it spins
 - [ ] `root` is not yet known at that point
 - [ ] It should walk from the root downwards
 

@@ -38,16 +38,14 @@ Even-indexed nodes pair up into a parent that the next level will handle.
 ::: quiz Why does `query` keep two running answers, `left` and `right`, instead of one?
 - [ ] To halve the number of calls to `combine`
 - [ ] Because the two ends finish at different levels
-- [x] Because the walk meets the blocks out of order, so one accumulator would combine them in the order it met
-  them rather than the order they lie in
+- [x] Because the walk meets the blocks out of order, so one accumulator would combine them in the order it met them rather than the order they lie in
 - [ ] Because `identity` cannot be shared between the two ends
 
 With one accumulator, four leaves `a b c d` give `cab` for `[0, 3)`. Sum, min, max and gcd never notice; matrix
 products and concatenation do.
 :::
 
-::: quiz For sums, the segment tree cost two to four times the time and exactly 2× the memory of the Fenwick tree.
-What follows?
+::: quiz For sums, the segment tree cost two to four times the time and exactly 2× the memory of the Fenwick tree. What follows?
 - [ ] Use the segment tree anyway; the difference is small
 - [x] Use a Fenwick tree when sums are all you need, and a segment tree when the operation has no inverse
 - [ ] Use a prefix table instead of either
@@ -72,8 +70,7 @@ for a minimum it must be the largest representable value, or an empty range woul
 
 ## Fix it
 
-::: quiz This query walk is missing one line and returns a wrong answer whenever the left end lands on an odd node.
-What is missing, and what goes wrong?
+::: quiz This query walk is missing one line and returns a wrong answer whenever the left end lands on an odd node. What is missing, and what goes wrong?
 
 ```zig
 while (l < h) {
@@ -85,8 +82,7 @@ while (l < h) {
 ```
 
 - [ ] `h` should increment rather than decrement
-- [x] `l += 1` after taking the node — without it the left end never advances past that block, so the walk climbs
-  into its parent and pulls in values from **outside** the range
+- [x] `l += 1` after taking the node — without it the left end never advances past that block, so the walk climbs into its parent and pulls in values from **outside** the range
 - [ ] The loop should run while `l <= h`
 - [ ] `answer` should start from `nodes[l]`
 

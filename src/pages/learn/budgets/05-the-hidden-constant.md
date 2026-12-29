@@ -36,8 +36,7 @@ It is built into the algorithm. A branch that carried information the predictor 
 not halving.
 :::
 
-::: quiz From `n = 1024` upward, binary search's measured time kept rising even though each doubling adds only one
-comparison. What is that?
+::: quiz From `n = 1024` upward, binary search's measured time kept rising even though each doubling adds only one comparison. What is that?
 - [ ] Measurement noise
 - [x] Cache misses: the array outgrows each level of cache and the jumps land further apart
 - [ ] The queries got larger
@@ -57,8 +56,7 @@ By 65,536 binary search is 197× faster, exactly as promised. Both halves of the
 
 ## Predict
 
-::: quiz The same two searches are run, but the array holds a struct of 64 bytes instead of an `i32`, so eight times
-fewer elements fit in a cache line. What happens to the crossover at `n = 256`?
+::: quiz The same two searches are run, but the array holds a struct of 64 bytes instead of an `i32`, so eight times fewer elements fit in a cache line. What happens to the crossover at `n = 256`?
 
 - [x] It moves lower: the linear scan loses most of its prefetching advantage, so binary search wins sooner
 - [ ] It moves higher: larger elements make binary search's jumps more expensive
