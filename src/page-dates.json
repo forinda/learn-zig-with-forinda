@@ -277,11 +277,11 @@
   },
   "/contests/shortest-paths/01-breadth-first": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/contests/shortest-paths/02-zero-one-bfs": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/contests/shortest-paths/03-dijkstra": {
     "datePublished": "2026-12-29T06:10:59.000Z",
@@ -293,11 +293,11 @@
   },
   "/contests/shortest-paths/05-every-pair": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/contests/shortest-paths/practice": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/guide": {
     "datePublished": "2026-12-27T05:22:38.000Z",
@@ -681,11 +681,11 @@
   },
   "/learn/budgets/01-what-fits": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/budgets/02-measuring": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/budgets/03-reading-input": {
     "datePublished": "2026-12-29T04:08:24.000Z",
@@ -693,11 +693,11 @@
   },
   "/learn/budgets/04-your-own-cases": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/budgets/05-the-hidden-constant": {
     "datePublished": "2026-12-29T04:08:24.000Z",
-    "dateModified": "2026-12-29T04:08:24.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/build-system/47-how-zig-build-works": {
     "datePublished": "2026-12-01T00:36:26.000Z",
@@ -825,23 +825,23 @@
   },
   "/learn/disjoint-sets/01-connected-or-not": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/02-union-by-size": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/03-path-compression": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/04-almost-constant": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/disjoint-sets/05-kruskal": {
     "datePublished": "2026-12-29T04:27:53.000Z",
-    "dateModified": "2026-12-29T04:27:53.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/drawing/27-lines-on-pixels": {
     "datePublished": "2026-12-26T05:42:24.000Z",
@@ -1213,23 +1213,23 @@
   },
   "/learn/range-queries/01-when-nothing-changes": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/02-fenwick-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T04:58:25.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/03-segment-trees": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/04-lazy-propagation": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/range-queries/05-choosing": {
     "datePublished": "2026-12-29T04:58:25.000Z",
-    "dateModified": "2026-12-29T05:31:22.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/redis-server/01-resp": {
     "datePublished": "2026-12-01T15:26:50.000Z",
@@ -1269,23 +1269,23 @@
   },
   "/learn/shortest-paths/01-breadth-first": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/learn/shortest-paths/02-zero-one-bfs": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/learn/shortest-paths/03-dijkstra": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/learn/shortest-paths/04-bellman-ford": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:53:41.000Z"
   },
   "/learn/shortest-paths/05-every-pair": {
     "datePublished": "2026-12-29T06:10:59.000Z",
-    "dateModified": "2026-12-29T06:10:59.000Z"
+    "dateModified": "2026-12-29T14:54:12.000Z"
   },
   "/learn/socket-io/60-engine-io": {
     "datePublished": "2026-12-01T03:35:38.000Z",
