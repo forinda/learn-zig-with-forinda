@@ -21,6 +21,25 @@ export const sections = {
 
 export type SectionKey = keyof typeof sections
 
+/**
+ * The accent a section's pages wear, light and dark. theme-docs puts it on `<body>` as `--td-accent`, with a soft
+ * tint mixed from it, and src/styles/docs.css derives its own `--accent` from that, so a section's colour reaches
+ * the figures and callouts as well as the theme's chrome.
+ *
+ * Only Projects, Maths and AI have one. The Guide keeps the cobalt because the terminal racing game is its subject
+ * and the cobalt is the lizard; the Course keeps it because it spans every section and should not wear one
+ * section's colour; the home page has no section at all.
+ *
+ * Lightness is tuned per hue rather than held fixed - hue alone does not keep contrast, and a teal at the cobalt's
+ * own lightness falls to 4.4 on --surface. tests/contrast.test.ts recomputes every one of these against the
+ * stylesheet's neutrals, so a colour that drops under 4.5 fails the build rather than shipping.
+ */
+export const accents = {
+  projects: { light: 'oklch(0.5 0.15 150)', dark: 'oklch(0.78 0.11 150)' },
+  maths: { light: 'oklch(0.49 0.13 195)', dark: 'oklch(0.78 0.11 195)' },
+  ai: { light: 'oklch(0.5 0.19 300)', dark: 'oklch(0.78 0.12 300)' },
+} as const satisfies Partial<Record<SectionKey, { light: string; dark: string }>>
+
 /** The 13 parts, in order (the Guide's and the Course's groups). */
 const parts = [
   { title: 'Start', icon: 'rocket' },

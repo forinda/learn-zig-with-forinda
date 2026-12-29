@@ -11,6 +11,8 @@
    - --brand (Agama orange) is for fills and edges, never text on the page: --on-brand on it 5.4 / 6.0. Orange text
      uses --brand-ink: 5.5 / 8.7 on --bg.
    - Status (--ok, --bad, --warn) on --bg at least 5.4 / 7.6, on --surface 5.0 / 7.0.
+   - Projects, Maths and AI each carry their own accent, written in src/groups.ts and put on <body> by theme-docs.
+     tests/contrast.test.ts recomputes those against these neutrals; the ratios are not kept by hand here.
    - Terminal text (--term-fg) on --term-bg 12.7 / 16.5, --term-muted 7.0 / 9.2, the compiler error label 7.6 / 9.9. */
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
@@ -62,6 +64,28 @@
   --term-fg: oklch(0.94 0.012 265);
   --term-muted: oklch(0.76 0.03 265);
 }
+/* A section's colour, for this stylesheet's own uses: the figures, the callouts, the quizzes - everything here that
+   reads --accent. The theme's chrome gets the same colour by another road: each section carries an `accent` in
+   src/groups.ts, and theme-docs puts --td-accent on <body> from it. Both are needed and the values must match,
+   which tests/contrast.test.ts checks.
+
+   It has to be written out here rather than derived with var(--td-accent): theme-docs declares --td-accent as
+   var(--accent) at :root, so reading it back from --accent is a cycle, and a cycle makes both of them compute to
+   nothing - every colour on the page silently falls back to the text colour.
+
+   Lightness is tuned per hue, not held fixed: a teal at the cobalt's own lightness falls to 4.4 on --surface. */
+body[data-section='projects'] {
+  --accent: oklch(0.5 0.15 150);
+  --accent-soft: oklch(0.94 0.03 150);
+}
+body[data-section='maths'] {
+  --accent: oklch(0.49 0.13 195);
+  --accent-soft: oklch(0.94 0.028 195);
+}
+body[data-section='ai'] {
+  --accent: oklch(0.5 0.19 300);
+  --accent-soft: oklch(0.94 0.035 300);
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --bg: oklch(0.185 0.032 266); /* #0c1221 */
@@ -106,6 +130,35 @@
   --xp-soft: oklch(0.29 0.06 45);
   --term-bg: oklch(0.15 0.03 266);
 }
+
+/* The same three in the dark, mirroring the two selectors this file uses for its own dark switch. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) body[data-section='projects'] {
+    --accent: oklch(0.78 0.11 150);
+    --accent-soft: oklch(0.3 0.06 150);
+  }
+  :root:not([data-theme='light']) body[data-section='maths'] {
+    --accent: oklch(0.78 0.11 195);
+    --accent-soft: oklch(0.3 0.06 195);
+  }
+  :root:not([data-theme='light']) body[data-section='ai'] {
+    --accent: oklch(0.78 0.12 300);
+    --accent-soft: oklch(0.3 0.07 300);
+  }
+}
+:root[data-theme='dark'] body[data-section='projects'] {
+  --accent: oklch(0.78 0.11 150);
+  --accent-soft: oklch(0.3 0.06 150);
+}
+:root[data-theme='dark'] body[data-section='maths'] {
+  --accent: oklch(0.78 0.11 195);
+  --accent-soft: oklch(0.3 0.06 195);
+}
+:root[data-theme='dark'] body[data-section='ai'] {
+  --accent: oklch(0.78 0.12 300);
+  --accent-soft: oklch(0.3 0.07 300);
+}
+
 
 /* Type: one family, Geist, in two cuts. Headings semibold and tighter as they grow; Guide pages at 17px, a reading
    size; three heading sizes on a page (42, 26, 20). */
