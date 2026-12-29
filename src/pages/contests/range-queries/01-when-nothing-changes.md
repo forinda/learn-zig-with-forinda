@@ -36,16 +36,17 @@ built in fast, 1048576 values
 
 same answer both ways: yes
 
-adding up each range      9020.77 ms
-building the table           4.91 ms
-then 100000 queries         1.6181 ms
+adding up each range     8206.47 ms
+building the table          4.19 ms
+then 100000 queries      1.7071 ms
 
-5575x faster, once the table is paid for
+4807x faster, once the table is paid for
 ```
 
-A hundred thousand range queries over a million values: **9 seconds** adding them up each time, **1.6 milliseconds**
-with the table. The table itself costs 4.9 ms to build, which is repaid roughly a thousand times over by the first
-hundred queries.
+A hundred thousand range queries over a million values: **8.2 seconds** adding them up each time, **1.7
+milliseconds** with the table. The table itself costs 4.19 ms to build, and each query it replaces saves about
+0.082 ms, so it has paid for itself after about **51 queries** — a hundred queries save 8.2 ms against a 4.19 ms
+build.
 
 ## What it costs
 
@@ -57,31 +58,36 @@ single element.
 ```text
 now with updates mixed in: each one invalidates the table
   updates    rebuilds cost   queries cost      total
-        1            0.9 ms      2.1336 ms        3.0 ms
-       10            8.0 ms      2.1336 ms       10.1 ms
-      100          108.9 ms      2.1336 ms      111.1 ms
-     1000         1022.5 ms      2.1336 ms     1024.7 ms
+        1            0.7 ms      1.7071 ms        2.4 ms
+       10            7.2 ms      1.7071 ms        8.9 ms
+      100           63.0 ms      1.7071 ms       64.7 ms
+     1000          495.7 ms      1.7071 ms      497.4 ms
 
-100000 queries saved 10024 ms; a rebuild costs 1.02 ms
-so the table stops paying at about 9803 updates against 100000 queries.
+100000 queries saved 8205 ms; a rebuild costs 0.50 ms
+so the table stops paying at about 16550 updates against 100000 queries.
+That ratio is against adding each range up, not against a tree: see step 14.
 ```
 
 That last line is the useful one, and it is computed by the program rather than asserted by me — an earlier draft of
 this page claimed a thousand updates already cost more than the queries saved, and the numbers say otherwise by a
-factor of nine.
+wide margin. The figure moves a little between runs, because it divides one measured time by another; 15,000 to
+17,000 is the range this machine gives.
 
-**About one update per ten queries** is where a prefix table stops being the right answer. Above that ratio it is
-still the best thing in the stage; below it, read on.
+**About one update per six queries** is where rebuilding a prefix table stops beating the obvious alternative of
+adding each range up from scratch. Note what that is and is not: the comparison in the program is against brute
+force, not against the structures on the pages that follow. A prefix table can be ahead of brute force and well
+behind a Fenwick tree at the same time, and the next page measures exactly that.
 
 ## Reading the ratio off the constraints
 
 This is the part worth taking away. A problem that says "$q$ queries, no updates" is asking for a prefix table and
-nothing cleverer. A problem that interleaves updates with queries is not, and the number of updates tells you how
-much machinery is justified:
+nothing cleverer. A problem that interleaves updates with queries is not, and how many updates there are decides
+how much machinery is justified:
 
-- **No updates at all**: prefix table. Two reads.
-- **Rare updates** — fewer than about one per ten queries: still a prefix table, rebuilding.
-- **Anything more**: the rest of this stage.
+- **No updates at all**: prefix table. Two reads, and nothing on the following pages beats that.
+- **Any updates at all**: the rest of this stage. The threshold measured above is the point where rebuilding stops
+  beating brute force; the point where a Fenwick tree starts beating rebuilding is far lower, and the next page
+  puts it at **one update in a thousand**.
 
 ## In the project
 

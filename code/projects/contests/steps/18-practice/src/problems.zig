@@ -162,8 +162,11 @@ test "problem 5 agrees with the obvious version on random arrays" {
     }
 }
 
+/// `lowerBound` calls this as `order(key, item)` and wants the key's order against the item, so the arguments go in
+/// that order. Reversed, it reports every pair equal, the search walks the wrong way, and the rank it returns can be
+/// the array's length - which is one past the Fenwick tree's last slot.
 fn order(context: i64, item: i64) std.math.Order {
-    return std.math.order(item, context);
+    return std.math.order(context, item);
 }
 
 test "problem 6: the first prefix to reach the target" {

@@ -15,10 +15,9 @@ const std = @import("std");
 /// The layout is flat and bottom-up: leaf `i` lives at `nodes[count + i]`, and every internal node at `j` is the
 /// combination of `nodes[2j]` and `nodes[2j + 1]`.
 ///
-/// One caveat, and it is the one that bites: with a count that is not a power of two, this layout puts the leaves
-/// in a rotated order, so `combine` must not care about the order of its arguments. Minimum, maximum, sum and gcd
-/// are all fine. Matrix multiplication and string concatenation are not - those need a power-of-two count, or a
-/// recursive layout.
+/// `count` need not be a power of two, and the order of the leaves is kept whatever it is, so the tree serves
+/// operations that care about that order - matrix products, concatenation - as well as the ones that do not.
+/// Keeping it is the reason `query` carries two running answers instead of one; the note there says why.
 pub fn SegmentTree(comptime T: type, comptime combine: fn (T, T) T, comptime identity: T) type {
     return struct {
         const Self = @This();
@@ -57,24 +56,31 @@ pub fn SegmentTree(comptime T: type, comptime combine: fn (T, T) T, comptime ide
         /// Walk inwards from both ends at the bottom of the tree. Whenever one end sits on an odd node, that node
         /// is the start or end of a block that is not fully inside the range above, so take it now and step past
         /// it. Then halve both ends and repeat on the level above.
+        ///
+        /// The two ends keep separate running answers. The walk meets blocks out of order - the right end's blocks
+        /// come up before some of the left end's - so a single accumulator would combine them in the order they
+        /// were met rather than the order they lie in. Over four leaves `a b c d`, that returns `cab` for
+        /// `[0, 3)`. Appending on the left and prepending on the right keeps each side in its own order, and
+        /// joining them at the end puts the two sides the right way round.
         pub fn query(self: Self, lo: usize, hi: usize) T {
             std.debug.assert(lo <= hi and hi <= self.count);
-            var answer: T = identity;
+            var left: T = identity;
+            var right: T = identity;
             var l = lo + self.count;
             var h = hi + self.count;
             while (l < h) {
                 if (l % 2 == 1) {
-                    answer = combine(answer, self.nodes[l]);
+                    left = combine(left, self.nodes[l]);
                     l += 1;
                 }
                 if (h % 2 == 1) {
                     h -= 1;
-                    answer = combine(answer, self.nodes[h]);
+                    right = combine(self.nodes[h], right);
                 }
                 l /= 2;
                 h /= 2;
             }
-            return answer;
+            return combine(left, right);
         }
         // #endregion query
     };
@@ -153,6 +159,51 @@ test "every range of every size agrees with the obvious answer, through updates"
     }
 }
 // #endregion cross
+
+// #region order
+/// Packs one 4-bit "letter" per slot, so concatenation can be checked with plain integers: an operation that
+/// associates but very much cares about the order of its arguments. A u64 holds sixteen, which is the ceiling on
+/// the counts these tests use.
+fn joined(a: u64, b: u64) u64 {
+    if (a == 0) return b;
+    if (b == 0) return a;
+    var shift: u6 = 0;
+    var rest = b;
+    while (rest != 0) : (rest >>= 4) shift += 4;
+    return (a << shift) | b;
+}
+
+test "at a power-of-two count the leaves come back in order, partial ranges included" {
+    // The full range is the case that hides an order bug, because both ends finish at the root together. The
+    // partial ranges are where a single accumulator returns the blocks in the order it met them: 0x312 for [0, 3).
+    const Joined = SegmentTree(u64, joined, 0);
+    var nodes: [8]u64 = undefined;
+    const t = Joined.init(&nodes, &[_]u64{ 1, 2, 3, 4 });
+
+    try testing.expectEqual(@as(u64, 0x1234), t.query(0, 4));
+    try testing.expectEqual(@as(u64, 0x123), t.query(0, 3));
+    try testing.expectEqual(@as(u64, 0x234), t.query(1, 4));
+    try testing.expectEqual(@as(u64, 0x23), t.query(1, 3));
+    try testing.expectEqual(@as(u64, 0x3), t.query(2, 3));
+}
+
+test "the order holds at counts that are not powers of two, for every range" {
+    // The leaves sit in a rotated order at these counts, which is what makes this worth checking rather than
+    // assuming: the walk meets the rotated blocks in an order that still comes out right.
+    inline for ([_]usize{ 3, 5, 6, 7, 9, 13 }) |n| {
+        var nodes: [n * 2]u64 = undefined;
+        var xs: [n]u64 = undefined;
+        for (&xs, 0..) |*x, i| x.* = @intCast(i + 1);
+        const t = SegmentTree(u64, joined, 0).init(&nodes, &xs);
+
+        for (0..n) |lo| for (lo + 1..n + 1) |hi| {
+            var want: u64 = 0;
+            for (xs[lo..hi]) |v| want = joined(want, v);
+            try testing.expectEqual(want, t.query(lo, hi));
+        };
+    }
+}
+// #endregion order
 
 test "a minimum cannot be recovered by subtracting prefixes, which is why this exists" {
     // The smallest of the first 4 and the smallest of the first 2 say nothing about items 2 and 3.

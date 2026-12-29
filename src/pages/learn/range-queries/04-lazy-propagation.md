@@ -45,13 +45,15 @@ This is why the technique is stated for sums specifically. A different operation
 The crossover is around a width of a thousand, and it is measured rather than derived.
 :::
 
-::: quiz An update covering the **entire** array took 0.008 ms against 43 ms for the loop. Why is it so extreme?
+::: quiz In the width table, 1000 updates each covering the **entire** array took 0.008 ms together, against 43 ms
+for the plain loop. Why is the gap so extreme?
 - [ ] The compiler removes the update
 - [x] The range matches the root's range exactly, so the update stops at one node
 - [ ] The pending array is already warm in cache
 - [ ] The totals are not recomputed
 
-One node touched, whatever the array's size. That is the best case for laziness and it is not rare in practice.
+One node touched per update, whatever the array's size — so a thousand of them still cost almost nothing. That is
+the best case for laziness, and it is not rare in practice.
 :::
 
 ## Predict

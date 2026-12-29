@@ -97,7 +97,7 @@ pub fn main(init: std.process.Init) !void {
         saved_ns / @max(per_update_ns, 1),
         queries,
     });
-    try out.writeAll("Below that ratio prefix sums win outright. Above it, the next step.\n");
+    try out.writeAll("That ratio is against adding each range up, not against a tree: see step 14.\n");
 }
 
 test "the table and the obvious answer agree on the program's own data" {

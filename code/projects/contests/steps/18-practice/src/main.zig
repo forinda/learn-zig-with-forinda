@@ -32,3 +32,12 @@ pub fn main(init: std.process.Init) !void {
 
     try out.writeAll("\nThe tests are the problem statements. Run `zig build test` after each one you write.\n");
 }
+
+// The test build's root is this file, and the test runner replaces `main`, so the imports above are not
+// analyzed on their own: without this block the reference solutions' tests are compiled out and `zig build test`
+// passes by running nothing.
+test {
+    _ = @import("fenwick.zig");
+    _ = @import("lazy.zig");
+    _ = @import("problems.zig");
+}

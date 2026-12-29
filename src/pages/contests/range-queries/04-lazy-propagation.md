@@ -71,9 +71,11 @@ The saving comes entirely from not descending, so it depends on how wide the ran
 
 **The left column grows with the width. The right one does not.**
 
-At width 1 the plain loop is ten times faster — a single value is one memory write, against a walk down a tree. The
-crossover is around a thousand, and from there the gap opens without limit. The last row is the extreme case: an
-update covering the entire array stops at the root, one node touched, 0.008 ms.
+Every row is **1000 updates**, so read the times as batches rather than as the cost of one. At width 1 the plain
+loop is ten times faster — a single value is one memory write, against a walk down a tree. The crossover is around
+a width of a thousand, and from there the gap opens without limit. The last row is the extreme case: each update
+covers the whole array, so it stops at the root with one node touched, and all 1000 of them together take
+0.008 ms.
 
 This is [the hidden constant](/contests/budgets/05-the-hidden-constant) again, in a different costume. The better
 complexity loses at small sizes, and the size where it starts winning is a thing you measure rather than derive.

@@ -98,7 +98,7 @@ pub fn main(init: std.process.Init) !void {
     const saved_per_query = (@as(f64, @floatFromInt(tree_query_ns)) - @as(f64, @floatFromInt(table_query_ns))) / rounds;
     const extra_build = @as(f64, @floatFromInt(table_build_ns)) - @as(f64, @floatFromInt(tree_build_ns));
     try out.print("\nThe extra build pays for itself after about {d:.0} queries.\n", .{extra_build / saved_per_query});
-    try out.writeAll("One update, and it pays for nothing: the whole table must be built again.\n");
+    try out.writeAll("An update resets that count: the table is rebuilt and starts repaying from zero.\n");
 }
 
 test "the two structures agree on the program's own data" {

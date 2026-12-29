@@ -46,21 +46,28 @@ segment tree and sparse table agree on 1000 ranges: yes
 
 range minimum, 1000000 queries
                     build      queries        memory   updates
-  segment tree      10.3 ms     141.3 ms          16 MB       yes
-  sparse table      90.7 ms      28.1 ms         168 MB        no
+  segment tree       8.7 ms     133.5 ms          16 MB       yes
+  sparse table      85.0 ms      25.5 ms         168 MB        no
 
-queries: sparse table is 5.0x faster
-build:   sparse table is 8.8x slower, and uses 11x the memory
+queries: sparse table is 5.2x faster
+build:   sparse table is 9.8x slower, and uses 11x the memory
 
-The extra build pays for itself after about 710422 queries.
+The extra build pays for itself after about 707038 queries.
+An update resets that count: the table is rebuilt and starts repaying from zero.
 ```
 
-**Five times faster per query, nine times slower to build, eleven times the memory, and no updates ever.**
+**About five times faster per query, ten times slower to build, eleven times the memory, and no updates ever.**
 
-That break-even — about 710,000 queries — is the number worth carrying. A problem with 200,000 queries does not
-reach it, so a segment tree is the better choice even for a purely static minimum. A problem with millions does.
+That break-even — about 707,000 queries — is the number worth carrying, with the caveat that it belongs to this
+benchmark: a million values, this machine, these two implementations. Under those conditions a problem with
+200,000 queries does not reach it, so a segment tree is the better choice even for a purely static minimum. A
+problem with millions does. Change the array size or the value type and the number moves, which is the point of
+measuring it rather than quoting it.
 
-And one update makes the comparison moot: the whole table must be rebuilt, so the break-even is never reached at all.
+One update does not abolish that break-even, but it does reset it: the whole table has to be rebuilt, and the
+queries after the rebuild start repaying it again from zero. So the real question is not whether there are updates
+but **how many queries fall between them** — fewer than the break-even, and the table never gets to pay for
+itself.
 
 ## The decision
 
@@ -71,7 +78,7 @@ Everything in this stage, as one table:
 | Prefix table | $O(1)$ | $O(n)$ | $O(n)$ | $n$ | an inverse |
 | Fenwick tree | $O(\log n)$ | $O(\log n)$ | — | $n$ | an inverse |
 | Segment tree | $O(\log n)$ | $O(\log n)$ | — | $2n$ | associativity |
-| Lazy segment tree | $O(\log n)$ | $O(\log n)$ | $O(\log n)$ | $4n$ | associativity + a size rule |
+| Lazy segment tree | $O(\log n)$ | $O(\log n)$ | $O(\log n)$ | $8n$ | associativity + an arithmetic fix |
 | Sparse table | $O(1)$ | — | — | $n \log n$ | idempotence |
 
 Read it as a sequence of questions:

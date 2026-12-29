@@ -35,14 +35,16 @@ checks you understood it.
 That is the whole weakness, and the reason the rest of the stage exists.
 :::
 
-::: quiz The run reported that the table "stops paying at about 9,803 updates against 100,000 queries". What ratio
-is that?
+::: quiz The run reported that the table "stops paying at about 16,550 updates against 100,000 queries", comparing
+rebuilding with adding each range up from scratch. What ratio is that?
 - [ ] About one update per thousand queries
-- [x] About one update per ten queries
+- [x] About one update per six queries
 - [ ] About one update per hundred queries
 - [ ] Equal numbers of each
 
-Below that ratio the prefix table beats everything else in the stage; above it, it beats nothing.
+That ratio is measured against adding each range up from scratch, which is the only other thing this step has
+built. It is not the ratio at which a prefix table stops being the right structure — the next step puts that at
+about one update in a thousand.
 :::
 
 ::: quiz A problem states $n \le 200000$, $q \le 200000$ queries, and no updates. What should you reach for?
