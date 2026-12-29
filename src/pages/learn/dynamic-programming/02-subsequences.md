@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why must the state be "the longest subsequence **ending at** `i`" rather than "within the first `i`"?
 - [ ] Because it is smaller
-- [x] Because to extend a subsequence you must know what its last element was, and "within the first `i`" does
-  not say
+- [x] Because to extend a subsequence you must know what its last element was, and "within the first `i`" does not say
 - [ ] Because the answer is at the last index
 - [ ] Because it makes the loop shorter
 
@@ -39,18 +38,15 @@ Which is why it is sorted, and why a binary search can place each new value.
 ::: quiz Is `tails` a table of the recurrence's answers?
 - [ ] Yes, in a different order
 - [ ] Yes, but only its prefix
-- [x] No — its entries come from different places in the list and need not even form a subsequence; only its
-  length means anything
+- [x] No — its entries come from different places in the list and need not even form a subsequence; only its length means anything
 - [ ] No, it holds indices rather than values
 
 On `3 1 4 1 5 9 2 6` it ends as `1 2 5 6`, where the 2 comes after the 5 in the list.
 :::
 
-::: quiz The ratio between the two went 16×, 76×, 437×, 1762× as $n$ quadrupled. Why does it quadruple each
-time?
+::: quiz The ratio between the two went 16×, 76×, 437×, 1762× as $n$ quadrupled. Why does it quadruple each time?
 - [ ] Because the answer grows
-- [x] Because four times the input is sixteen times the quadratic work and about four times the other, and
-  $16/4 = 4$
+- [x] Because four times the input is sixteen times the quadratic work and about four times the other, and $16/4 = 4$
 - [ ] Because of cache effects
 - [ ] Because the binary search gets cheaper
 
@@ -86,8 +82,7 @@ for (a, 0..) |x, i| {
 ```
 
 - [ ] `at_length` should hold values, not indices
-- [x] `at_length` records only the most recent index at each length, and those indices come from different
-  candidate subsequences — the walk needs a `came` link recorded per element
+- [x] `at_length` records only the most recent index at each length, and those indices come from different candidate subsequences — the walk needs a `came` link recorded per element
 - [ ] The loop should run backwards
 - [ ] `tails` should not be overwritten
 

@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why can two suffixes be compared by their first $2k$ characters using only the previous round's ranks?
 - [ ] Because the ranks are sorted
-- [x] Because that comparison is the pair (rank by the first $k$, rank of the position $k$ further along) — and
-  both were computed last round
+- [x] Because that comparison is the pair (rank by the first $k$, rank of the position $k$ further along) — and both were computed last round
 - [ ] Because $2k$ doubles each time
 - [ ] Because the suffixes are distinct
 
@@ -29,8 +28,7 @@ Which is the whole algorithm: $\log n$ sorts of pairs of small numbers.
 
 ::: quiz A plain comparison sort of the suffixes took 13,073 ms where the doubling took 15.92 ms. What input?
 - [ ] Random text
-- [x] A string of one repeated letter — every comparison scans to the end, which is the comparison sort's worst
-  case
+- [x] A string of one repeated letter — every comparison scans to the end, which is the comparison sort's worst case
 - [ ] English text
 - [ ] A palindrome
 
@@ -39,8 +37,7 @@ Both produced the same array, which the program checks rather than assumes.
 
 ::: quiz The array took 44 ms to build and each query is ~300× faster than a scan. When is building it wrong?
 - [ ] Never
-- [x] Below about a hundred queries against one text — under that, step 44's KMP is linear per pattern and needs
-  no array
+- [x] Below about a hundred queries against one text — under that, step 44's KMP is linear per pattern and needs no array
 - [ ] When the text is large
 - [ ] When the pattern is short
 
@@ -49,8 +46,7 @@ A count of queries, not a rule of thumb.
 
 ::: quiz Why does the project's cross-test use an alphabet of two letters?
 - [ ] To keep the strings short
-- [x] Because many ties give the doubling real work to do — with 26 letters the first round nearly finishes the
-  job and leaves the interesting code untested
+- [x] Because many ties give the doubling real work to do — with 26 letters the first round nearly finishes the job and leaves the interesting code untested
 - [ ] Because two letters is faster
 - [ ] To match the examples
 
@@ -84,8 +80,7 @@ const before = switch (std.mem.order(u8, suffix[0..take], pattern)) {
 ```
 
 - [ ] Patterns longer than the text
-- [x] Patterns that a short suffix matches as far as it goes — such a suffix sorts **before** the pattern, and
-  this treats it as equal, so the count is off by one
+- [x] Patterns that a short suffix matches as far as it goes — such a suffix sorts **before** the pattern, and this treats it as equal, so the count is off by one
 - [ ] Empty patterns
 - [ ] Patterns of one character
 

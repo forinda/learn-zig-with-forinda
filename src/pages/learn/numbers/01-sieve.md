@@ -19,8 +19,7 @@ it.
 
 ::: quiz Why does the inner loop start at `p * p` rather than `2 * p`?
 - [ ] To save memory
-- [x] Because any smaller multiple of `p` has a factor below `p` and was already marked when that factor was
-  reached
+- [x] Because any smaller multiple of `p` has a factor below `p` and was already marked when that factor was reached
 - [ ] Because `p * p` is the first composite
 - [ ] To avoid marking `p` itself
 
@@ -30,16 +29,14 @@ $O(n \log \log n)$.
 
 ::: quiz What does recording the smallest prime factor instead of a flag buy you?
 - [ ] A smaller table
-- [x] Factorising becomes a walk — divide by the recorded factor and repeat, with no searching and at most
-  $\log_2 n$ steps
+- [x] Factorising becomes a walk — divide by the recorded factor and repeat, with no searching and at most $\log_2 n$ steps
 - [ ] It finds large primes faster
 - [ ] It works for numbers beyond the table
 
 Because each division at least halves the number.
 :::
 
-::: quiz Factorising every number to 200,000 took 5.06 ms with a table and 29.69 ms without. How does the 5.06
-split?
+::: quiz Factorising every number to 200,000 took 5.06 ms with a table and 29.69 ms without. How does the 5.06 split?
 - [ ] Evenly
 - [x] 0.80 ms to build the table and 4.26 ms to walk it — the table is nearly free, the saving is in the walking
 - [ ] Almost all in building
@@ -50,8 +47,7 @@ Which also tells you that building the table for a handful of numbers would not 
 
 ::: quiz Why did $10^{18}$ factorise in 0 ms and a prime near $10^{18}$ take 1,624 ms?
 - [ ] The first was cached
-- [x] The cost follows the number's shape: small factors strip it at once, while a prime makes the loop run the
-  whole way to $\sqrt n$
+- [x] The cost follows the number's shape: small factors strip it at once, while a prime makes the loop run the whole way to $\sqrt n$
 - [ ] The first is a power of ten
 - [ ] The second overflowed
 
@@ -88,8 +84,7 @@ return count;
 ```
 
 - [ ] The loop should run to `n`, not `p * p`
-- [x] The check after the loop — whatever is left when no factor below $\sqrt n$ remains is itself prime, and
-  must be recorded
+- [x] The check after the loop — whatever is left when no factor below $\sqrt n$ remains is itself prime, and must be recorded
 - [ ] `power` should start at 1
 - [ ] The `continue` skips the first factor
 

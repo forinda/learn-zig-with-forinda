@@ -17,11 +17,9 @@ understood it.
 
 ## Recall
 
-::: quiz Three rows of the table share the four signs `0000` and have three different answers. What does that
-prove?
+::: quiz Three rows of the table share the four signs `0000` and have three different answers. What does that prove?
 - [ ] That the signs were computed wrongly
-- [x] That no sign test can distinguish them — collinear overlapping, collinear touching at one point, and
-  collinear apart all look identical to the cross products
+- [x] That no sign test can distinguish them — collinear overlapping, collinear touching at one point, and collinear apart all look identical to the cross products
 - [ ] That collinear segments always overlap
 - [ ] That the cases are equivalent
 
@@ -30,8 +28,7 @@ Which is why the `onSegment` checks are four more of the ways two segments meet,
 
 ::: quiz Rows 7 and 8 have all four signs non-zero and do not meet. What does that add?
 - [ ] Nothing; they are the same as row 1
-- [x] That non-zero signs are not sufficient either — the two pairs also have to **disagree**, and in those rows
-  they do not
+- [x] That non-zero signs are not sufficient either — the two pairs also have to **disagree**, and in those rows they do not
 - [ ] That parallel segments never meet
 - [ ] That the segments are too short
 
@@ -40,19 +37,16 @@ Zero signs are not the only trap.
 
 ::: quiz Why is `bool` the wrong return type for a segment-intersection predicate?
 - [ ] Because it cannot express an error
-- [x] Because "how many points do these share" has the answers 0, 1 and infinity, and a bool has thrown the third
-  away
+- [x] Because "how many points do these share" has the answers 0, 1 and infinity, and a bool has thrown the third away
 - [ ] Because it is slower
 - [ ] Because intersection is always partial
 
 Deciding what the answer means is part of writing the predicate.
 :::
 
-::: quiz Why does the project check each of the eight cases with the segments named in both orders and with
-endpoints reversed?
+::: quiz Why does the project check each of the eight cases with the segments named in both orders and with endpoints reversed?
 - [ ] For extra coverage
-- [x] Because a predicate that depends on argument order is a real bug and an easy one to write — the four sign
-  variables are not symmetric unless the code makes them so
+- [x] Because a predicate that depends on argument order is a real bug and an easy one to write — the four sign variables are not symmetric unless the code makes them so
 - [ ] To test the sort
 - [ ] Because the problem statement requires it
 
@@ -63,8 +57,7 @@ Four checks per case rather than one, for the same eight cases.
 
 ::: quiz What does `intersects` return when both segments are the single point `(2,2)`?
 
-- [x] True — every cross product is zero, and `onSegment` of a degenerate segment containing that point holds, so
-  the endpoint checks fire
+- [x] True — every cross product is zero, and `onSegment` of a degenerate segment containing that point holds, so the endpoint checks fire
 - [ ] False, because a point is not a segment
 - [ ] It crashes on a zero-length segment
 - [ ] Undefined
@@ -88,8 +81,7 @@ pub fn intersects(a1: Point, a2: Point, b1: Point, b2: Point) bool {
 ```
 
 - [ ] A proper crossing
-- [x] Two collinear segments far apart — every sign is zero, so both products are zero, and it reports an
-  intersection where there is none
+- [x] Two collinear segments far apart — every sign is zero, so both products are zero, and it reports an intersection where there is none
 - [ ] Parallel segments
 - [ ] Perpendicular segments
 

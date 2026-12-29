@@ -26,11 +26,9 @@ checks you understood it.
 One number answering two questions, which is why nearly all of this stage is it.
 :::
 
-::: quiz At coordinates of $2 \times 10^9$, the i64 cross product gave $-2446744073709551616$ where the true value
-is $1.6 \times 10^{19}$. What is the consequence?
+::: quiz At coordinates of $2 \times 10^9$, the i64 cross product gave $-2446744073709551616$ where the true value is $1.6 \times 10^{19}$. What is the consequence?
 - [ ] A small loss of precision
-- [x] The **wrong sign**, so every question built on it — which side, does it cross, is it on the hull — answers
-  backwards
+- [x] The **wrong sign**, so every question built on it — which side, does it cross, is it on the hull — answers backwards
 - [ ] A crash
 - [ ] Nothing, since only the sign matters
 
@@ -40,8 +38,7 @@ Which is why only the sign mattering makes it worse, not better.
 ::: quiz At what scale did f64 first report a point as being *on* a line it is one unit off?
 - [ ] $10^9$
 - [ ] $10^{12}$
-- [x] $10^{16}$ — at $10^9$ it is exactly right, and at $10^{12}$ and $10^{15}$ the value is wrong while the sign
-  survives
+- [x] $10^{16}$ — at $10^9$ it is exactly right, and at $10^{12}$ and $10^{15}$ the value is wrong while the sign survives
 - [ ] It never does
 
 So the argument for integers is not that f64 fails at contest coordinates. It is that it has a limit you would
@@ -59,11 +56,9 @@ A triangle with legs of 1 has area $\tfrac12$, and halving inside the function w
 
 ## Predict
 
-::: quiz The project's cross-test compares against floating point but restricts coordinates to below 1,000. Why
-that bound?
+::: quiz The project's cross-test compares against floating point but restricts coordinates to below 1,000. Why that bound?
 
-- [x] Because a double represents every product exactly at that size, so any disagreement is a bug in the
-  integer version rather than the float's rounding
+- [x] Because a double represents every product exactly at that size, so any disagreement is a bug in the integer version rather than the float's rounding
 - [ ] To keep the test fast
 - [ ] Because larger values overflow
 - [ ] Because the formula only works for small inputs
@@ -82,8 +77,7 @@ pub fn cross(o: Point, a: Point, b: Point) i128 {
 ```
 
 - [ ] The terms are in the wrong order
-- [x] The subtractions and products happen in i64 before anything widens — the return type does not change where
-  the arithmetic occurs, so it overflows exactly as before
+- [x] The subtractions and products happen in i64 before anything widens — the return type does not change where the arithmetic occurs, so it overflows exactly as before
 - [ ] It needs `@as(i128, ...)` on the result
 - [ ] Nothing
 

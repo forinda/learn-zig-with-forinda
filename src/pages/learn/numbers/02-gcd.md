@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why does Euclid's algorithm take about $2\log_2 n$ steps rather than $n$?
 - [ ] Because the numbers are prime
-- [x] Because two steps at least halve the larger number: $a \bmod b$ is below $a/2$ when $b \le a/2$, and is
-  $a - b$ otherwise
+- [x] Because two steps at least halve the larger number: $a \bmod b$ is below $a/2$ when $b \le a/2$, and is $a - b$ otherwise
 - [ ] Because of the modulo operation
 - [ ] Because it is recursive
 
@@ -39,8 +38,7 @@ And unsigned fails quietly: the arithmetic wraps to a value that still satisfies
 
 ::: quiz Why is `a / gcd * b` right where `a * b / gcd` is wrong?
 - [ ] It is faster
-- [x] `a / gcd` is exact, so dividing first cannot lose anything — while `a * b` can overflow before the division
-  happens
+- [x] `a / gcd` is exact, so dividing first cannot lose anything — while `a * b` can overflow before the division happens
 - [ ] They give different answers mathematically
 - [ ] The second rounds down
 
@@ -83,8 +81,7 @@ pub fn extended(a: u64, b: u64) struct { g: u64, x: u64, y: u64 } {
 ```
 
 - [ ] It crashes on overflow
-- [x] It returns values that satisfy the identity only modulo $2^{64}$ — the real $x$ or $y$ is negative, and
-  wrapping gives a number around $1.8 \times 10^{19}$ that passes a modular check and fails a direct one
+- [x] It returns values that satisfy the identity only modulo $2^{64}$ — the real $x$ or $y$ is negative, and wrapping gives a number around $1.8 \times 10^{19}$ that passes a modular check and fails a direct one
 - [ ] It loops forever
 - [ ] It gets the gcd wrong
 

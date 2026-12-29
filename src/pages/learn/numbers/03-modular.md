@@ -19,16 +19,14 @@ understood it.
 
 ::: quiz `mul(a, b, m)` with $a$ and $b$ both near $2^{64}$ returned 2. How?
 - [ ] The values were small
-- [x] $a$ is $-1$ and $b$ is $-2$ modulo $p$, so the answer is 2 — the overflow was in the intermediate product,
-  not in the answer
+- [x] $a$ is $-1$ and $b$ is $-2$ modulo $p$, so the answer is 2 — the overflow was in the intermediate product, not in the answer
 - [ ] It overflowed and wrapped to 2
 - [ ] The modulus was 2
 
 Which is why `(a * b) % m` is the wrong shape: it computes the intermediate before reducing.
 :::
 
-::: quiz At an exponent of $10^9$ the loop took 3,006 ms and squaring took 0.00013 ms. What does squaring's time
-look like at $10^{18}$?
+::: quiz At an exponent of $10^9$ the loop took 3,006 ms and squaring took 0.00013 ms. What does squaring's time look like at $10^{18}$?
 - [ ] About 1,000 times longer
 - [x] 0.00020 ms — barely moved, because the work is $\log_2 e$ and the exponent growing by $10^9$ adds 30 steps
 - [ ] It cannot reach that exponent
@@ -79,8 +77,7 @@ pub fn add(a: u64, b: u64, m: u64) u64 {
 ```
 
 - [ ] The `% m` should come after
-- [x] `a % m + b % m` can reach almost $2m$, which overflows when $m$ is above $2^{63}$ — the sum is the
-  intermediate that does not fit
+- [x] `a % m + b % m` can reach almost $2m$, which overflows when $m$ is above $2^{63}$ — the sum is the intermediate that does not fit
 - [ ] It should use u128 for the modulo
 - [ ] `b % m` is redundant
 

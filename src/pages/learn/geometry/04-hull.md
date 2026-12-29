@@ -18,8 +18,7 @@ competency: "I can build the convex hull of a set of points"
 
 ::: quiz What does changing `<= 0` to `< 0` in the pop condition do?
 - [ ] It breaks the hull
-- [x] It keeps input points lying exactly on an edge — both are right answers, to "the vertices of the hull" and
-  "every input point on its boundary"
+- [x] It keeps input points lying exactly on an edge — both are right answers, to "the vertices of the hull" and "every input point on its boundary"
 - [ ] It reverses the winding
 - [ ] It makes the hull concave
 
@@ -38,8 +37,7 @@ The prediction column tracked the measurement across three orders of magnitude.
 
 ::: quiz 76–86% of the build time was the sort. What follows?
 - [ ] That the sweep should be optimised
-- [x] That a problem whose points arrive sorted is a genuinely different problem — and the sweep is not where any
-  optimisation belongs
+- [x] That a problem whose points arrive sorted is a genuinely different problem — and the sweep is not where any optimisation belongs
 - [ ] That the sort is implemented badly
 - [ ] That the hull is too small to matter
 
@@ -48,8 +46,7 @@ Measured per size rather than assumed, which is why the share is a column.
 
 ::: quiz Why does "every hull vertex is a real input point" need its own test?
 - [ ] It is implied by the other checks
-- [x] Because a hull that invents a vertex satisfies "no point is outside the hull" perfectly — the two claims
-  fail in different ways
+- [x] Because a hull that invents a vertex satisfies "no point is outside the hull" perfectly — the two claims fail in different ways
 - [ ] To check the sort
 - [ ] Because of duplicate points
 
@@ -84,8 +81,7 @@ while (i > 0) : (i -= 1) {
 ```
 
 - [ ] The loop direction
-- [x] The lower bound `k >= lower` instead of `k >= 2` — without it the upper chain can pop points belonging to
-  the lower chain and destroy it
+- [x] The lower bound `k >= lower` instead of `k >= 2` — without it the upper chain can pop points belonging to the lower chain and destroy it
 - [ ] `points[i - 1]` should be `points[i]`
 - [ ] The `<= 0` should be `< 0`
 

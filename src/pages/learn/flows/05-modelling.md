@@ -28,8 +28,7 @@ A flow network limits edges, so a limit on a node has to become an edge before i
 
 ::: quiz Why is "every demand met" the same question as "is every edge into the super sink full"?
 - [ ] Because the super sink has no other edges
-- [x] Because each real sink's edge to the super sink has that sink's demand as its capacity, so filling it is
-  exactly meeting that demand
+- [x] Because each real sink's edge to the super sink has that sink's demand as its capacity, so filling it is exactly meeting that demand
 - [ ] Because the flow is maximum
 - [ ] Because demands are always whole numbers
 
@@ -47,8 +46,7 @@ Which is why a limit that refuses to become a capacity is the signal to stop mod
 
 ::: quiz Why does the node-split test exclude a direct source-to-sink edge?
 - [ ] To keep the graphs small
-- [x] Because no set of the *other* nodes can separate two nodes joined directly, so Menger's bound it is
-  checked against does not apply
+- [x] Because no set of the *other* nodes can separate two nodes joined directly, so Menger's bound it is checked against does not apply
 - [ ] Because the split would double-count it
 - [ ] Because the capacity would be infinite
 
@@ -57,8 +55,7 @@ That is the theorem's precondition. Leaving it out is what made the test fail th
 
 ## Predict
 
-::: quiz A graph has three routes from 0 to 3, all passing through node 1. Every edge has capacity 10, and node
-1 may pass 2. What does the maximum flow come to, and what would it be without the split?
+::: quiz A graph has three routes from 0 to 3, all passing through node 1. Every edge has capacity 10, and node 1 may pass 2. What does the maximum flow come to, and what would it be without the split?
 
 - [x] 2 with the split, 10 without it
 - [ ] 2 either way, since the routes share node 1
@@ -83,8 +80,7 @@ pub fn splitEdge(net: *Network, from: u32, to: u32, n: u32, cap: i64) void {
 ```
 
 - [ ] `splitNode` should use capacity `limit * 2`
-- [x] `splitEdge` joins the in-halves directly, so the flow never crosses the limiting edge — it must leave
-  `from + n` and arrive at `to`
+- [x] `splitEdge` joins the in-halves directly, so the flow never crosses the limiting edge — it must leave `from + n` and arrive at `to`
 - [ ] The split edge should point from `v + n` to `v`
 - [ ] `n` should be the edge count, not the node count
 

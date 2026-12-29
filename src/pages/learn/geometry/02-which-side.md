@@ -19,8 +19,7 @@ you understood it.
 
 ::: quiz Why is a bounding-box check enough to decide whether a collinear point is on a segment?
 - [ ] Because boxes are cheap
-- [x] Because the point is already known collinear — on the line, inside the box means between the endpoints,
-  with no distances or parameters needed
+- [x] Because the point is already known collinear — on the line, inside the box means between the endpoints, with no distances or parameters needed
 - [ ] Because the segment is axis-aligned
 - [ ] It is not enough; it is an approximation
 
@@ -29,8 +28,7 @@ Which is why the function is three lines rather than a parametric solve.
 
 ::: quiz What does the half-open rule in the ray cast fix?
 - [ ] Segments with zero length
-- [x] Vertices the ray passes exactly through, which would otherwise be counted twice or not at all — counting
-  only edges with exactly one endpoint strictly above `p.y` treats each edge as containing its lower endpoint
+- [x] Vertices the ray passes exactly through, which would otherwise be counted twice or not at all — counting only edges with exactly one endpoint strictly above `p.y` treats each edge as containing its lower endpoint
 - [ ] Points outside the bounding box
 - [ ] Concave polygons
 
@@ -40,8 +38,7 @@ same way.
 
 ::: quiz The convex test was 2.5× faster than the ray cast. Why is that not its real advantage?
 - [ ] Because the measurement is unreliable
-- [x] Because it can be turned into a binary search over the vertices, $O(\log n)$ per query, and the ray cast
-  cannot — a constant factor is not the same kind of win
+- [x] Because it can be turned into a binary search over the vertices, $O(\log n)$ per query, and the ray cast cannot — a constant factor is not the same kind of win
 - [ ] Because the ray cast is more accurate
 - [ ] Because 2.5× is within noise
 
@@ -50,8 +47,7 @@ Two and a half times is a constant; $\log n$ is not.
 
 ::: quiz Why does checking "every edge turns the same way" fail on an L-shaped polygon?
 - [ ] Because the polygon has a hole
-- [x] Because a point outside it can still be to the left of several edges — convexity is the precondition for
-  that test, not an optimisation of it
+- [x] Because a point outside it can still be to the left of several edges — convexity is the precondition for that test, not an optimisation of it
 - [ ] Because the edges are axis-aligned
 - [ ] Because the winding is clockwise
 
@@ -62,8 +58,7 @@ The top-right corner of the L is the example: outside, and left of several edges
 
 ::: quiz A point sits exactly on a corner of a square. What do `inConvex` and `inPolygon` each return?
 
-- [x] `boundary` from both — `inConvex` because the cross product is zero for two edges and `onSegment` confirms
-  it, `inPolygon` because `onSegment` is checked before any crossing counting
+- [x] `boundary` from both — `inConvex` because the cross product is zero for two edges and `onSegment` confirms it, `inPolygon` because `onSegment` is checked before any crossing counting
 - [ ] `inside` from one and `boundary` from the other
 - [ ] `outside` from both
 - [ ] Undefined
@@ -89,8 +84,7 @@ pub fn inConvex(polygon: []const Point, p: Point) Where {
 ```
 
 - [ ] Points strictly inside
-- [x] A point on the **line** of an edge but beyond its endpoints — the cross product is zero there, and this
-  calls it boundary without checking it is between them
+- [x] A point on the **line** of an edge but beyond its endpoints — the cross product is zero there, and this calls it boundary without checking it is between them
 - [ ] Points on a corner
 - [ ] Clockwise polygons
 

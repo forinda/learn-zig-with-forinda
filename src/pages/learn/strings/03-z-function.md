@@ -19,8 +19,7 @@ checks you understood it.
 
 ::: quiz What is the window $[l, r)$ in the Z function?
 - [ ] The part of the string already processed
-- [x] The match furthest to the right found so far — `s[l..r]` equals `s[0..r-l]`, so positions inside it have a
-  corresponding position at the start whose Z value is already known
+- [x] The match furthest to the right found so far — `s[l..r]` equals `s[0..r-l]`, so positions inside it have a corresponding position at the start whose Z value is already known
 - [ ] The current pattern
 - [ ] The remaining suffix
 
@@ -29,8 +28,7 @@ Which is why this is easier to derive than the prefix function: the thing being 
 
 ::: quiz Why does `k = @min(r - i, z[i - l])` take the minimum?
 - [ ] To avoid overflow
-- [x] Because `z[i - l]` is only trustworthy as far as the window guarantees — past $r$ nothing is known, so a
-  larger value there would be an unchecked claim
+- [x] Because `z[i - l]` is only trustworthy as far as the window guarantees — past $r$ nothing is known, so a larger value there would be an unchecked claim
 - [ ] Because `r - i` is always smaller
 - [ ] To keep the loop linear
 
@@ -39,8 +37,7 @@ Taking `z[i - l]` without the minimum is the classic bug, and it is correct when
 
 ::: quiz The comparison count for a string of all one letter was exactly $n - 1$. Why so low?
 - [ ] Because the string is short
-- [x] Because every position is inside the window and every value is read off with no comparison at all — the
-  only comparisons are the ones that fail at the end
+- [x] Because every position is inside the window and every value is read off with no comparison at all — the only comparisons are the ones that fail at the end
 - [ ] Because the comparisons are cheap
 - [ ] Because the Z values are all equal
 
@@ -49,8 +46,7 @@ The hardest input is the one with the *least* structure, the opposite of the sca
 
 ::: quiz Cycling 90 symbols counted **fewer** distinct substrings than two random letters. How?
 - [ ] The count is wrong
-- [x] Because past 90 characters the cycle repeats heavily, and repetition is what reduces the count — the
-  alphabet size is not what decides it
+- [x] Because past 90 characters the cycle repeats heavily, and repetition is what reduces the count — the alphabet size is not what decides it
 - [ ] Because 90 symbols is too many
 - [ ] Because random text has more letters
 
@@ -61,8 +57,7 @@ At $n = 1600$: 139,995 against 1,265,683.
 
 ::: quiz What is `z[0]`, and why is it set rather than computed?
 
-- [x] The whole length, by convention — the string trivially agrees with itself, and computing it would make the
-  loop compare $n$ characters for no information
+- [x] The whole length, by convention — the string trivially agrees with itself, and computing it would make the loop compare $n$ characters for no information
 - [ ] 0, because position 0 has no prefix before it
 - [ ] 1
 - [ ] It is left undefined
@@ -82,8 +77,7 @@ zFunction(joined[0 .. pattern.len + text.len], z);
 ```
 
 - [ ] It crashes
-- [x] A Z value can run past the join, so a match that spans the boundary between pattern and text is reported
-  as a match in the text
+- [x] A Z value can run past the join, so a match that spans the boundary between pattern and text is reported as a match in the text
 - [ ] It finds no matches
 - [ ] The Z values are all zero
 

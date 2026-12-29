@@ -19,8 +19,7 @@ This lesson checks you understood it.
 
 ::: quiz Taking the largest coin is right for {1,5,10,25} and wrong for {1,3,4}. What does that show?
 - [ ] That {1,3,4} is a badly chosen coin system
-- [x] That nothing about the algorithm says which case it is in — and everyday coins being canonical is exactly
-  why the idea feels obviously right
+- [x] That nothing about the algorithm says which case it is in — and everyday coins being canonical is exactly why the idea feels obviously right
 - [ ] That greedy needs a coin of 1
 - [ ] That the amounts were too small
 
@@ -29,8 +28,7 @@ Most people's intuition about making change was trained on a system where greedy
 
 ::: quiz With coins {3,5}, greedy reports no answer for 6, where 3+3 exists. Why is that worse than overspending?
 - [ ] It is not worse; both are wrong
-- [x] Because the greedy choice did not cost extra coins — it made the rest of the problem **unsolvable**, which
-  is the sign that no exchange argument exists to be found
+- [x] Because the greedy choice did not cost extra coins — it made the rest of the problem **unsolvable**, which is the sign that no exchange argument exists to be found
 - [ ] Because it crashes
 - [ ] Because 6 is small
 
@@ -39,19 +37,16 @@ Taking 5 from 6 leaves 1, which no coin covers.
 
 ::: quiz What is the test to apply *before* writing a greedy algorithm?
 - [ ] Run it against a brute force on small inputs
-- [x] Can I write the swap? If you cannot write the exchange that makes an optimal answer agree with the greedy
-  choice, there is probably no such exchange
+- [x] Can I write the swap? If you cannot write the exchange that makes an optimal answer agree with the greedy choice, there is probably no such exchange
 - [ ] Check the coin system is canonical
 - [ ] Measure the shortfall
 
 "My examples pass" is not the test — stage 6 measured a greedy idea wrong on 17.5% of inputs and only 3% off.
 :::
 
-::: quiz The worst knapsack instance was `(w1 v3) (w11 v19) (w11 v31)` with room 11: greedy got 3 against 31.
-What happened?
+::: quiz The worst knapsack instance was `(w1 v3) (w11 v19) (w11 v31)` with room 11: greedy got 3 against 31. What happened?
 - [ ] The ratios were computed wrongly
-- [x] Greedy took the tiny best-ratio item, which left 10 units of room and nothing that fits — the right answer
-  ignores the best ratio entirely
+- [x] Greedy took the tiny best-ratio item, which left 10 units of room and nothing that fits — the right answer ignores the best ratio entirely
 - [ ] The room was too small for any answer
 - [ ] Two items had the same weight
 
@@ -60,11 +55,9 @@ What happened?
 
 ## Predict
 
-::: quiz The fractional knapsack takes the best value-per-weight first. Why does the exchange argument work
-there and not for whole items?
+::: quiz The fractional knapsack takes the best value-per-weight first. Why does the exchange argument work there and not for whole items?
 
-- [x] Because with cutting you can swap any *fraction* of a worse-ratio item for the same weight of a better one
-  — the swap needs a divisible quantity, and whole items do not provide it
+- [x] Because with cutting you can swap any *fraction* of a worse-ratio item for the same weight of a better one — the swap needs a divisible quantity, and whole items do not provide it
 - [ ] Because the fractional version has fewer items
 - [ ] Because the ratios are different
 - [ ] It works for both; the implementation differs
@@ -92,8 +85,7 @@ pub fn greedyCoins(coins: []const u32, amount: u32) ?u32 {
 ```
 
 - [ ] It should return 0 for an amount of 0
-- [x] It walks the coins **forwards**, so it takes the smallest coin first — with a coin of 1 it always returns
-  `amount`, and the "greedy" behaviour never happens
+- [x] It walks the coins **forwards**, so it takes the smallest coin first — with a coin of 1 it always returns `amount`, and the "greedy" behaviour never happens
 - [ ] The `while` should be an `if`
 - [ ] It needs to sort the coins
 

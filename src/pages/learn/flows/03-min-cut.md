@@ -36,8 +36,7 @@ Reading the spent capacities gives a cut of zero, which looks like a bug in the 
 
 ::: quiz Why is the sink never on the near side of a finished flow?
 - [ ] Because the search starts at the source
-- [x] Because if it were reachable along edges with spare capacity, there would be another augmenting path and
-  the flow would not be maximum
+- [x] Because if it were reachable along edges with spare capacity, there would be another augmenting path and the flow would not be maximum
 - [ ] Because the sink has no outgoing edges
 - [ ] Because its capacity is zero
 
@@ -56,8 +55,7 @@ At twelve nodes the brute force is merely 110× slower. The exponent is the poin
 
 ## Predict
 
-::: quiz A network's maximum flow is 14 and its near side is `{source, a, b}`. What is the total capacity of the
-edges from `{a, b}` to the far side?
+::: quiz A network's maximum flow is 14 and its near side is `{source, a, b}`. What is the total capacity of the edges from `{a, b}` to the far side?
 
 - [x] 14 — equal to the flow, because every edge leaving the near side is saturated
 - [ ] More than 14, since some edges are not full
@@ -69,8 +67,7 @@ If any such edge had spare capacity its far end would be reachable, and would be
 
 ## Fix it
 
-::: quiz This `cutCost` counts every crossing edge, including residuals, and returns roughly twice the flow.
-What is the fix?
+::: quiz This `cutCost` counts every crossing edge, including residuals, and returns roughly twice the flow. What is the fix?
 
 ```zig
 for (0..net.len) |e| {

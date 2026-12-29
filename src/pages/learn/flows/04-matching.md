@@ -27,8 +27,7 @@ And the capacity-1 edge from the source does the same for each left node. Every 
 
 ::: quiz Why does nobody get matched half way?
 - [ ] Because the algorithm rounds the answer
-- [x] Because with whole-number capacities every augmenting path pushes a whole number, so the flow is whole
-  throughout
+- [x] Because with whole-number capacities every augmenting path pushes a whole number, so the flow is whole throughout
 - [ ] Because each node appears once
 - [ ] Because the capacities are all 1
 
@@ -46,8 +45,7 @@ The direct algorithm is the same algorithm with the network left implicit.
 
 ::: quiz The direct version was 19× faster than building the network. Why?
 - [ ] It uses a better algorithm
-- [x] It leaves the source, sink and capacities implicit, so each search walks the allowed pairs instead of a
-  network three times the size
+- [x] It leaves the source, sink and capacities implicit, so each search walks the allowed pairs instead of a network three times the size
 - [ ] It skips the integrality check
 - [ ] It does fewer searches
 
@@ -83,8 +81,7 @@ pub fn pairUp(pairs: Pairs, left: u32, taken_by: []i32) bool {
 ```
 
 - [ ] `taken_by` should be initialised to 0
-- [x] The `tried` array — without it the recursion revisits right nodes it has already failed on within the same
-  attempt, which on a cycle of displacements never terminates
+- [x] The `tried` array — without it the recursion revisits right nodes it has already failed on within the same attempt, which on a cycle of displacements never terminates
 - [ ] It should return false when `taken_by[right]` is set
 - [ ] The assignment should happen before the recursion
 

@@ -46,11 +46,9 @@ A bound that depends on how big the numbers are, rather than how many there are,
 the input's shape.
 :::
 
-::: quiz The four-node graph with capacities of 2,000 took 4 searches, not 4,000 — across all 120 edge
-orderings. Why?
+::: quiz The four-node graph with capacities of 2,000 took 4 searches, not 4,000 — across all 120 edge orderings. Why?
 - [ ] The capacities were too small to show it
-- [x] A depth-first search pushes its route's whole bottleneck, which saturates this shape in a few goes; the
-  famous bad case needs an adversary choosing each path
+- [x] A depth-first search pushes its route's whole bottleneck, which saturates this shape in a few goes; the famous bad case needs an adversary choosing each path
 - [ ] The implementation skips saturated edges
 - [ ] Edge order does not affect the search
 
@@ -59,8 +57,7 @@ The page had the pathological claim in it before this was measured. The measurem
 
 ## Predict
 
-::: quiz A network has `0→1` and `0→2` at capacity 1, `1→2` at capacity 1, and `1→3`, `2→3` at capacity 1. What
-is the maximum flow, and what does the middle edge carry at the end?
+::: quiz A network has `0→1` and `0→2` at capacity 1, `1→2` at capacity 1, and `1→3`, `2→3` at capacity 1. What is the maximum flow, and what does the middle edge carry at the end?
 
 - [x] 2, and the middle edge carries 0 — whatever was pushed through it got cancelled
 - [ ] 1, because the middle edge blocks the second route
@@ -72,8 +69,7 @@ The source only has 2 units of capacity leaving it, so 2 is the ceiling, and the
 
 ## Fix it
 
-::: quiz This `augment` finds routes and pushes along them, but reports a flow that is too small. What is
-missing?
+::: quiz This `augment` finds routes and pushes along them, but reports a flow that is too small. What is missing?
 
 ```zig
 pub fn augment(net: Network, at: u32, sink: u32, limit: i64, seen: []bool) i64 {
@@ -91,8 +87,7 @@ pub fn augment(net: Network, at: u32, sink: u32, limit: i64, seen: []bool) i64 {
 ```
 
 - [ ] `seen` should not be set for the source
-- [x] It never calls `net.push` — the route is found and its bottleneck returned, but no capacity is ever spent,
-  so the next search finds the same route again
+- [x] It never calls `net.push` — the route is found and its bottleneck returned, but no capacity is ever spent, so the next search finds the same route again
 - [ ] The limit should be the edge's capacity, not the minimum
 - [ ] It should search the residual edges separately
 

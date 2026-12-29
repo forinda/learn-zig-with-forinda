@@ -19,8 +19,7 @@ you understood it.
 
 ::: quiz What does a failed comparison at position $k$ of the pattern tell you?
 - [ ] That the pattern does not occur here
-- [x] That the previous $k$ characters of the text match the pattern's first $k$ — information the obvious scan
-  throws away by restarting one character along
+- [x] That the previous $k$ characters of the text match the pattern's first $k$ — information the obvious scan throws away by restarting one character along
 - [ ] That $k$ characters can be skipped
 - [ ] Nothing useful
 
@@ -29,8 +28,7 @@ The prefix function is what you need to keep it.
 
 ::: quiz Why is the prefix function's inner `while` loop amortised $O(1)$?
 - [ ] Because it rarely runs
-- [x] Because `k` rises by at most 1 per character, so across the whole run it can fall by at most $n$ — the same
-  accounting as a stack whose pushes bound its pops
+- [x] Because `k` rises by at most 1 per character, so across the whole run it can fall by at most $n$ — the same accounting as a stack whose pushes bound its pops
 - [ ] Because the pattern is short
 - [ ] Because of the border array
 
@@ -48,8 +46,7 @@ The divisibility check is not a detail to remember, it is the answer.
 
 ::: quiz At $n = 2{,}000$ the quadratic scan and KMP took the same time. What follows?
 - [ ] The measurement is wrong
-- [x] That the quadratic algorithm is not slow at every size — "use KMP" is advice, while "the scan is $O(nm)$,
-  and here are $n$ and $m$" is reasoning
+- [x] That the quadratic algorithm is not slow at every size — "use KMP" is advice, while "the scan is $O(nm)$, and here are $n$ and $m$" is reasoning
 - [ ] That KMP is only for large inputs
 - [ ] That the scan is actually linear
 
@@ -60,8 +57,7 @@ At $n = 128{,}000$ the same comparison is 58.84 ms against 0.763 ms.
 
 ::: quiz What does `findAll("aaaa", "aa")` return, and why does the count matter?
 
-- [x] Three positions — 0, 1 and 2 — because after a match the code sets `k = border[k-1]` rather than 0, so
-  overlapping matches are found
+- [x] Three positions — 0, 1 and 2 — because after a match the code sets `k = border[k-1]` rather than 0, so overlapping matches are found
 - [ ] Two positions, 0 and 2
 - [ ] One position, 0
 - [ ] Four positions
@@ -84,8 +80,7 @@ for (1..pattern.len) |i| {
 ```
 
 - [ ] An empty pattern
-- [x] One where the fallback has to happen more than once — `if` instead of `while` falls back a single level,
-  so `aabaaab` gets a wrong value where two fallbacks are needed
+- [x] One where the fallback has to happen more than once — `if` instead of `while` falls back a single level, so `aabaaab` gets a wrong value where two fallbacks are needed
 - [ ] A pattern of all one letter
 - [ ] A pattern with no borders
 

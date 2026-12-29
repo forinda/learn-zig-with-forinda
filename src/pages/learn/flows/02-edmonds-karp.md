@@ -28,8 +28,7 @@ The data structure and the pushing are unchanged. Only the route choice differs.
 
 ::: quiz Why does no capacity appear in the new bound?
 - [ ] Because capacities are assumed to be 1
-- [x] Because the argument counts saturations per edge, bounded by how far nodes can be from the source, and
-  neither depends on how large a capacity is
+- [x] Because the argument counts saturations per edge, bounded by how far nodes can be from the source, and neither depends on how large a capacity is
 - [ ] Because the flow is computed in one pass
 - [ ] Because the queue visits each node once
 
@@ -38,8 +37,7 @@ Each edge is saturated $O(V)$ times, giving $O(V \cdot E)$ augmentations of $O(E
 
 ::: quiz On the layered network of unit capacities, the queue was 2.4× **slower**. Why?
 - [ ] It found a smaller flow
-- [x] Both make one search per unit of flow, and a breadth-first search scans the whole frontier while a
-  depth-first search dives straight to the sink
+- [x] Both make one search per unit of flow, and a breadth-first search scans the whole frontier while a depth-first search dives straight to the sink
 - [ ] The layered graph has no residual edges
 - [ ] The queue allocates memory per search
 
@@ -48,8 +46,7 @@ On unit capacities every route carries 1 whatever you do, so choosing a better r
 
 ::: quiz And on 400 nodes with capacities 1 to 1000 it won by 71×, on 137× fewer searches. What changed?
 - [ ] The graph was smaller
-- [x] With mixed capacities a long route tends to have a small bottleneck, so a stack's searches each push very
-  little; the shortest route tends to carry more
+- [x] With mixed capacities a long route tends to have a small bottleneck, so a stack's searches each push very little; the shortest route tends to carry more
 - [ ] The queue skips saturated edges and the stack does not
 - [ ] The flow value was larger
 
@@ -58,8 +55,7 @@ On unit capacities every route carries 1 whatever you do, so choosing a better r
 
 ## Predict
 
-::: quiz A network has `0→1→2→3` with every edge at capacity 5, and a direct `0→3` at capacity 1. What does the
-first breadth-first augmentation push?
+::: quiz A network has `0→1→2→3` with every edge at capacity 5, and a direct `0→3` at capacity 1. What does the first breadth-first augmentation push?
 
 - [x] 1, along the direct edge — it is the shortest route, not the best one
 - [ ] 5, along the long route
@@ -85,8 +81,7 @@ while (at != source) {
 ```
 
 - [ ] `net.to[e ^ 1]` should be `net.to[e]`
-- [x] It pushes while still computing the minimum, so edges near the sink are pushed by a bottleneck found
-  before the narrower edges further back were seen
+- [x] It pushes while still computing the minimum, so edges near the sink are pushed by a bottleneck found before the narrower edges further back were seen
 - [ ] `bottleneck` should start at zero
 - [ ] The loop should run from source to sink
 

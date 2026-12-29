@@ -55,8 +55,7 @@ A long path with a choice at every step does much better than the average of its
 
 ## Predict
 
-::: quiz A 3 × 3 grid with the centre cell blocked. How many routes from top-left to bottom-right, moving only
-right or down?
+::: quiz A 3 × 3 grid with the centre cell blocked. How many routes from top-left to bottom-right, moving only right or down?
 
 - [x] 2 — right-right-down-down and down-down-right-right
 - [ ] 6, as if nothing were blocked

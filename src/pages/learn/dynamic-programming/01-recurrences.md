@@ -55,8 +55,7 @@ Working the product out takes ten seconds. Discovering it after writing the loop
 
 ## Predict
 
-::: quiz One item of weight 3 and value 10, and a bag of room 10. What does `best` return, and what does
-`bestRepeating` return?
+::: quiz One item of weight 3 and value 10, and a bag of room 10. What does `best` return, and what does `bestRepeating` return?
 
 - [x] 10 and 30 — once-only takes it once, repeating fits three of them
 - [ ] 10 and 10, since there is only one item
@@ -82,8 +81,7 @@ for (items) |item| {
 ```
 
 - [ ] The guard should be `>=`
-- [x] The sweep runs upwards, so `row[r - w]` may already include this item and the item gets used more than
-  once
+- [x] The sweep runs upwards, so `row[r - w]` may already include this item and the item gets used more than once
 - [ ] `@max` should be `@min`
 - [ ] `row` should be cleared inside the item loop
 

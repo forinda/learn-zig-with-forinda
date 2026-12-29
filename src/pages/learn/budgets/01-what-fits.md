@@ -45,8 +45,7 @@ When $O(n^2)$ misses by 200×, a 2× error in the estimate does not move the ans
 candidate lands near the line.
 :::
 
-::: quiz The same program measured 530 million operations a second in a debug build and 1.42 billion with
-`-Doptimize=ReleaseFast`. Which number should you plan against?
+::: quiz The same program measured 530 million operations a second in a debug build and 1.42 billion with `-Doptimize=ReleaseFast`. Which number should you plan against?
 - [ ] The debug number: it is the safer estimate
 - [x] The optimised one, because that is how the judge builds it
 - [ ] Their average

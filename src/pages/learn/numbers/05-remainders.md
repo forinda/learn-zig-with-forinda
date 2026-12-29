@@ -20,8 +20,7 @@ understood it.
 ::: quiz When do two congruences $x \equiv r_1 \pmod{m_1}$ and $x \equiv r_2 \pmod{m_2}$ have a solution?
 - [ ] Always
 - [ ] Only when the moduli are coprime
-- [x] Exactly when $\gcd(m_1, m_2)$ divides $r_2 - r_1$ — automatic for coprime moduli, which is why the usual
-  statement assumes them
+- [x] Exactly when $\gcd(m_1, m_2)$ divides $r_2 - r_1$ — automatic for coprime moduli, which is why the usual statement assumes them
 - [ ] When $r_1 = r_2$
 
 $x \equiv 1 \pmod 2$ and $x \equiv 2 \pmod 4$ is the contradiction: odd against even.
@@ -38,8 +37,7 @@ Combining $x \equiv 3 \pmod 6$ and $x \equiv 5 \pmod{10}$ gives a single answer 
 
 ::: quiz Why carry a value as several remainders at all?
 - [ ] To save memory
-- [x] Because a calculation that overflows one modulus can be done under several small ones and reassembled —
-  two 30-bit moduli together address about $10^{18}$
+- [x] Because a calculation that overflows one modulus can be done under several small ones and reassembled — two 30-bit moduli together address about $10^{18}$
 - [ ] To make it faster
 - [ ] For security
 
@@ -48,8 +46,7 @@ The same idea as working in base 10 one digit at a time, with remainders for dig
 
 ::: quiz Why does the derivation reduce to a linear congruence?
 - [ ] Because of the theorem
-- [x] Because writing $x = r_1 + m_1 t$ turns the second congruence into $m_1 t \equiv r_2 - r_1 \pmod{m_2}$,
-  which is exactly what the extended gcd solves
+- [x] Because writing $x = r_1 + m_1 t$ turns the second congruence into $m_1 t \equiv r_2 - r_1 \pmod{m_2}$, which is exactly what the extended gcd solves
 - [ ] Because the moduli are coprime
 - [ ] Because remainders are linear
 
@@ -82,8 +79,7 @@ pub fn combine(r1: i64, m1: i64, r2: i64, m2: i64) struct { r: i64, m: i64 } {
 ```
 
 - [ ] It returns null
-- [x] It returns a confident wrong answer — there is no such $x$, and it reports one anyway, having divided
-  nothing by the gcd and multiplied the moduli instead of taking their lcm
+- [x] It returns a confident wrong answer — there is no such $x$, and it reports one anyway, having divided nothing by the gcd and multiplied the moduli instead of taking their lcm
 - [ ] It crashes
 - [ ] It returns the right answer
 

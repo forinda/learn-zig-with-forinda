@@ -19,8 +19,7 @@ lesson checks you understood it.
 
 ::: quiz Why must a subtraction game's win/lose table eventually repeat?
 - [ ] Because the piles are finite
-- [x] Because the answer at $k$ depends only on the previous $m$ entries, where $m$ is the largest allowed move —
-  there are finitely many such windows, so one recurs, and then everything after it does
+- [x] Because the answer at $k$ depends only on the previous $m$ entries, where $m$ is the largest allowed move — there are finitely many such windows, so one recurs, and then everything after it does
 - [ ] Because the losing positions are multiples
 - [ ] It need not; it happens to for these games
 
@@ -29,8 +28,7 @@ Which is why reading a period off a short table is sound rather than hopeful.
 
 ::: quiz `{1,2,7}` has period 3, the same as `{1,2}`. What does that mean?
 - [ ] The table was computed wrongly
-- [x] That the 7 never matters — by the time a pile is large enough to take 7 from, taking 1 or 2 already reaches
-  a losing position
+- [x] That the 7 never matters — by the time a pile is large enough to take 7 from, taking 1 or 2 already reaches a losing position
 - [ ] That 7 is prime
 - [ ] That the period finder stopped early
 
@@ -39,19 +37,16 @@ A move being available is not the same as a move being useful.
 
 ::: quiz What is the technique, if not the table?
 - [ ] Computing a large enough table
-- [x] Compute a small table, read the rule off it, prove the rule, then drop the table — a million entries is
-  useless at $10^{18}$, but a thousand usually shows you the rule
+- [x] Compute a small table, read the rule off it, prove the rule, then drop the table — a million entries is useless at $10^{18}$, but a thousand usually shows you the rule
 - [ ] Memoising the search
 - [ ] Finding a formula first
 
 Trying to find the rule by thinking first is how an hour goes missing.
 :::
 
-::: quiz The two-pile game's losses sit where both counts are even. What is the proof, once you have seen the
-picture?
+::: quiz The two-pile game's losses sit where both counts are even. What is the proof, once you have seen the picture?
 - [ ] Induction on the sum
-- [x] From even-even every move makes a count odd; from anywhere else some move makes both even — one line, and
-  the picture is what suggested it
+- [x] From even-even every move makes a count odd; from anywhere else some move makes both even — one line, and the picture is what suggested it
 - [ ] The nim-sum of the two counts
 - [ ] There is no short proof
 
@@ -62,8 +57,7 @@ Which is the order the step argues for: compute, look, conjecture, prove.
 
 ::: quiz `findPeriod` checks from index `max_move` onwards rather than from 0. Why?
 
-- [x] Because the start of the table can differ from the steady pattern — positions smaller than the largest
-  allowed move have fewer options, so their verdicts need not follow the eventual period
+- [x] Because the start of the table can differ from the steady pattern — positions smaller than the largest allowed move have fewer options, so their verdicts need not follow the eventual period
 - [ ] To make it faster
 - [ ] Because index 0 is always a loss
 - [ ] To avoid reading out of bounds
@@ -89,8 +83,7 @@ for (1..win.len) |k| {
 ```
 
 - [ ] The loop should start at 0
-- [x] It tests `win[k - a]` instead of `!win[k - a]` — a position is winning if some move leads to a **losing**
-  one, and this says winning if some move leads to a winning one
+- [x] It tests `win[k - a]` instead of `!win[k - a]` — a position is winning if some move leads to a **losing** one, and this says winning if some move leads to a winning one
 - [ ] The `break` is wrong
 - [ ] `a <= k` should be `a < k`
 

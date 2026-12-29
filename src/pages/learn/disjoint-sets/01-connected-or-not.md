@@ -55,8 +55,7 @@ Correctness is unaffected. The cost is not, and a setter who knows this structur
 
 ## Predict
 
-::: quiz `join` is called on two items already in the same group. With the guard removed, what happens on the next
-`find`?
+::: quiz `join` is called on two items already in the same group. With the guard removed, what happens on the next `find`?
 
 ```zig
 const ra = self.find(a);

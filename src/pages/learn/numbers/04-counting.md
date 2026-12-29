@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why are the inverse factorials built from the top down?
 - [ ] To save memory
-- [x] Because $\frac{1}{(i-1)!} = \frac{1}{i!} \cdot i$, so one exponentiation and $n$ multiplications replace
-  $n$ exponentiations
+- [x] Because $\frac{1}{(i-1)!} = \frac{1}{i!} \cdot i$, so one exponentiation and $n$ multiplications replace $n$ exponentiations
 - [ ] Because the factorials are built upwards
 - [ ] To avoid overflow
 
@@ -30,8 +29,7 @@ about 30 multiplications.
 
 ::: quiz `chooseSmallK(10^18, 1000, p)` returned 0. Is that a bug?
 - [ ] Yes, it overflowed
-- [x] No — $10^{18} \bmod p$ is 49, so the numerator term at $i = 49$ is a multiple of $p$, and since $p$ cannot
-  divide $k!$ for $k < p$, $p$ really divides $C(n, k)$
+- [x] No — $10^{18} \bmod p$ is 49, so the numerator term at $i = 49$ is a multiple of $p$, and since $p$ cannot divide $k!$ for $k < p$, $p$ really divides $C(n, k)$
 - [ ] Yes, $k$ is too large
 - [ ] No, but only because $k > p$
 
@@ -61,8 +59,7 @@ A number with 60,000 digits cannot be printed, compared, or stored in any fixed-
 
 ::: quiz What does `choose(5, 6, p, fact, inv_fact)` return?
 
-- [x] 0 — the `if (k > n) return 0` guard, which exists because `inv_fact[n - k]` would index with a wrapped
-  `usize` otherwise
+- [x] 0 — the `if (k > n) return 0` guard, which exists because `inv_fact[n - k]` would index with a wrapped `usize` otherwise
 - [ ] 1
 - [ ] An error
 - [ ] Undefined behaviour
@@ -81,8 +78,7 @@ for (1..n + 1) |i| inv_fact[i] = m.mul(inv_fact[i - 1], m.inversePrime(i, p), p)
 ```
 
 - [ ] It gives the wrong answer
-- [x] Nothing mathematically — it is correct, and it does $n$ exponentiations where one suffices, which is the
-  thing the backwards version exists to avoid
+- [x] Nothing mathematically — it is correct, and it does $n$ exponentiations where one suffices, which is the thing the backwards version exists to avoid
 - [ ] `inv_fact[0]` should be 0
 - [ ] It needs the factorials first
 

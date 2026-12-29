@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why can a new point compare against at most 6 active points?
 - [ ] Because the active set is capped at 6
-- [x] Because every active point is at least $d$ from every other and they all lie in a strip $d$ wide and $2d$
-  tall — a box that size holds at most 6 points pairwise $d$ apart
+- [x] Because every active point is at least $d$ from every other and they all lie in a strip $d$ wide and $2d$ tall — a box that size holds at most 6 points pairwise $d$ apart
 - [ ] Because the points are sorted
 - [ ] Because of the binary search
 
@@ -29,8 +28,7 @@ That bound is the algorithm: a constant per point rather than a fraction of $n$.
 
 ::: quiz Measured, the worst any point saw was one or two comparisons. Does that contradict the bound of 6?
 - [ ] Yes, the bound must be wrong
-- [x] No — on random points the best distance collapses within the first few hundred, after which the strip is
-  usually empty; the bound is what makes it provably linear, not what it does
+- [x] No — on random points the best distance collapses within the first few hundred, after which the strip is usually empty; the bound is what makes it provably linear, not what it does
 - [ ] Yes, the measurement must be wrong
 - [ ] They measure different things
 
@@ -39,8 +37,7 @@ Which is why the project's test asserts "under 40" rather than "at most 6".
 
 ::: quiz Why does the project's test assert a comparison count under 40 rather than at most 6?
 - [ ] To leave room for error
-- [x] Because early in the sweep the best distance is still large, so a few points genuinely see more — asserting
-  the textbook constant would fail for a correct implementation
+- [x] Because early in the sweep the best distance is still large, so a few points genuinely see more — asserting the textbook constant would fail for a correct implementation
 - [ ] Because the bound is only average-case
 - [ ] Because 6 is wrong
 
@@ -49,8 +46,7 @@ A test that fails on correct code is worse than no test.
 
 ::: quiz Why are the segments in `anyCrossing` restricted to axis-aligned?
 - [ ] Because the general case is impossible
-- [x] Because the general Bentley–Ottmann sweep needs a comparator whose order changes as the line moves — a
-  data-structure problem rather than a geometry one, and the axis-aligned case keeps the idea without it
+- [x] Because the general Bentley–Ottmann sweep needs a comparator whose order changes as the line moves — a data-structure problem rather than a geometry one, and the axis-aligned case keeps the idea without it
 - [ ] Because contests only ask axis-aligned
 - [ ] To avoid floating point
 
@@ -59,11 +55,9 @@ It is also the version contests ask for.
 
 ## Predict
 
-::: quiz Two identical points are in the input. What should `closestPair` return, and what did the buggy version
-return?
+::: quiz Two identical points are in the input. What should `closestPair` return, and what did the buggy version return?
 
-- [x] 0; the buggy version returned 1 — the ceiling square root made the window's lowest point fail the
-  `dy * dy > best` test, so the scan broke on its first element and never compared them
+- [x] 0; the buggy version returned 1 — the ceiling square root made the window's lowest point fail the `dy * dy > best` test, so the scan broke on its first element and never compared them
 - [ ] 0 in both cases
 - [ ] An error, since distance zero is degenerate
 - [ ] The maximum i128
@@ -86,8 +80,7 @@ while (j < active_len) : (j += 1) {
 ```
 
 - [ ] Points spread over a wide range
-- [x] Points packed into a small range, where ties make `best` small and the ceiling overshoots — duplicate points
-  come back as 1 apart
+- [x] Points packed into a small range, where ties make `best` small and the ceiling overshoots — duplicate points come back as 1 apart
 - [ ] A single point
 - [ ] Points all on one line
 

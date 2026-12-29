@@ -19,8 +19,7 @@ understood it.
 
 ::: quiz Why does the loop go over range **lengths** rather than over `lo` and `hi` directly?
 - [ ] It is faster
-- [x] A range is answered in terms of strictly shorter ranges, so increasing length is the order that has
-  everything ready
+- [x] A range is answered in terms of strictly shorter ranges, so increasing length is the order that has everything ready
 - [ ] It uses less memory
 - [ ] To keep the table symmetric
 
@@ -29,8 +28,7 @@ And read off the recurrence, not memorised: what does a cell depend on, and what
 
 ::: quiz Why does the `sum(lo..hi)` term sit outside the minimum?
 - [ ] Because it is constant across the whole problem
-- [x] Because the final merge joins two piles that between them hold the whole range, however it was split —
-  only the earlier merges are in doubt
+- [x] Because the final merge joins two piles that between them hold the whole range, however it was split — only the earlier merges are in doubt
 - [ ] Because the prefix table computes it separately
 - [ ] Because adding it inside would double-count
 
@@ -46,11 +44,9 @@ Which is also why the prefix table can supply it in one subtraction.
 The worst kind of bug in this family: nothing fails, the number is just wrong.
 :::
 
-::: quiz Greedy was wrong on 17.5% of rows, overspending by about 3%. Why is that worse news than being wrong by
-miles?
+::: quiz Greedy was wrong on 17.5% of rows, overspending by about 3%. Why is that worse news than being wrong by miles?
 - [ ] Because 3% compounds
-- [x] Because an idea that is right five times in six passes your own tests and fails the judge's — a wildly
-  wrong idea is easy to discard
+- [x] Because an idea that is right five times in six passes your own tests and fails the judge's — a wildly wrong idea is easy to discard
 - [ ] Because the error grows with $n$
 - [ ] Because it means the table is also approximate
 
@@ -59,8 +55,7 @@ A few percent off is still a wrong answer. The 17.5% is how often you would be t
 
 ## Predict
 
-::: quiz The piles are `1 2 3`. What is the cheapest total, and what does merging the cheapest neighbouring pair
-first give?
+::: quiz The piles are `1 2 3`. What is the cheapest total, and what does merging the cheapest neighbouring pair first give?
 
 - [x] 9 either way here — `(1,2)` costs 3, then `3 + 3` costs 6, totalling 9; greedy picks the same pair
 - [ ] 9 optimal, 11 greedy
@@ -88,8 +83,7 @@ for (0..n) |lo| {
 ```
 
 - [ ] `best` should start at zero
-- [x] The loop order — `table[(mid + 1) * n + hi]` is a range starting after `lo`, which this order has not
-  filled yet
+- [x] The loop order — `table[(mid + 1) * n + hi]` is a range starting after `lo`, which this order has not filled yet
 - [ ] The prefix indices are off by one
 - [ ] `@min` should be `@max`
 

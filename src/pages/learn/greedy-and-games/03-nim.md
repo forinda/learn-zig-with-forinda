@@ -19,8 +19,7 @@ you understood it.
 
 ::: quiz Why does every move from a nim-sum of zero leave a non-zero nim-sum?
 - [ ] Because the piles shrink
-- [x] Because a move changes one pile from $a$ to $b \ne a$, and the new nim-sum is $a \oplus b$, which is
-  non-zero precisely because the two differ
+- [x] Because a move changes one pile from $a$ to $b \ne a$, and the new nim-sum is $a \oplus b$, which is non-zero precisely because the two differ
 - [ ] Because zero is the empty position
 - [ ] It does not; some moves keep it at zero
 
@@ -29,8 +28,7 @@ One line, and it is half the proof.
 
 ::: quiz From a nim-sum of $s \ne 0$, how do you find the move to zero?
 - [ ] Take all of the largest pile
-- [x] Take the highest set bit of $s$, find a pile with that bit set, and reduce it to `pile xor s` — the shared
-  bit guarantees the result is smaller, so the move is legal
+- [x] Take the highest set bit of $s$, find a pile with that bit set, and reduce it to `pile xor s` — the shared bit guarantees the result is smaller, so the move is legal
 - [ ] Equalise the two largest piles
 - [ ] Search the moves
 
@@ -39,8 +37,7 @@ The argument that such a pile exists is that the bit got into the nim-sum from s
 
 ::: quiz `5 6 7` searched in 24 ms; `6 7 8` exhausted 200 million positions. Why does three stones do that?
 - [ ] Because 6 7 8 has a larger nim-sum
-- [x] Because the search explores every **order** of play rather than every position, and the orders grow far
-  faster than the positions do
+- [x] Because the search explores every **order** of play rather than every position, and the orders grow far faster than the positions do
 - [ ] Because the budget was too small
 - [ ] Because the piles are closer together
 
@@ -49,8 +46,7 @@ Memoising by position would fix the orders problem and still leave $(a+1)(b+1)(c
 
 ::: quiz Under what condition does misère Nim differ from normal Nim?
 - [ ] When the number of piles is odd
-- [x] Only when every pile has exactly one stone — then it is parity, the opposite of the normal answer, and
-  everywhere else the two rules agree
+- [x] Only when every pile has exactly one stone — then it is parity, the opposite of the normal answer, and everywhere else the two rules agree
 - [ ] When the nim-sum is zero
 - [ ] When there are more than three piles
 
@@ -61,8 +57,7 @@ Because a player holding a pile of two or more chooses how the single-stone endg
 
 ::: quiz A position has piles `0 0 5`. What does `firstPlayerWins` return, and what is the winning move?
 
-- [x] True, and the move is to take all 5 — the nim-sum is 5, its highest bit is in the only non-empty pile, and
-  `5 xor 5 = 0`
+- [x] True, and the move is to take all 5 — the nim-sum is 5, its highest bit is in the only non-empty pile, and `5 xor 5 = 0`
 - [ ] False, since two piles are empty
 - [ ] True, but `winningMove` returns null
 - [ ] It depends on the pile order
@@ -86,8 +81,7 @@ unreachable;
 ```
 
 - [ ] Nothing is wrong with it
-- [x] Nothing — `target < p` holds exactly when the pile has the nim-sum's highest set bit, so this finds the
-  same move by a different test
+- [x] Nothing — `target < p` holds exactly when the pile has the nim-sum's highest set bit, so this finds the same move by a different test
 - [ ] A position with an empty pile
 - [ ] A position with one pile
 

@@ -55,8 +55,7 @@ The two improvements interact: one of them makes the other's test case unreachab
 
 ## Predict
 
-::: quiz This version rewrites only the item asked for, not the whole path. After `find(0)` on the chain
-`0→1→2→3→4`, what is `depth(2)`?
+::: quiz This version rewrites only the item asked for, not the whole path. After `find(0)` on the chain `0→1→2→3→4`, what is `depth(2)`?
 
 ```zig
 var root = x;

@@ -39,8 +39,7 @@ satisfies it.
 
 ::: quiz A problem says $n \le 20$. What does that tell you?
 - [ ] That brute force will fit
-- [x] That it is probably a bitmask problem — $2^{20} \times 20$ is twenty million cells, and 22 would already
-  be 704 MB
+- [x] That it is probably a bitmask problem — $2^{20} \times 20$ is twenty million cells, and 22 would already be 704 MB
 - [ ] That the answer is small
 - [ ] Nothing in particular
 
@@ -60,8 +59,7 @@ Nineteen digits, eleven previous-digit values, two flags, two flags: 19 × 11 ×
 
 ::: quiz Without the `started` flag, what does `countNoRepeats(19)` return, and why?
 
-- [x] 18 — the number 0 is padded to `00`, which fails the no-repeat test, so it is wrongly excluded along
-  with 11
+- [x] 18 — the number 0 is padded to `00`, which fails the no-repeat test, so it is wrongly excluded along with 11
 - [ ] 19, since 0 has only one digit
 - [ ] 20, since nothing is excluded
 - [ ] 10, since only single digits qualify

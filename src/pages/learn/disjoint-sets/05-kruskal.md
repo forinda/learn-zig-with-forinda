@@ -56,8 +56,7 @@ test than it looks.
 
 ## Predict
 
-::: quiz The cross-check generates a thousand random graphs and asserts the two algorithms agree. It also asserts
-`connected_cases > 100`. What is that second assertion protecting against?
+::: quiz The cross-check generates a thousand random graphs and asserts the two algorithms agree. It also asserts `connected_cases > 100`. What is that second assertion protecting against?
 
 - [x] A generator that mostly produces disconnected graphs, making the test pass by comparing `null` with `null`
 - [ ] Graphs with negative weights, which Prim cannot handle

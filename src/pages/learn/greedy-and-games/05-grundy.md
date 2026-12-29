@@ -17,11 +17,9 @@ checks you understood it.
 
 ## Recall
 
-::: quiz Two piles of 1 in the subtraction game {1,3,4} are each won alone, and the pair is lost. Why can a
-win/lose table not produce that?
+::: quiz Two piles of 1 in the subtraction game {1,3,4} are each won alone, and the pair is lost. Why can a win/lose table not produce that?
 - [ ] Because the table is too small
-- [x] Because won-or-lost for each part is not enough information — the numbers are equal and cancel, and
-  "winnable" does not record which number
+- [x] Because won-or-lost for each part is not enough information — the numbers are equal and cancel, and "winnable" does not record which number
 - [ ] Because the piles are the same size
 - [ ] Because the game has no period
 
@@ -30,8 +28,7 @@ The information a win/lose table throws away is exactly what the sum needs.
 
 ::: quiz Why is the Grundy number the *minimum excluded* value of the options' numbers?
 - [ ] Because it is easy to compute
-- [x] Because a Grundy number must let you move to any smaller number (so the opponent cannot escape) and not to
-  the same number (so you cannot stall) — the mex is the smallest value with both properties
+- [x] Because a Grundy number must let you move to any smaller number (so the opponent cannot escape) and not to the same number (so you cannot stall) — the mex is the smallest value with both properties
 - [ ] Because the maximum would overflow
 - [ ] Because zero must mean lost
 
@@ -40,8 +37,7 @@ And zero meaning a lost position then follows rather than being imposed.
 
 ::: quiz Why is a win/lose table "not even the right shape" for Grundy's game?
 - [ ] Because the piles are too large
-- [x] Because its positions are multisets of piles — a single-pile table cannot answer a multi-pile question, and
-  splitting creates piles
+- [x] Because its positions are multisets of piles — a single-pile table cannot answer a multi-pile question, and splitting creates piles
 - [ ] Because the game has no losing positions
 - [ ] Because the moves are not subtractions
 
@@ -50,8 +46,7 @@ Which is why the Grundy numbers are the only tool that fits it.
 
 ::: quiz Nim's own Grundy number for a pile of $k$ is $k$. What does that tell you about step 57?
 - [ ] That Nim is a special case worth memorising
-- [x] That step 57's exclusive-or rule was the general rule all along — every impartial game reduces to Nim, and
-  Nim's numbers are just the pile sizes
+- [x] That step 57's exclusive-or rule was the general rule all along — every impartial game reduces to Nim, and Nim's numbers are just the pile sizes
 - [ ] That the mex is unnecessary for Nim
 - [ ] That Nim has no period
 
@@ -60,12 +55,9 @@ Which is why the combining rule needed nothing new.
 
 ## Predict
 
-::: quiz The project derives Nim's numbers from the mex definition and asserts they equal the pile sizes. Why is
-that test worth having?
+::: quiz The project derives Nim's numbers from the mex definition and asserts they equal the pile sizes. Why is that test worth having?
 
-- [x] Because it pins the theorem's consistency with step 57 in code rather than in prose — if the mex
-  implementation were subtly wrong, this is the test that would catch it on the one game whose answer is known
-  independently
+- [x] Because it pins the theorem's consistency with step 57 in code rather than in prose — if the mex implementation were subtly wrong, this is the test that would catch it on the one game whose answer is known independently
 - [ ] Because Nim is the hardest case
 - [ ] To check for overflow
 - [ ] Because the pile sizes might differ
@@ -89,8 +81,7 @@ pub fn mex(values: []const u64) u64 {
 ```
 
 - [ ] An empty slice
-- [x] Any value of 64 or more — `seen[v]` indexes out of bounds, which panics in a safe build and corrupts
-  memory in a fast one
+- [x] Any value of 64 or more — `seen[v]` indexes out of bounds, which panics in a safe build and corrupts memory in a fast one
 - [ ] A slice with duplicates
 - [ ] A slice containing zero
 

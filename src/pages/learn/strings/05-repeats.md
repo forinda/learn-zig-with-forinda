@@ -19,8 +19,7 @@ you understood it.
 
 ::: quiz Why does Kasai's algorithm walk the suffixes by position rather than by rank?
 - [ ] Because positions are easier to index
-- [x] Because moving from suffix $i$ to $i+1$ drops one character from the front, so the shared length falls by
-  at most 1 — carrying `k` across the loop is what makes it linear
+- [x] Because moving from suffix $i$ to $i+1$ drops one character from the front, so the shared length falls by at most 1 — carrying `k` across the loop is what makes it linear
 - [ ] Because the ranks are not yet known
 - [ ] To avoid sorting twice
 
@@ -29,8 +28,7 @@ Walking by rank gives no such relationship between consecutive steps.
 
 ::: quiz Why is the longest repeated substring just the largest LCP entry?
 - [ ] Because the LCP array is sorted
-- [x] Because two occurrences of the same text are two suffixes sharing that prefix, and sorting puts the most
-  similar suffixes adjacent
+- [x] Because two occurrences of the same text are two suffixes sharing that prefix, and sorting puts the most similar suffixes adjacent
 - [ ] Because the suffix array contains every substring
 - [ ] It is a coincidence of this implementation
 
@@ -39,8 +37,7 @@ A maximum over an array, once the array exists.
 
 ::: quiz The predicted longest repeat was 37 and the measurement was 35. What does the agreement buy you?
 - [ ] Nothing; only the measurement matters
-- [x] Confidence the answer is correct rather than merely plausible — a bug would give a number too large or too
-  small to fit the prediction
+- [x] Confidence the answer is correct rather than merely plausible — a bug would give a number too large or too small to fit the prediction
 - [ ] Proof the algorithm is correct
 - [ ] That the prediction is wrong by 2
 
@@ -48,11 +45,9 @@ $\log_2(n^2/2)$ for $n = 500{,}000$, from about $n^2/2$ pairs each agreeing for 
 $2^{-k}$.
 :::
 
-::: quiz The common-substring search has two guards: a separator, and a check that adjacent suffixes come from
-different halves. What does each prevent?
+::: quiz The common-substring search has two guards: a separator, and a check that adjacent suffixes come from different halves. What does each prevent?
 - [ ] Both prevent spanning the join
-- [x] The separator stops a candidate spanning the join; the half check stops the answer being a repeat inside
-  one string
+- [x] The separator stops a candidate spanning the join; the half check stops the answer being a repeat inside one string
 - [ ] The separator stops repeats; the half check stops spanning
 - [ ] Both are belt-and-braces for the same case
 
@@ -87,8 +82,7 @@ for (0..n) |i| {
 ```
 
 - [ ] It becomes $O(n^2)$
-- [x] It gives wrong answers — `k` only ever rises, so every entry after the first large one is at least that
-  large, which is not what the array means
+- [x] It gives wrong answers — `k` only ever rises, so every entry after the first large one is at least that large, which is not what the array means
 - [ ] It crashes
 - [ ] Nothing changes
 

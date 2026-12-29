@@ -18,8 +18,7 @@ competency: "I can hash substrings and state the chance of a collision"
 
 ::: quiz Hashing beat the scan by 34× on the measured input. What was that input?
 - [ ] Random text
-- [x] All one letter — the scan's worst case, where every comparison runs to the end; on random text the scan
-  stops at the first character and the gap disappears
+- [x] All one letter — the scan's worst case, where every comparison runs to the end; on random text the scan stops at the first character and the gap disappears
 - [ ] English text
 - [ ] Two letters
 
@@ -28,8 +27,7 @@ Which is why what hashing buys is a guarantee, not a speed-up on typical input.
 
 ::: quiz Four million strings, modulus $2^{61}-1$, and zero collisions measured. What does that show?
 - [ ] That hashing is safe
-- [x] That the arithmetic is right — $k^2/2m$ predicts one collision about every 288,000 runs, so finding none is
-  the overwhelmingly likely outcome either way
+- [x] That the arithmetic is right — $k^2/2m$ predicts one collision about every 288,000 runs, so finding none is the overwhelmingly likely outcome either way
 - [ ] That the modulus is too large
 - [ ] Nothing at all
 
@@ -38,8 +36,7 @@ The measurement confirms the prediction, not the technique.
 
 ::: quiz Why is a modulus of $2^{64}$ (letting the arithmetic wrap) breakable?
 - [ ] It overflows
-- [x] Thue-Morse strings collide under **every** base for a power-of-two modulus — a whole family, not a
-  particular case
+- [x] Thue-Morse strings collide under **every** base for a power-of-two modulus — a whole family, not a particular case
 - [ ] It is not prime enough
 - [ ] The base must be prime instead
 
@@ -78,8 +75,7 @@ pub fn of(self: Hash, from: usize, to: usize) u64 {
 ```
 
 - [ ] `sub` should be `add`
-- [x] The power is `to`, not `to - from` — the prefix must be shifted by the **length** of the substring, not by
-  its end position
+- [x] The power is `to`, not `to - from` — the prefix must be shifted by the **length** of the substring, not by its end position
 - [ ] `prefix[from]` should be `prefix[from - 1]`
 - [ ] Nothing
 
