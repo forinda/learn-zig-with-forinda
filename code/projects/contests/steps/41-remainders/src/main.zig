@@ -46,18 +46,18 @@ pub fn main(init: std.process.Init) !void {
     // The practical use: carrying a value as several small remainders.
     {
         const moduli = [_]i64{ 1_000_000_007, 998_244_353 };
-        const secret: i64 = 123_456_789_012_345;
+        const carried: i64 = 123_456_789_012_345;
         var remainders: [2]i64 = undefined;
-        for (moduli, 0..) |mi, i| remainders[i] = @mod(secret, mi);
+        for (moduli, 0..) |mi, i| remainders[i] = @mod(carried, mi);
 
         const got = rem.combineAll(&remainders, &moduli).?;
         try out.writeAll("carrying one value as two remainders\n");
-        try out.print("  the value            {d}\n", .{secret});
+        try out.print("  the value            {d}\n", .{carried});
         try out.print("  mod {d}       {d}\n", .{ moduli[0], remainders[0] });
         try out.print("  mod {d}        {d}\n", .{ moduli[1], remainders[1] });
         try out.print("  rebuilt              {d}   correct: {s}\n", .{
             got.r,
-            if (got.r == secret) "yes" else "NO",
+            if (got.r == carried) "yes" else "NO",
         });
         try out.print("  unique up to         {d}\n", .{got.m});
         try out.writeAll("  Two 30-bit moduli together address about 10^18, which is the point: a calculation\n");
