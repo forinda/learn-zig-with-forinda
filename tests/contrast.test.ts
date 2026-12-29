@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { contrast, oklch, tokens } from '../src/contrast.ts'
+import { accents } from '../src/groups.ts'
+import { contrast, mixOklab, oklch, parseOklch, tokens, type Rgb } from '../src/contrast.ts'
 
 const css = readFileSync(new URL('../src/styles/docs.css', import.meta.url), 'utf8')
 
@@ -39,4 +40,45 @@ test('every pair the stylesheet promises still holds, light and dark', () => {
     }
   }
   assert.deepEqual(thin, [])
+})
+
+/**
+ * The sections' own accents, read from where they are declared. theme-docs puts each on `<body>` as `--td-accent`
+ * and mixes `--td-accent-soft` from it at 12% over the background, and src/styles/docs.css derives its own
+ * `--accent` and `--accent-soft` from those two, so these colours are what a reader of those pages actually meets.
+ */
+test('every section accent clears 4.5 on bg, on surface, and under the text that sits on it', () => {
+  const thin: string[] = []
+  for (const [section, pair] of Object.entries(accents)) {
+    for (const mode of ['light', 'dark'] as const) {
+      const neutrals = tokens(css, mode)
+      const accent = parseOklch(pair[mode])
+      const soft = mixOklab(accent, neutrals.get('--bg')!, 0.12)
+      const checks: [string, Rgb][] = [
+        ['--bg', neutrals.get('--bg')!],
+        ['--surface', neutrals.get('--surface')!],
+        ['its soft tint', soft],
+      ]
+      for (const [name, behind] of checks) {
+        const ratio = contrast(accent, behind)
+        if (ratio < 4.5) thin.push(`${section}, ${mode}: the accent on ${name} is ${ratio.toFixed(2)}`)
+      }
+      const onIt = contrast(neutrals.get('--on-accent')!, accent)
+      if (onIt < 4.5) thin.push(`${section}, ${mode}: --on-accent on the accent is ${onIt.toFixed(2)}`)
+    }
+  }
+  assert.deepEqual(thin, [])
+})
+
+test('a section declares both modes, so it cannot be teal by day and cobalt by night', () => {
+  for (const [section, pair] of Object.entries(accents)) {
+    assert.match(pair.light, /^oklch\(/, `${section} has no light accent`)
+    assert.match(pair.dark, /^oklch\(/, `${section} has no dark accent`)
+  }
+})
+
+test('the Guide, the Course and the home page keep the cobalt', () => {
+  assert.deepEqual(Object.keys(accents).sort(), ['ai', 'maths', 'projects'])
+  const home = readFileSync(new URL('../src/styles/home.css', import.meta.url), 'utf8')
+  assert.ok(!/--accent(-soft)?:/.test(home), 'home.css should read the accent, never set it')
 })
